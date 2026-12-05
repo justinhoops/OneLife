@@ -162,6 +162,8 @@ struct WorldState: Codable, Equatable {
     var profileDisclosed: Bool
     var worldRandom: SeededRandom
     var publicHealth: PublicHealthWorldState
+    /// Shared drug-supply pressure. Cops move it. Crime lives read it.
+    var drugPressure = 46
 
     var flags: Set<WorldFlag> {
         var result = profile.flags
@@ -191,10 +193,11 @@ struct WorldState: Codable, Equatable {
         nextPriceReviewAge = max(18, nextPriceReviewAge)
         recentEventIDs = Array(recentEventIDs.prefix(6))
         publicHealth.clamp()
+        drugPressure = min(80, max(0, drugPressure))
     }
 
     private enum CodingKeys: String, CodingKey {
-        case profile, conditions, nextPriceReviewAge, recentEventIDs, profileDisclosed, worldRandom, publicHealth
+        case profile, conditions, nextPriceReviewAge, recentEventIDs, profileDisclosed, worldRandom, publicHealth, drugPressure
     }
 
     init(
@@ -204,7 +207,8 @@ struct WorldState: Codable, Equatable {
         recentEventIDs: [String],
         profileDisclosed: Bool,
         worldRandom: SeededRandom,
-        publicHealth: PublicHealthWorldState
+        publicHealth: PublicHealthWorldState,
+        drugPressure: Int = 46
     ) {
         self.profile = profile
         self.conditions = conditions
@@ -213,6 +217,7 @@ struct WorldState: Codable, Equatable {
         self.profileDisclosed = profileDisclosed
         self.worldRandom = worldRandom
         self.publicHealth = publicHealth
+        self.drugPressure = drugPressure
     }
 
     init(from decoder: Decoder) throws {
@@ -225,6 +230,7 @@ struct WorldState: Codable, Equatable {
         worldRandom = try c.decode(SeededRandom.self, forKey: .worldRandom)
         publicHealth = try c.decodeIfPresent(PublicHealthWorldState.self, forKey: .publicHealth)
             ?? WorldSystem.neutralPublicHealth(runSeed: 1, age: 18)
+        drugPressure = try c.decodeIfPresent(Int.self, forKey: .drugPressure) ?? 46
     }
 }
 

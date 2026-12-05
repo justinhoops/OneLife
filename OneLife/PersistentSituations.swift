@@ -503,7 +503,7 @@ enum PlayerDecisionSignalSystem {
         }
         if action.influence.work != 0 { domains.append(.career) }
         if action.influence.family != 0 { domains.append(.family) }
-        return Array(Set(domains))
+        return Array(Set(domains)).sorted { $0.rawValue < $1.rawValue }
     }
 
     private static func affectedPeople(for action: DomainAction, state: LifeState) -> [String] {
@@ -1435,7 +1435,7 @@ enum InstantActionCoordinator {
         state.rememberDecisionSignal(PlayerDecisionSignalSystem.signal(for: action, state: state))
         if activeSystems.contains(.progression) { ProgressionSystem.resolve(action: action, state: &state) }
 
-        let domain = resolveDomain(action: action, state: &state)
+        let domain = resolveDomain(action: action, target: target, state: &state)
         let reactionPass = ReactionResolver.run(.action(action.id, target: target), state: &state)
         let deltas = DeltaSummary(
             school: state.stats.school - before.stats.school,
@@ -1475,11 +1475,14 @@ enum InstantActionCoordinator {
         return effects
     }
 
-    private static func resolveDomain(action: DomainAction, state: inout LifeState) -> InstantDomainResolution {
+    private static func resolveDomain(action: DomainAction, target: PersonReference?, state: inout LifeState) -> InstantDomainResolution {
         var result = InstantDomainResolution()
         guard let effects = action.domainEffects else { return result }
         if let effect = effects.education {
             result.resolution = EducationSystem.resolve(effect, state: &state)
+        }
+        if let effect = effects.athlete {
+            result.resolution = AthleteSystem.resolve(effect, state: &state)
         }
         if let effect = effects.career {
             result.resolution = CareerSystem.resolve(effect, state: &state, world: WorldSystem.modifiers(for: state.world))
@@ -1488,7 +1491,7 @@ enum InstantActionCoordinator {
             result.resolution = HouseholdFinanceSystem.resolve(effect, state: &state)
         }
         if let effect = effects.family {
-            result.resolution = FamilySystem.resolve(effect, state: &state)
+            result.resolution = FamilySystem.resolve(effect, target: target, state: &state)
         }
         if let effect = effects.health {
             result.resolution = ConditionHealthSystem.resolve(effect, state: &state, world: WorldSystem.modifiers(for: state.world))
@@ -1509,6 +1512,9 @@ enum InstantActionCoordinator {
     }
 
     private static func followUp(for effects: DomainActionEffects, state: LifeState) -> PresentedEvent? {
+        if effects.athlete == .openSportPicker {
+            return AthleteSystem.sportSelectionEvent(state: state)
+        }
         if effects.finance == .openWorkout {
             return PresentedEvent(FinanceSystem.workoutEvent(state))
         }
@@ -1549,12 +1555,26 @@ enum EventChoiceCoordinator {
     }
 
     static func resolve(choice: EventChoice, event: PresentedEvent, state: inout LifeState) -> Resolution {
+        if let effort = choice.decisionEffort {
+            BurnoutSystem.recordDecision(effort.points, domain: effort.domain, label: "event:\(event.id):\(choice.id.rawValue)", state: &state)
+        }
+        let politicsOutcome = choice.politicsEffect.map { PoliticsSystem.apply($0, state: &state) }
+        let legalFinding: String? = politicsOutcome.flatMap { outcome in
+            outcome.politicalFindingSeverity.flatMap { LegalSystem.applyPoliticalFinding(severity: $0, legal: &state.legal) }
+        }
+        if let burnoutEffect = choice.burnoutCrisisEffect {
+            BurnoutSystem.resolveCrisis(burnoutEffect, state: &state)
+        }
         if BundledLifeContentRegistry.eventIDs.contains(event.id) {
             state.aggregates.personalityPivotalEvents += 1
             state.aggregates.lastPersonalityPivotalAge = state.character.age
         }
         let financeDelta = applyFinance(choice: choice, state: &state)
         var core = EffectResolutionSystem.apply(choice.effects, state: &state, financialPurpose: financialPurpose(choice: choice, eventID: event.id))
+        if let politicsOutcome {
+            let resolvedPoliticsDeltas = EffectResolutionSystem.apply(politicsOutcome.deltas, state: &state, financialPurpose: .workEarnings)
+            core = core + resolvedPoliticsDeltas
+        }
         if let financeDelta { core.cash = financeDelta }
         if let propertyEffect = choice.propertyEffect {
             AssetSystem.applyPropertyEventEffect(propertyEffect, assets: &state.assets, age: state.character.age)
@@ -1564,6 +1584,9 @@ enum EventChoiceCoordinator {
         }
         if let assetLossEffect = choice.assetLossEffect {
             AssetSystem.applyAssetLossEffect(assetLossEffect, assets: &state.assets, age: state.character.age)
+        }
+        if let athleteTransition = choice.athleteTransitionEffect {
+            AthleteSystem.apply(athleteTransition, state: &state)
         }
         EducationSystem.apply(choice.educationEffect, state: &state)
         EducationSystem.recordSchoolChoice(event: event, choice: choice, state: &state)
@@ -1627,7 +1650,7 @@ enum EventChoiceCoordinator {
             state.family.clamp()
         }
         let total = event.yearDeltas + core + transitionDeltas + partnerDeltas
-        let headline = transition.headline ?? event.headline
+        let headline = politicsOutcome?.headline ?? transition.headline ?? event.headline
         let isYearly = event.kind == .yearly
         var summary: YearSummary?
         if isYearly {
@@ -1659,7 +1682,7 @@ enum EventChoiceCoordinator {
         state.pendingEvent = followUp
         return Resolution(
             headline: headline,
-            detail: ([transition.detail ?? choice.narrative] + reaction.visibleLines).joined(separator: " "),
+            detail: ([politicsOutcome?.detail ?? transition.detail ?? choice.narrative, legalFinding].compactMap { $0 } + reaction.visibleLines).joined(separator: " "),
             deltas: total,
             isYearly: isYearly,
             yearSummary: summary,
@@ -1685,7 +1708,15 @@ enum EventChoiceCoordinator {
 enum YearlyTickCoordinator {
     static func resolveCareer(state: inout LifeState, world: WorldModifierSnapshot, isActive: Bool) -> SystemYearDeltas {
         guard isActive else { return SystemYearDeltas() }
-        return CareerSystem.resolveYear(state: &state, world: world)
+        var result = CareerSystem.resolveYear(state: &state, world: world)
+        let politics = PoliticsSystem.resolveYear(state: &state)
+        result.deltas = result.deltas + politics.deltas
+        result.bullets += politics.bullets
+        result.notes += politics.notes
+        result.consequences += politics.consequences
+        if result.milestoneHeadline == nil { result.milestoneHeadline = politics.milestoneHeadline }
+        if result.milestoneDetail == nil { result.milestoneDetail = politics.milestoneDetail }
+        return result
     }
 
     static func resolveRelationship(

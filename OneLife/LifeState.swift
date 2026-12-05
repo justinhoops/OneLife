@@ -185,6 +185,86 @@ enum SchoolActivityStage: String, Codable {
     }
 }
 
+enum AthleteSport: String, Codable, CaseIterable, Identifiable {
+    case football, basketball, baseball
+
+    var id: String { rawValue }
+    var title: String { rawValue.capitalized }
+}
+
+enum AthletePhase: String, Codable {
+    case inactive, highSchool, graduated
+}
+
+enum AthleteTeamRole: String, Codable {
+    case bench, rotation, starter, star
+
+    var title: String { rawValue.capitalized }
+}
+
+enum AthleteCollegeInterest: String, Codable {
+    case none, local, strong
+
+    var title: String {
+        switch self {
+        case .none: "No clear interest"
+        case .local: "Local interest"
+        case .strong: "Strong interest"
+        }
+    }
+}
+
+enum AthleteAccolade: String, Codable {
+    case allConference, stateChampion
+
+    var title: String {
+        switch self {
+        case .allConference: "All-conference"
+        case .stateChampion: "State champion"
+        }
+    }
+}
+
+/// Sports-specific data lives with the Athlete domain. Health and Education
+/// remain authoritative for their own state and receive only their own effects.
+struct AthleteState: Codable, Equatable {
+    var phase: AthletePhase = .inactive
+    var sport: AthleteSport?
+    /// Hidden during play; only AthleteSystem's qualitative report may inspect it.
+    var naturalPotential: Int?
+    var skill = 0
+    var currentForm = 0
+    var previousForm = 0
+    var practiceConsistency = 0
+    var coachTrust = 0
+    var injuryRisk = 0
+    var teamRole: AthleteTeamRole = .bench
+    var collegeInterest: AthleteCollegeInterest = .none
+    var accolades: [AthleteAccolade] = []
+    var seasonsPlayed = 0
+    var lastResolvedAge = 0
+
+    var isActive: Bool { phase == .highSchool && sport != nil }
+
+    mutating func clamp() {
+        skill = min(100, max(0, skill))
+        currentForm = min(100, max(0, currentForm))
+        previousForm = min(100, max(0, previousForm))
+        practiceConsistency = min(100, max(0, practiceConsistency))
+        coachTrust = min(100, max(0, coachTrust))
+        injuryRisk = min(100, max(0, injuryRisk))
+        naturalPotential = naturalPotential.map { min(100, max(0, $0)) }
+        seasonsPlayed = min(4, max(0, seasonsPlayed))
+        lastResolvedAge = max(0, lastResolvedAge)
+        accolades = Array(Set(accolades)).sorted { $0.rawValue < $1.rawValue }
+        if phase == .inactive {
+            sport = nil
+            naturalPotential = nil
+        }
+        if phase != .inactive, sport == nil { phase = .inactive }
+    }
+}
+
 enum SchoolMemoryKind: String, Codable {
     case belonging, reputation, mentor, activity, responsibility, setback, ending
 }
@@ -1811,6 +1891,7 @@ struct HistoryEntry: Equatable, Identifiable {
     let headline: String
     let detail: String
     let deltas: DeltaSummary
+    var actionKey: String? = nil
     var isSilence: Bool = false
     var yearSummary: YearSummary? = nil
 
@@ -1820,6 +1901,7 @@ struct HistoryEntry: Equatable, Identifiable {
         headline: String,
         detail: String,
         deltas: DeltaSummary,
+        actionKey: String? = nil,
         isSilence: Bool = false,
         yearSummary: YearSummary? = nil
     ) {
@@ -1828,6 +1910,7 @@ struct HistoryEntry: Equatable, Identifiable {
         self.headline = headline
         self.detail = detail
         self.deltas = deltas
+        self.actionKey = actionKey
         self.isSilence = isSilence
         self.yearSummary = yearSummary
     }
@@ -1835,7 +1918,7 @@ struct HistoryEntry: Equatable, Identifiable {
 
 extension HistoryEntry: Codable {
     enum CodingKeys: String, CodingKey {
-        case id, age, headline, detail, deltas, isSilence, yearSummary
+        case id, age, headline, detail, deltas, actionKey, isSilence, yearSummary
     }
 
     init(from decoder: Decoder) throws {
@@ -1845,6 +1928,7 @@ extension HistoryEntry: Codable {
         headline = try c.decode(String.self, forKey: .headline)
         detail = try c.decode(String.self, forKey: .detail)
         deltas = try c.decodeIfPresent(DeltaSummary.self, forKey: .deltas) ?? DeltaSummary()
+        actionKey = try c.decodeIfPresent(String.self, forKey: .actionKey)
         isSilence = try c.decodeIfPresent(Bool.self, forKey: .isSilence) ?? false
         yearSummary = try c.decodeIfPresent(YearSummary.self, forKey: .yearSummary)
     }
@@ -1950,7 +2034,7 @@ struct LifeAggregateState: Codable, Equatable {
 }
 
 struct LifeState: Equatable {
-    static let currentSaveVersion = 52
+    static let currentSaveVersion = 61
 
     var saveVersion = currentSaveVersion
     var character: Character
@@ -1958,7 +2042,9 @@ struct LifeState: Equatable {
     var cash = 250
     var flags = LifeFlags()
     var education = EducationState()
+    var athlete = AthleteState()
     var career = CareerState()
+    var burnout = BurnoutState()
     var finance = FinanceState()
     var assets = AssetState()
     var legal = LegalSystem.initialize(runSeed: 1)
@@ -2078,6 +2164,7 @@ struct LifeState: Equatable {
         stats.clamp()
         personality.clamp()
         career.clamp()
+        burnout.clamp(currentAge: character.age)
         finance.clamp()
         assets.normalize()
         legal.clamp()
@@ -2094,6 +2181,7 @@ struct LifeState: Equatable {
         flags.hasJob = career.level.isEmployed
         if saveVersion >= 33 && cash < 0 { finance.consumerDebt = EconomyPolicy.checkedAdd(finance.consumerDebt, -cash); cash = 0 }
         education.clamp()
+        athlete.clamp()
         character.age = max(14, character.age)
         history = Array(history.prefix(40))
         timeline = Array(timeline.suffix(32))
@@ -2219,6 +2307,15 @@ struct LifeReviewModel: Equatable {
         case .unemployed: work = "Ended without steady work."
         }
         let workSituation = state.career.resolvedSituations.first.map { " \($0.title): \($0.outcome)" } ?? ""
+        let founderLegacy: String = {
+            guard let founder = state.career.founder else { return "" }
+            let ending = switch founder.stage {
+            case .exited: "left the company"
+            case .failed: "saw the company fail"
+            default: founder.active ? "was still building the company" : "left the company"
+            }
+            return " Founded a company, operated it for \(founder.yearsOperated) years, and \(ending). Founder legend: \(founder.founderLegend)."
+        }()
 
         let net = state.lifetimeNet
         let cash = state.cash
@@ -2372,7 +2469,7 @@ struct LifeReviewModel: Equatable {
 
         let schoolLegacy = state.education.definingHighSchoolMemory.map { " High school: \($0)" } ?? ""
         let workout = state.finance.economy.workoutStartedAge.map { " Debt workout began at age \($0); forgiven debt $\(state.finance.economy.forgivenDebt)." } ?? ""
-        let summary = workout + "Ended at \(state.character.age) — \(reason.title). Relationship: \(relationship)\(familyLine) \(work) Financial run: \(financial) Housing: \(housing) Assets: \(assetLine) Health: \(health) Legal: \(legal) Continuity: \(continuity) Shape: \(state.momentum.shape.title.lowercased()).\(schoolLegacy)"
+        let summary = workout + "Ended at \(state.character.age) — \(reason.title). Relationship: \(relationship)\(familyLine) \(work)\(founderLegacy) Financial run: \(financial) Housing: \(housing) Assets: \(assetLine) Health: \(health) Legal: \(legal) Continuity: \(continuity) Shape: \(state.momentum.shape.title.lowercased()).\(schoolLegacy)"
 
         return LifeReviewModel(
             age: state.character.age,
@@ -2380,7 +2477,7 @@ struct LifeReviewModel: Equatable {
             lifeShape: state.momentum.shape,
             dominantStance: state.momentum.stance,
             educationLine: edu,
-            workLine: work + workSituation,
+            workLine: work + workSituation + founderLegacy,
             financialLine: financial,
             relationshipLine: relationship,
             healthLine: health,
@@ -2411,7 +2508,7 @@ struct LifeReviewModel: Equatable {
 
 extension LifeState: Codable {
     enum CodingKeys: String, CodingKey {
-        case saveVersion, character, stats, cash, flags, education, career, finance, assets, legal, prison, world, family, health, partner, formerRelationships, resolvedRelationshipSituations
+        case saveVersion, character, stats, cash, flags, education, athlete, career, burnout, finance, assets, legal, prison, world, family, health, partner, formerRelationships, resolvedRelationshipSituations
         case startingContext, coreTrait, personality, lifeThreads
         case npcs, influenceLedger, momentum, recovery, isGameOver, aggregates
         case history, timeline, historySequence, recentEventIDs, recentDecisionSignals, pendingEvent, lastYearSummary, runSeed, random, randomStreams
@@ -2428,13 +2525,25 @@ extension LifeState: Codable {
         cash = try c.decodeIfPresent(Int.self, forKey: .cash) ?? 250
         flags = try c.decodeIfPresent(LifeFlags.self, forKey: .flags) ?? LifeFlags()
         education = try c.decodeIfPresent(EducationState.self, forKey: .education) ?? EducationState()
+        athlete = try c.decodeIfPresent(AthleteState.self, forKey: .athlete) ?? AthleteState()
         if let decodedCareer = try c.decodeIfPresent(CareerState.self, forKey: .career) {
             career = decodedCareer
         } else {
             let legacy = try decoder.container(keyedBy: LegacyCodingKeys.self)
             career = CareerState(legacy: try legacy.decodeIfPresent(JobState.self, forKey: .job) ?? JobState())
         }
+        FounderSystem.seedIfNeeded(&career)
+        if var founder = career.founder, founder.stage == .failed, founder.crisisAge == nil {
+            founder.crisisAge = character.age
+            career.founder = founder
+        }
         finance = try c.decodeIfPresent(FinanceState.self, forKey: .finance) ?? FinanceState()
+        burnout = try c.decodeIfPresent(BurnoutState.self, forKey: .burnout) ?? BurnoutState()
+        if var venture = career.venture, let crisisAge = venture.burnoutCrisisAge {
+            if burnout.pendingCrisis == nil { burnout.pendingCrisis = BurnoutCrisisState(age: crisisAge, source: .career) }
+            venture.burnoutCrisisAge = nil
+            career.venture = venture
+        }
         assets = try c.decodeIfPresent(AssetState.self, forKey: .assets) ?? AssetState()
         family = try c.decodeIfPresent(FamilyState.self, forKey: .family) ?? FamilyState()
         let legacyHealth = stats.health
@@ -2539,6 +2648,9 @@ enum SilentYearEngine {
         }
         if state.stats.play < 35 {
             return "The weeks stacked without a night that felt like yours. You noticed only after it was already a pattern."
+        }
+        if state.career.lawEnforcement?.workedDrugCase == true {
+            return "You worked the drug cases. The year was quieter than the file."
         }
         return silenceForShape(shape, driven: "The year passed without a major turn. Still, the shape of how you spent it stayed with you.")
     }

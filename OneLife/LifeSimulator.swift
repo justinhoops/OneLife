@@ -327,15 +327,26 @@ final class LifeSimulator: ObservableObject {
         guard state.character.age >= 14, !state.isGameOver, state.pendingEvent == nil else { return false }
         guard CrimeSystem.soloOperations.contains(operation), CrimeSystem.canAccess(operation, state: state) else { return false }
         guard !CriminalLegalSystem.isCrimeRestricted(state: state) else { return false }
+        let definition = CrimeOperationDefinition.definition(for: operation)
+        guard state.cash >= max(definition.successCashCost, definition.failureCashCost) else { return false }
         return state.career.criminalPath?.lastSoloCrimeAge[operation.rawValue] != state.character.age
     }
 
     private func registerCrimeWithReaction(_ operation: CrimeOperationType, risk: CrimeRiskBreakdown) -> (CriminalLegalYearOutcome, ReactionPassResult) {
         let casesBefore = state.legal.cases.count
         let convictionsBefore = state.legal.misdemeanorConvictions
+        let path = state.career.criminalPath ?? CriminalPathState()
+        let strongestContactBond = state.family.contacts.map(\.bond).max()
         let legal = CriminalLegalSystem.registerCrime(operation: operation, risk: risk, state: &state)
         let recorded = state.legal.cases.count > casesBefore || state.legal.misdemeanorConvictions > convictionsBefore
-        let reaction = ReactionResolver.run(.crime(operation.rawValue, recorded: recorded), state: &state)
+        let discovered: Bool
+        if !recorded, let bond = strongestContactBond {
+            let chance = FamilyCrimeExposurePolicy.chance(risk: risk.total, heat: path.heat, notoriety: path.notoriety, strongestFamilyContactBond: bond)
+            discovered = CriminalLegalSystem.rollFamilyDiscovery(chance: chance, state: &state)
+        } else {
+            discovered = false
+        }
+        let reaction = ReactionResolver.run(.crime(operation.rawValue, familyAware: recorded || discovered), state: &state)
         return (legal, reaction)
     }
 
@@ -343,13 +354,22 @@ final class LifeSimulator: ObservableObject {
     func executeSoloCrime(_ operation: CrimeOperationType) -> ActionOutcome? {
         guard canExecuteSoloCrime(operation) else { return nil }
         let before = state
+        let priorPlaytestSource = playtestSource
+        playtestSource = .crimeOperation(operation)
+        defer { playtestSource = priorPlaytestSource }
+        let activeCaseID = state.legal.activeCaseID
         let result = CrimeSystem.executeSolo(operation: operation, state: &state)
         let assetUse = AssetSystem.resolveCriminalKitUse(kitID: result.kitID, assetIDs: result.kitAssetIDs, succeeded: result.succeeded, risk: result.risk.total, state: &state)
         let stolenUse = CrimeSystem.resolveStolenKitUse(kitID: result.kitID, succeeded: result.succeeded, risk: result.risk.total, state: &state)
         let equipmentUsed = CrimeSystem.consumeKitEquipment(kitID: result.kitID, succeeded: result.succeeded, state: &state)
-        var deltas = DeltaSummary(cash: result.payout, health: result.healthDelta)
+        var deltas = DeltaSummary(
+            cash: result.payout - result.cashCost,
+            health: result.healthDelta,
+            rep: result.succeeded ? 1 : -1
+        )
         if operation == .murder { deltas.love -= 2 }
         _ = EffectResolutionSystem.apply(deltas, state: &state, incomeSource: .crime)
+        let financialCrimeNote = CriminalLegalSystem.resolveFinancialCrime(operation: operation, succeeded: result.succeeded, caseID: activeCaseID, state: &state)
         LifeThreadSystem.open(result.consequences, state: &state)
         state.aggregates.soloCrimeAttempts += 1
         if result.succeeded { state.aggregates.soloCrimeSuccesses += 1 }
@@ -368,8 +388,8 @@ final class LifeSimulator: ObservableObject {
             rep: state.stats.rep - before.stats.rep
         )
         let legalDetail = (legalOutcome.bullets + legalOutcome.notes).joined(separator: " ")
-        let detail = result.detail + " Risk \(result.risk.total)%." + (legalDetail.isEmpty ? "" : " \(legalDetail)") + (assetUse.map { " \($0.detail)" } ?? "") + (stolenUse.map { " \($0)" } ?? "") + (equipmentUsed > 0 ? " Kit supplies used: $\(equipmentUsed)." : "") + (reaction.visibleLines.isEmpty ? "" : " " + reaction.visibleLines.joined(separator: " "))
-        record(headline: result.headline, detail: detail, deltas: actualDeltas, reactionNote: reaction.visibleLines.first, impacts: reaction.impact.map { [$0] } ?? [])
+        let detail = result.detail + (result.cashCost > 0 ? " Attempt cost: $\(result.cashCost)." : "") + " Risk \(result.risk.total)%." + (financialCrimeNote.map { " \($0)" } ?? "") + (legalDetail.isEmpty ? "" : " \(legalDetail)") + (assetUse.map { " \($0.detail)" } ?? "") + (stolenUse.map { " \($0)" } ?? "") + (equipmentUsed > 0 ? " Kit supplies used: $\(equipmentUsed)." : "") + (reaction.visibleLines.isEmpty ? "" : " " + reaction.visibleLines.joined(separator: " "))
+        record(headline: result.headline, detail: detail, deltas: actualDeltas, reactionNote: reaction.visibleLines.first, impacts: reaction.impact.map { [$0] } ?? [], actionKey: operation.actionKey)
         commit()
         return lastOutcome
     }
@@ -598,21 +618,30 @@ final class LifeSimulator: ObservableObject {
     @discardableResult
     func executeCrimePlan(_ planID: String) -> ActionOutcome? {
         guard !state.isGameOver, state.pendingEvent == nil, !CriminalLegalSystem.isCrimeRestricted(state: state, requiresOrganizationContact: true) else { return nil }
+        guard let operation = state.career.criminalPath?.plans.first(where: { $0.id == planID })?.operation else { return nil }
+        let definition = CrimeOperationDefinition.definition(for: operation)
+        guard state.cash >= max(definition.successCashCost, definition.failureCashCost) else { return nil }
         let before = state
+        let priorPlaytestSource = playtestSource
+        playtestSource = .crimeOperation(operation)
+        defer { playtestSource = priorPlaytestSource }
+        let activeCaseID = state.legal.activeCaseID
         guard let result = CrimeSystem.executePlan(id: planID, state: &state) else { return nil }
         let assetUse = AssetSystem.resolveCriminalKitUse(kitID: result.kitID, assetIDs: result.kitAssetIDs, succeeded: result.succeeded, risk: result.risk.total, state: &state)
         let stolenUse = CrimeSystem.resolveStolenKitUse(kitID: result.kitID, succeeded: result.succeeded, risk: result.risk.total, state: &state)
         let equipmentUsed = CrimeSystem.consumeKitEquipment(kitID: result.kitID, succeeded: result.succeeded, state: &state)
-        _ = EffectResolutionSystem.apply(DeltaSummary(cash: result.payout, health: result.healthDelta), state: &state, incomeSource: .crime)
-        let (legalOutcome, reaction) = registerCrimeWithReaction(planOperation(for: planID, state: state), risk: result.risk)
+        _ = EffectResolutionSystem.apply(DeltaSummary(cash: result.payout - result.cashCost, health: result.healthDelta, rep: result.succeeded ? 1 : -1), state: &state, incomeSource: .crime)
+        let financialCrimeNote = CriminalLegalSystem.resolveFinancialCrime(operation: operation, succeeded: result.succeeded, caseID: activeCaseID, state: &state)
+        let (legalOutcome, reaction) = registerCrimeWithReaction(operation, risk: result.risk)
         if legalOutcome.cashDelta != 0 {
             _ = EffectResolutionSystem.apply(DeltaSummary(cash: legalOutcome.cashDelta), state: &state)
         }
         LifeThreadSystem.open(result.consequences, state: &state)
         state.clamp()
-        let delta = DeltaSummary(cash: state.cash - before.cash, health: state.stats.health - before.stats.health)
+        let delta = DeltaSummary(cash: state.cash - before.cash, health: state.stats.health - before.stats.health, rep: state.stats.rep - before.stats.rep)
         let legalDetail = (legalOutcome.bullets + legalOutcome.notes).joined(separator: " ")
-        record(headline: result.headline, detail: result.detail + " Risk \(result.risk.total)%." + (legalDetail.isEmpty ? "" : " \(legalDetail)") + (assetUse.map { " \($0.detail)" } ?? "") + (stolenUse.map { " \($0)" } ?? "") + (equipmentUsed > 0 ? " Kit supplies used: $\(equipmentUsed)." : "") + (reaction.visibleLines.isEmpty ? "" : " " + reaction.visibleLines.joined(separator: " ")), deltas: delta, reactionNote: reaction.visibleLines.first, impacts: reaction.impact.map { [$0] } ?? [])
+        let detail = result.detail + (result.cashCost > 0 ? " Attempt cost: $\(result.cashCost)." : "") + " Risk \(result.risk.total)%." + (financialCrimeNote.map { " \($0)" } ?? "") + (legalDetail.isEmpty ? "" : " \(legalDetail)") + (assetUse.map { " \($0.detail)" } ?? "") + (stolenUse.map { " \($0)" } ?? "") + (equipmentUsed > 0 ? " Kit supplies used: $\(equipmentUsed)." : "") + (reaction.visibleLines.isEmpty ? "" : " " + reaction.visibleLines.joined(separator: " "))
+        record(headline: result.headline, detail: detail, deltas: delta, reactionNote: reaction.visibleLines.first, impacts: reaction.impact.map { [$0] } ?? [], actionKey: operation.actionKey)
         commit()
         return lastOutcome
     }
@@ -620,12 +649,25 @@ final class LifeSimulator: ObservableObject {
     @discardableResult
     func delegateCriminalTask(to specialistID: String, operation: CrimeOperationType = .robbery) -> ActionOutcome? {
         guard !state.isGameOver, state.pendingEvent == nil, !CriminalLegalSystem.isCrimeRestricted(state: state, requiresOrganizationContact: true) else { return nil }
+        let definition = CrimeOperationDefinition.definition(for: operation)
+        guard state.cash >= max(definition.successCashCost, definition.failureCashCost) else { return nil }
         let before = state
+        let priorPlaytestSource = playtestSource
+        playtestSource = .crimeOperation(operation)
+        defer { playtestSource = priorPlaytestSource }
+        let activeCaseID = state.legal.activeCaseID
         guard let result = CrimeSystem.delegateIndividualTask(specialistID: specialistID, operation: operation, state: &state) else { return nil }
-        _ = EffectResolutionSystem.apply(DeltaSummary(cash: result.payout, health: result.healthDelta), state: &state, incomeSource: .crime)
+        _ = EffectResolutionSystem.apply(DeltaSummary(cash: result.payout - result.cashCost, health: result.healthDelta, rep: result.succeeded ? 1 : -1), state: &state, incomeSource: .crime)
+        let financialCrimeNote = CriminalLegalSystem.resolveFinancialCrime(operation: operation, succeeded: result.succeeded, caseID: activeCaseID, state: &state)
+        let (legalOutcome, reaction) = registerCrimeWithReaction(operation, risk: result.risk)
+        if legalOutcome.cashDelta != 0 {
+            _ = EffectResolutionSystem.apply(DeltaSummary(cash: legalOutcome.cashDelta), state: &state)
+        }
         state.clamp()
-        let delta = DeltaSummary(cash: state.cash - before.cash, health: state.stats.health - before.stats.health)
-        record(headline: result.headline, detail: result.detail + " Risk \(result.risk.total)%.", deltas: delta)
+        let delta = DeltaSummary(cash: state.cash - before.cash, health: state.stats.health - before.stats.health, rep: state.stats.rep - before.stats.rep)
+        let legalDetail = (legalOutcome.bullets + legalOutcome.notes).joined(separator: " ")
+        let detail = result.detail + (result.cashCost > 0 ? " Attempt cost: $\(result.cashCost)." : "") + " Risk \(result.risk.total)%." + (financialCrimeNote.map { " \($0)" } ?? "") + (legalDetail.isEmpty ? "" : " \(legalDetail)") + (reaction.visibleLines.isEmpty ? "" : " " + reaction.visibleLines.joined(separator: " "))
+        record(headline: result.headline, detail: detail, deltas: delta, reactionNote: reaction.visibleLines.first, impacts: reaction.impact.map { [$0] } ?? [], actionKey: operation.actionKey)
         commit()
         return lastOutcome
     }
@@ -706,8 +748,8 @@ final class LifeSimulator: ObservableObject {
     }
 
     func suggestedActions(in domain: Domain, focus: PersonReference? = nil) -> [ActionSuggestion] {
-        SuggestedActionSystem.suggestions(in: domain, state: state, focus: focus) { id in
-            availability(for: DomainActionRegistry.action(for: id))
+        SuggestedActionSystem.suggestions(in: domain, state: state, focus: focus) { id, target in
+            availability(for: .registered(id, target: target))
         }
     }
 
@@ -722,12 +764,25 @@ final class LifeSimulator: ObservableObject {
             case .purchaseAsset(let id):
                 guard let listing = AssetCatalog.all.first(where: { $0.id == id }) else { return .locked("Item unavailable") }
                 return assetAvailability(for: listing)
+            case .payDownMortgage(let id):
+                return AssetSystem.mortgagePaydownAvailability(propertyID: id, state: state)
+            case .inspectTenant(let id):
+                return AssetSystem.tenantInspectionAvailability(propertyID: id, state: state)
+            case .hostHouseEvent(let id):
+                return AssetSystem.houseEventAvailability(propertyID: id, state: state)
+            case .flauntPropertyWealth(let id):
+                return AssetSystem.flauntWealthAvailability(propertyID: id, state: state)
             case .soloCrime(let operation):
                 return canExecuteSoloCrime(operation) ? .available : .locked("Operation unavailable")
             case .prison:
                 return state.prison.isIncarcerated ? .available : .locked("Only available in prison")
+            case .lawEnforcement(let command):
+                return LawEnforcementSystem.availability(command, state: state, usesThisYear: state.actionUseCount(for: command.actionID.rawValue))
             case .venture(let command):
                 guard state.career.venture != nil else { return .locked("No active venture") }
+                if command == .recoverFromBurnout || command == .pushThroughBurnout {
+                    return .locked("Burnout choices arrive through the yearly event")
+                }
                 if command == .acceptOffer || command == .declineOffer {
                     guard state.career.venture?.pendingOffer != nil else { return .locked("No offer to resolve") }
                 }
@@ -744,14 +799,26 @@ final class LifeSimulator: ObservableObject {
                 switch target {
                 case .partner:
                     guard state.partner != nil else { return .locked("This relationship has ended") }
+                    if id == .planLowPressureNight {
+                        guard let partner = state.partner, partner.resentment >= 35, partner.personality.has(.reserved) else { return .locked("This action does not fit the current relationship pressure") }
+                    } else if id == .askPartnerForHelp {
+                        guard let partner = state.partner, partner.flags.contains(.supportive), max(state.career.workload, state.family.caregivingLoad) >= 45 else { return .locked("A supportive partner and a heavy week are needed") }
+                    }
                 case .cast(let memberID):
                     guard let member = state.npcs.member(id: memberID) else { return .locked("This person is no longer available") }
-                    guard id == .reachOut || (id == .seeFriends && member.role == .friend) else {
+                    guard id == .reachOut || (id == .seeFriends && member.role == .friend)
+                            || (id == .addressJealousy && member.currentCircumstance?.kind == .jealous) else {
                         return .locked("Choose an action for this person")
                     }
-                case .family:
-                    return .locked("Choose a family action for this person")
+                case .family(let contactID):
+                    guard let contact = state.family.contacts.first(where: { $0.id == contactID }) else { return .locked("This family contact is no longer available") }
+                    guard id == .askFamilyQuietly, state.family.caregivingLoad >= 8, contact.bond >= 40 else { return .locked("This action is not available for this family contact") }
+                case .child(let childID):
+                    guard let child = state.family.children.first(where: { $0.id == childID }), !child.dependent else { return .locked("This adult child is no longer available") }
+                    guard (id == .callChildWithoutAdvice && (child.adultOutcome == .findingFooting || child.adultOutcome == .needsSupport))
+                            || (id == .sendMoneyQuietly && child.adultOutcome == .needsSupport) else { return .locked("This action does not fit your child’s current situation") }
                 }
+                return availability(for: action, allowContextual: true)
             }
             return availability(for: action)
         }
@@ -761,8 +828,9 @@ final class LifeSimulator: ObservableObject {
         FinanceSystem.choiceAvailability(choice, purpose: EventChoiceCoordinator.financialPurpose(choice: choice, eventID: eventID), state: state)
     }
 
-    func availability(for action: DomainAction) -> Availability {
+    func availability(for action: DomainAction, allowContextual: Bool = false) -> Availability {
         if state.isGameOver { return .locked("This life has ended") }
+        if action.isContextualOnly && !allowContextual { return .locked("Choose a person to see this action") }
         if action.effects.cash.lowerBound < 0 && state.cash < -action.effects.cash.lowerBound
             && action.domain != .health && action.domain != .school {
             return .locked("Requires $\(-action.effects.cash.lowerBound)")
@@ -797,7 +865,10 @@ final class LifeSimulator: ObservableObject {
         guard let recovery = state.recovery else { return false }
         switch recovery.kind {
         case .financial: return false
-        case .health: return action.id == .rest || action.id == .seekCare || action.id == .exercise
+        case .health:
+            return [.rest, .seekCare, .exercise, .therapySupport, .manageCondition, .preventiveCare,
+                    .cutBack, .buildHealthyRoutine, .mentalHealthDay, .manageTheFlare,
+                    .fightBackWithCare].contains(action.id)
         }
     }
 
@@ -1020,6 +1091,30 @@ final class LifeSimulator: ObservableObject {
     func performPropertyRepair(propertyID: UInt64, kind: PropertyRepairKind) -> ActionOutcome? {
         performAssetManagement(source: "property-repair:\(propertyID):\(kind.rawValue)") { state in
             AssetSystem.performPropertyRepair(propertyID: propertyID, kind: kind, state: &state)
+        }
+    }
+
+    func payDownPropertyMortgage(propertyID: UInt64) -> ActionOutcome? {
+        performAssetManagement(source: "mortgage-paydown:\(propertyID)") { state in
+            AssetSystem.payDownMortgage(propertyID: propertyID, state: &state)
+        }
+    }
+
+    func inspectPropertyTenant(propertyID: UInt64) -> ActionOutcome? {
+        performAssetManagement(source: "tenant-inspection:\(propertyID)") { state in
+            AssetSystem.inspectTenant(propertyID: propertyID, state: &state)
+        }
+    }
+
+    func hostHouseEvent(propertyID: UInt64) -> ActionOutcome? {
+        performAssetSocialAction(source: "house-event:\(propertyID)", reputation: 2) { state in
+            AssetSystem.hostHouseEvent(propertyID: propertyID, state: &state)
+        }
+    }
+
+    func flauntPropertyWealth(propertyID: UInt64) -> ActionOutcome? {
+        performAssetSocialAction(source: "property-flaunt:\(propertyID)", reputation: 1) { state in
+            AssetSystem.flauntWealth(propertyID: propertyID, state: &state)
         }
     }
 
@@ -1283,6 +1378,10 @@ final class LifeSimulator: ObservableObject {
         case .changeRentalStrategy(let id, let strategy): return changeRentalStrategy(propertyID: id, strategy: strategy)
         case .withdrawRental(let id): return withdrawRentalListing(propertyID: id)
         case .repairProperty(let id, let kind): return performPropertyRepair(propertyID: id, kind: kind)
+        case .payDownMortgage(let id): return payDownPropertyMortgage(propertyID: id)
+        case .inspectTenant(let id): return inspectPropertyTenant(propertyID: id)
+        case .hostHouseEvent(let id): return hostHouseEvent(propertyID: id)
+        case .flauntPropertyWealth(let id): return flauntPropertyWealth(propertyID: id)
         case .investigateAssetLoss(let id): return investigateAssetLoss(id)
         case .liquidateAssets(let ids): return liquidateAssets(ownershipIDs: ids)
         case .soloCrime(let operation): return executeSoloCrime(operation)
@@ -1331,6 +1430,7 @@ final class LifeSimulator: ObservableObject {
         case .prisonCommand(let command, let planID): return issueOrganizationCommand(command, planID: planID)
         case .appointActingLeader(let id): return appointActingLeaderFromPrison(id)
         case .venture(let command): return executeVentureCommand(command)
+        case .lawEnforcement(let command): return executeLawEnforcement(command)
         case .chooseGangSpecialty(let specialty): return chooseGangSpecialty(specialty)
         case .assignDefenseLawyer(let lawyer, let caseID): return assignDefenseLawyer(lawyer, to: caseID)
         case .prisonInformant(let accept):
@@ -1350,12 +1450,36 @@ final class LifeSimulator: ObservableObject {
         }
     }
 
+    private func executeLawEnforcement(_ command: LawEnforcementCommand) -> ActionOutcome? {
+        let uses = state.actionUseCount(for: command.actionID.rawValue)
+        let needsRoll: Bool
+        switch command {
+        case .join, .switchStreetCase, .lookTheOtherWay, .openDrugCase, .openIntelligenceCase, .openTacticalCase: needsRoll = false
+        default: needsRoll = true
+        }
+        let roll = needsRoll ? state.randomStreams.career.next(in: 1...100) : 1
+        guard let result = LawEnforcementSystem.perform(command, state: &state, usesThisYear: uses, roll: roll) else { return nil }
+        state.markActionUsed(command.actionID)
+        state.stats.clamp()
+        record(
+            headline: result.headline,
+            detail: result.detail,
+            deltas: DeltaSummary(health: result.healthDelta),
+            actionKey: command.actionID.rawValue
+        )
+        commit()
+        return lastOutcome
+    }
+
     private func executeVentureCommand(_ command: VentureCommand) -> ActionOutcome? {
         guard var venture = state.career.venture else { return nil }
         let beforeCash = state.cash
-        let result = VentureSystem.decide(command, venture: &venture, age: state.character.age)
+        let result = VentureSystem.decide(command, venture: &venture, age: state.character.age, burnout: state.career.burnout)
         guard let result else { return nil }
         state.career.venture = venture
+        FounderSystem.syncLegacyLifecycle(state: &state)
+        state.career.burnout += result.burnoutDelta
+        state.career.clamp()
         var deltas = DeltaSummary(health: result.health)
         if command == .acceptOffer {
             let amount = venture.companyCash
@@ -1395,7 +1519,26 @@ final class LifeSimulator: ObservableObject {
         guard availability(for: .registered(actionID, target: target)) == .available else { return nil }
         playtestSource = .action(actionID)
         defer { playtestSource = nil }
+        let burnoutBefore = state.career.burnout
+        let annualIncomeBefore = state.career.annualIncome
+        let careerLevelBefore = state.career.level
         let resolution = InstantActionCoordinator.resolve(action: action, target: target, state: &state)
+        let burnoutEffort = state.career.burnout - burnoutBefore
+        state.career.burnout = burnoutBefore
+        let burnoutDomain: BurnoutDomain = switch action.category {
+        case .career: .career
+        case .education: .school
+        case .relationship, .family: .relationships
+        case .money: .finance
+        case .housing: .assets
+        case .health: .health
+        case .leisure: .health
+        }
+        let effort = burnoutEffort == 0 ? action.decisionEffort : .init(domain: burnoutDomain, points: burnoutEffort)
+        if let effort { BurnoutSystem.recordDecision(effort.points, domain: effort.domain, label: actionID.rawValue, state: &state) }
+        if state.career.annualIncome > annualIncomeBefore || state.career.level != careerLevelBefore {
+            state.burnout.recognitionAge = state.character.age
+        }
         if let note = resolution.recoveryNote {
             record(headline: "Recovery Stabilized", detail: note, deltas: DeltaSummary())
         }
@@ -1489,6 +1632,13 @@ final class LifeSimulator: ObservableObject {
             )
             return
         }
+        // Domain recovery windows keep priority. A pending burnout crisis is
+        // retained and presented only when the player can safely resolve it,
+        // before the next annual simulation advances.
+        if let crisis = state.burnout.pendingCrisis {
+            presentYearEvent(BurnoutSystem.crisisEvent(crisis), yearDeltas: DeltaSummary(), bullets: ["Burnout remains critical"], focus: nil)
+            return
+        }
 
         let yearStartState = state
 
@@ -1499,13 +1649,22 @@ final class LifeSimulator: ObservableObject {
         // Sovereign systems (order matters)
         let activeSystems = SystemRegistry.activeSystems(in: state)
         let world = WorldSystem.resolveYear(world: &state.world, age: state.character.age)
-        let education = EducationSystem.resolveYear(state: &state)
+        var education = EducationSystem.resolveYear(state: &state)
         LifeThreadSystem.open(education.consequences, state: &state)
         let educationDeltas = EffectResolutionSystem.apply(education.deltas, state: &state)
         var schoolTransitionDeltas = DeltaSummary()
         if let transition = education.graduationTransition {
             CareerSystem.applySchoolTransition(transition.career, state: &state)
             schoolTransitionDeltas = FinanceSystem.applySchoolTransition(transition.finance, state: &state)
+        }
+        let athleteYear = activeSystems.contains(.athlete)
+            ? AthleteSystem.resolveYear(state: &state)
+            : AthleteYearOutcome()
+        let athleteDeltas = EffectResolutionSystem.apply(athleteYear.deltas, state: &state)
+        if let graduationNote = athleteYear.graduationNote {
+            education.milestoneDetail = [education.milestoneDetail, graduationNote]
+                .compactMap { $0 }
+                .joined(separator: " ")
         }
         let progression = ProgressionSystem.resolveYear(state: &state)
         let progressionDeltas = EffectResolutionSystem.apply(progression.deltas, state: &state)
@@ -1514,15 +1673,35 @@ final class LifeSimulator: ObservableObject {
         LifeThreadSystem.open(career.consequences, state: &state)
         let careerDeltas = EffectResolutionSystem.apply(career.deltas, state: &state)
         let ventureYear: VentureYearOutcome? = {
-            guard activeSystems.contains(.career), var venture = state.career.venture else { return nil }
-            let outcome = VentureSystem.resolveYear(venture: &venture, age: state.character.age, talent: state.personality.talent, drive: state.personality.current.drive, riskTolerance: state.personality.current.riskTolerance, policy: world.modifiers)
-            state.career.venture = venture
+            guard activeSystems.contains(.career) else { return nil }
+            let outcome = VentureSystem.advanceIfActive(in: &state, policy: world.modifiers)
             if let outcome {
                 state.stats.health += outcome.health
                 if var partner = state.partner { partner.bond += outcome.relationship; partner.clamp(); state.partner = partner }
+                if outcome.ownerDraw > 0 {
+                    _ = FinanceSystem.transact(
+                        .init(amount: outcome.ownerDraw, purpose: .workEarnings, incomeSource: .enterprise),
+                        state: &state
+                    )
+                }
             }
             return outcome
         }()
+        let electronicsYear: ConsumerElectronicsSystem.YearOutcome? = activeSystems.contains(.career)
+            ? ConsumerElectronicsSystem.resolveYear(state: &state)
+            : nil
+        let founderYear: FounderYearOutcome? = activeSystems.contains(.career)
+            ? FounderSystem.resolveYear(state: &state)
+            : nil
+        let creativeProjectsYear: String? = activeSystems.contains(.career)
+            ? CreativeProjectSystem.advanceYear(state: &state)
+            : nil
+        if let founderYear {
+            _ = EffectResolutionSystem.apply(DeltaSummary(love: founderYear.relationship, health: founderYear.health), state: &state)
+            if founderYear.cash != 0 {
+                _ = FinanceSystem.transact(.init(amount: founderYear.cash, purpose: founderYear.cash > 0 ? .workEarnings : .optionalPurchase, incomeSource: founderYear.cash > 0 ? .enterprise : nil), state: &state)
+            }
+        }
         let criminalLegalYear = CriminalLegalSystem.resolveYear(state: &state)
         CrimeSystem.applyLegalImpact(criminalLegalYear.enterpriseImpact, state: &state)
         LifeThreadSystem.open(criminalLegalYear.consequences, state: &state)
@@ -1632,10 +1811,13 @@ final class LifeSimulator: ObservableObject {
         state.aggregates.observe(netWorth: state.netWorth, age: state.character.age)
         state.clamp()
 
-        let baseDeltas = finance.deltas + health.deltas + conditions.deltas + educationDeltas + schoolTransitionDeltas + progressionDeltas + careerDeltas + familyDeltas
+        let baseDeltas = finance.deltas + health.deltas + conditions.deltas + educationDeltas + athleteDeltas + schoolTransitionDeltas + progressionDeltas + careerDeltas + familyDeltas
         var bullets = ["Age \(state.character.age)", "Stage \(state.lifeStage.title)"]
-            + education.bullets + finance.bullets + combinedAssetYear.bullets + legalYear.bullets + criminalLegalYear.bullets + prisonYear.bullets + health.bullets + progression.bullets + career.bullets + family.bullets + conditions.bullets + threads.bullets
+            + education.bullets + athleteYear.bullets + finance.bullets + combinedAssetYear.bullets + legalYear.bullets + criminalLegalYear.bullets + prisonYear.bullets + health.bullets + progression.bullets + career.bullets + family.bullets + conditions.bullets + threads.bullets
         bullets += reactionMaturityBullets
+        if let electronicsYear { bullets.append("Electronics portfolio closed: \(electronicsYear.detail) · net $\(electronicsYear.totalProfit)") }
+        if let founderYear { bullets.append("\(founderYear.headline): \(founderYear.detail)") }
+        if let creativeProjectsYear { bullets.append(creativeProjectsYear) }
         if let ventureYear { bullets.append("\(ventureYear.headline): \(ventureYear.detail)") }
         if let personalityChange { bullets.append("Personality: \(personalityChange.flag.title)") }
 
@@ -1713,38 +1895,6 @@ final class LifeSimulator: ObservableObject {
             return
         }
 
-        if financialCrisis || healthCrisis, let recovery = state.recovery {
-            let snapshot = InfluenceSystem.closeYear(state: &state)
-            state.momentum.absorb(snapshot: snapshot)
-            let summary = YearSummarySystem.compose(
-                age: state.character.age,
-                headline: "Recovery Window",
-                bullets: bullets + [
-                    recovery.kind == .financial ? "Cash crisis opened" : "Health crisis opened"
-                ],
-                deltas: baseDeltas,
-                stanceTitle: state.momentum.stance.title,
-                shapeTitle: state.momentum.shape.title,
-                focusNote: InfluenceSystem.focusNote(for: snapshot),
-                silenceNote: nil,
-                wasQuiet: false,
-                mortalityWarning: mortality.warning,
-                worldNews: world.news
-            )
-            state.lastYearSummary = summary
-            record(
-                headline: "Recovery Window",
-                detail: recovery.kind == .financial
-                    ? "Work a shift or budget hard before you Age Up again."
-                    : "Rest or seek care before you Age Up again.",
-                deltas: baseDeltas,
-                isYearly: true,
-                yearSummary: summary
-            )
-            commit()
-            return
-        }
-
         // Influence is core. Social resolution only wakes for known people.
         let closedSnapshot = InfluenceSystem.closeYear(state: &state)
         let partnerResolution = YearlyTickCoordinator.resolveRelationship(
@@ -1758,10 +1908,47 @@ final class LifeSimulator: ObservableObject {
             snapshot: closedSnapshot
         )
         state.momentum.absorb(snapshot: closedSnapshot)
+        // Resolve burnout after all annual relationship and family reactions so
+        // the current year's actual support or conflict is reflected.
+        let burnoutResolution = BurnoutSystem.resolveYear(state: &state, venture: ventureYear, activeSystems: activeSystems)
         let yearDeltas = baseDeltas + partnerResolution.deltas
         let snapshot = closedSnapshot
         let focus = InfluenceSystem.focusNote(for: snapshot)
         bullets += familyAppraisal.bullets
+
+        if burnoutResolution.annualChange != 0 {
+            bullets.append("Burnout \(burnoutResolution.annualChange > 0 ? "+" : "")\(burnoutResolution.annualChange)")
+        }
+        if financialCrisis || healthCrisis, let recovery = state.recovery {
+            let summary = YearSummarySystem.compose(
+                age: state.character.age,
+                headline: "Recovery Window",
+                bullets: bullets + [recovery.kind == .financial ? "Cash crisis opened" : "Health crisis opened"],
+                deltas: yearDeltas,
+                stanceTitle: state.momentum.stance.title,
+                shapeTitle: state.momentum.shape.title,
+                focusNote: focus,
+                silenceNote: nil,
+                wasQuiet: false,
+                mortalityWarning: mortality.warning,
+                worldNews: world.news
+            )
+            state.lastYearSummary = summary
+            record(
+                headline: "Recovery Window",
+                detail: recovery.kind == .financial ? "Work a shift or budget hard before you Age Up again." : "Rest or seek care before you Age Up again.",
+                deltas: yearDeltas,
+                isYearly: true,
+                yearSummary: summary
+            )
+            commit()
+            return
+        }
+        if let crisis = state.burnout.pendingCrisis {
+            let event = BurnoutSystem.crisisEvent(crisis)
+            presentYearEvent(event, yearDeltas: yearDeltas, bullets: bullets, focus: focus, mortalityWarning: mortality.warning, worldNews: world.news)
+            return
+        }
 
         // Graduation is the adolescence reckoning; it outranks the generic Launch transition.
         if let milestoneHeadline = education.milestoneHeadline,
@@ -1808,6 +1995,18 @@ final class LifeSimulator: ObservableObject {
                 choices: [EventChoice(id: .accept, title: "Face what comes next", detail: detail, effects: EffectRange(), partnerEffect: PartnerEffect(), narrative: detail)]
             )
             presentYearEvent(event, yearDeltas: yearDeltas, bullets: bullets, focus: focus, stageTransition: progression.stageTransition?.title, mortalityWarning: mortality.warning, worldNews: world.news)
+            return
+        }
+
+        if let politicsEvent = PoliticsSystem.annualEvent(state: state) {
+            presentYearEvent(
+                politicsEvent,
+                yearDeltas: yearDeltas,
+                bullets: bullets,
+                focus: focus,
+                mortalityWarning: mortality.warning,
+                worldNews: world.news
+            )
             return
         }
 
@@ -1935,7 +2134,28 @@ final class LifeSimulator: ObservableObject {
         record(
             headline: transaction.headline,
             detail: transaction.detail,
-            deltas: DeltaSummary(cash: transaction.cashDelta)
+            deltas: DeltaSummary(cash: transaction.cashDelta),
+            actionKey: "asset.\(source)"
+        )
+        commit()
+        return lastOutcome
+    }
+
+    private func performAssetSocialAction(
+        source: String,
+        reputation: Int,
+        operation: (inout LifeState) -> AssetTransaction?
+    ) -> ActionOutcome? {
+        guard state.pendingEvent == nil else { return nil }
+        playtestSource = .assetTransaction(source)
+        defer { playtestSource = nil }
+        guard let transaction = operation(&state) else { return nil }
+        let reputationDelta = EffectResolutionSystem.apply(DeltaSummary(rep: reputation), state: &state)
+        record(
+            headline: transaction.headline,
+            detail: transaction.detail,
+            deltas: DeltaSummary(cash: transaction.cashDelta, rep: reputationDelta.rep),
+            actionKey: "asset.\(source)"
         )
         commit()
         return lastOutcome
@@ -2115,6 +2335,7 @@ final class LifeSimulator: ObservableObject {
             headline: headline,
             detail: resolvedDetail,
             deltas: deltas,
+            actionKey: actionKey,
             isSilence: isSilence,
             yearSummary: yearSummary
         )

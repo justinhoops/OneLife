@@ -810,6 +810,12 @@ private struct LifeDashboardView: View {
                         HighSchoolFoundationView(state: simulator.state)
                     }
 
+                    if domain == .school, simulator.state.athlete.isActive {
+                        AthleteHighSchoolCard(state: simulator.state) {
+                            sheet = .athleteProfile
+                        }
+                    }
+
                     // Summary-to-action: keep the current action surface ahead
                     // of supporting pressure detail and first-run teaching.
                     DomainActionHeader(
@@ -841,6 +847,7 @@ private struct LifeDashboardView: View {
                                 switch selectedPerson {
                                 case .some(.partner): return .partner
                                 case .some(.cast) where action.id == .reachOut || action.id == .seeFriends: return selectedPerson
+                                case .some(.child) where action.isContextualOnly: return selectedPerson
                                 default: return nil
                                 }
                             }()
@@ -1002,6 +1009,8 @@ private struct LifeDashboardView: View {
                 JournalView(state: simulator.state)
             case .identity:
                 IdentityProfileView(state: simulator.state)
+            case .athleteProfile:
+                AthleteProfileSheet(state: simulator.state)
             case .work:
                 WorkDetailView(simulator: simulator)
             case .economyConversion:
@@ -1132,6 +1141,9 @@ private struct LifeDashboardView: View {
             ForEach(simulator.state.family.contacts) { contact in
                 Button("\(contact.name) · Family") { selectedPerson = .family(contact.id) }
             }
+            ForEach(simulator.state.family.children.filter { !$0.dependent }) { child in
+                Button("\(child.name) · Child") { selectedPerson = .child(child.id) }
+            }
         } label: {
             HStack {
                 Label("Focus", systemImage: "person.crop.circle")
@@ -1197,7 +1209,7 @@ private struct LifeDashboardView: View {
 // MARK: - Sheets
 
 private enum DashboardSheet: Identifiable {
-    case health, review, journal, identity, work, household, economyConversion, assets, partner, family, people, prison, pressure(DomainPressure, Domain), confirmNewLife
+    case health, review, journal, identity, athleteProfile, work, household, economyConversion, assets, partner, family, people, prison, pressure(DomainPressure, Domain), confirmNewLife
     #if DEBUG
     case playtest
     #endif
@@ -1207,6 +1219,7 @@ private enum DashboardSheet: Identifiable {
         case .review: "review"
         case .journal: "journal"
         case .identity: "identity"
+        case .athleteProfile: "athlete-profile"
         case .work: "work"
         case .economyConversion: "economyConversion"
         case .household: "household"
@@ -1706,7 +1719,21 @@ private struct CashGlanceCards: View {
     }
 
     @ViewBuilder private var cards: some View {
-        EssentialGlanceCard(title: "Work", value: state.career.rankTitle, detail: "\(state.career.occupation?.title ?? "Choose an occupation") · $\(state.career.annualIncome)/yr · burnout \(state.career.burnout)", symbol: "briefcase.fill", action: openWork)
+        EssentialGlanceCard(
+            title: "Work",
+            value: state.career.lawEnforcement.map(LawEnforcementSystem.glanceValue)
+                ?? state.career.politics.flatMap { $0.active ? $0.office.title : nil }
+                ?? state.career.rankTitle,
+            detail: state.career.lawEnforcement.map(LawEnforcementSystem.glanceDetail)
+                ?? state.career.politics.map { politics in
+                    politics.active
+                        ? "Approval \(politics.approval)% · burnout \(politics.burnout) · $\(state.career.annualIncome)/yr"
+                        : "Former officeholder · $\(state.career.annualIncome)/yr"
+                }
+                ?? "\(state.career.occupation?.title ?? "Choose an occupation") · $\(state.career.annualIncome)/yr · burnout \(state.career.burnout)",
+            symbol: "briefcase.fill",
+            action: openWork
+        )
         EssentialGlanceCard(title: "Household", value: "Expected \(MoneyText.compact(EconomyCalculator.forecast(state).detail.expectedNet / 12))/mo", detail: "Cash \(MoneyText.compact(state.cash)) · debt \(MoneyText.compact(state.totalDebt))", symbol: "house.fill", action: openHousehold)
         EssentialGlanceCard(title: "Assets", value: "$\(state.assets.totalValue) value", detail: "\(state.assets.ownedCount) owned · \(state.assets.properties.count) properties", symbol: "shippingbox.fill", action: openAssets)
     }
@@ -1785,9 +1812,18 @@ private struct WorkDetailView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var crimeFeedback: String?
     @State private var organizationFeedback: String?
+    @State private var lawFeedback: String?
+    @State private var careerPillID = CareerDomainPill.normal.rawValue
     private var state: LifeState { simulator.state }
+    private var careerPill: CareerDomainPill { CareerDomainPill(rawValue: careerPillID) ?? .normal }
     var body: some View {
-        NavigationStack { List {
+        NavigationStack {
+            VStack(spacing: 0) {
+                DomainPillBar(tabs: DomainPillCatalog.careerTabs, selection: $careerPillID)
+                    .padding(.horizontal)
+                    .padding(.vertical, 8)
+                List {
+            if careerPill == .normal {
             if let situation = state.career.activeSituation {
                 Section("Active situation") {
                     SituationStatusView(title: situation.kind.title, stage: situation.stage, stakes: situation.stakes, suggestedAction: situation.suggestedAction)
@@ -1797,19 +1833,67 @@ private struct WorkDetailView: View {
             Section("Workplace") { LabeledContent("Employer", value: state.career.workplace.employer.title); LabeledContent("Culture", value: state.career.workplace.culture.title); LabeledContent("Manager relationship", value: "\(state.career.workplace.managerRelationship)"); LabeledContent("Coworker standing", value: "\(state.career.workplace.coworkerStanding)"); LabeledContent("Flexibility", value: "\(state.career.workplace.flexibility)"); LabeledContent("Years here", value: "\(state.career.workplace.yearsAtEmployer)") }
             Section("Progress") { LabeledContent("Performance", value: "\(state.career.performance)"); LabeledContent("Skill", value: "\(state.career.skill)"); LabeledContent("Focus", value: state.career.focus?.title ?? "Undeclared"); LabeledContent("Focus progress", value: "\(state.career.focusProgress)%"); LabeledContent("Credentials", value: "\(state.career.credentialProgress)"); LabeledContent("Promotion", value: "\(state.career.promotionProgress)%"); LabeledContent("Leverage", value: "\(state.career.negotiationLeverage)"); LabeledContent("Career reputation", value: "\(state.career.careerReputation)"); LabeledContent("References", value: "\(state.career.referenceStrength)") }
             Section("Capacity") { LabeledContent("Security", value: "\(state.career.security)"); LabeledContent("Benefits", value: "\(state.career.benefits)"); LabeledContent("Paid leave", value: "\(state.career.paidLeaveDays) days"); LabeledContent("Mentorship", value: "\(state.career.mentorship)"); LabeledContent("Workload", value: "\(state.career.workload)"); LabeledContent("Burnout", value: "\(state.career.burnout)"); LabeledContent("Retirement readiness", value: "\(state.career.retirementReadiness)") }
-            if state.career.careerClass == .special || state.career.careerClass == .diamond {
-                Section(state.career.careerClass == .diamond ? "Institution" : "Special career") {
-                    if state.career.careerClass == .special { LabeledContent("Momentum", value: "\(state.career.specialMomentum)") }
-                    if state.career.careerClass == .diamond { LabeledContent("Legacy leverage", value: "\(state.career.legacyLeverage)") }
+            Section("Burnout") {
+                LabeledContent("Meter", value: "\(state.career.burnout) / 100")
+                LabeledContent("Effort multiplier", value: String(format: "%.2f×", BurnoutSystem.effortMultiplier(for: state)))
+                let sources = BurnoutSystem.contributions(state: state).sorted { abs($0.points) > abs($1.points) }.prefix(3)
+                if sources.isEmpty {
+                    Text("No major pressure or relief is active.").font(.caption).foregroundStyle(.secondary)
+                } else {
+                    ForEach(Array(sources)) { source in
+                        LabeledContent(source.source.capitalized, value: "\(source.points > 0 ? "+" : "")\(source.points)")
+                    }
+                }
+                let projected = BurnoutSystem.projectedChange(state: state)
+                LabeledContent("Projected yearly change", value: "\(projected > 0 ? "+" : "")\(projected)")
+            }
+            }
+            if careerPill == .special {
+            let specialPage = DomainPillCatalog.careerPage(in: state, selected: .special)
+            if let empty = specialPage.emptyState {
+                Section {
+                    Text(empty).font(.caption).foregroundStyle(.secondary)
+                }
+            }
+            let specialActions = specialPage.entries.filter { $0.actionID != nil }
+            ForEach(Array(Set(specialActions.map(\.sectionTitle))).sorted(), id: \.self) { sectionTitle in
+                let sectionEntries = specialActions.filter { $0.sectionTitle == sectionTitle }
+                Section(sectionTitle) {
+                    ForEach(sectionEntries) { entry in
+                        if let actionID = entry.actionID {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Button(entry.title) { _ = simulator.execute(actionID) }
+                                    .disabled(!entry.isAvailable)
+                                Text(entry.detail).font(.caption).foregroundStyle(.secondary)
+                            }
+                        }
+                    }
+                }
+            }
+            if state.career.careerClass == .special {
+                Section("Special career") {
+                    LabeledContent("Path", value: state.career.specialCareerID?.title ?? "Active track")
+                    LabeledContent("Momentum", value: "\(state.career.specialMomentum)")
+                    if let politics = state.career.politics {
+                        LabeledContent("Office", value: politics.active ? politics.office.title : "Former officeholder")
+                        LabeledContent("Term", value: politics.active ? "\(politics.term) · year \(politics.yearsInTerm)/4" : "Career ended")
+                        LabeledContent("Approval", value: "\(politics.approval)%")
+                        LabeledContent("Scandal", value: "\(politics.scandalHeat)")
+                        LabeledContent("Campaign fund", value: MoneyText.exact(politics.campaignFund))
+                        LabeledContent("Burnout", value: "\(politics.burnout)")
+                    }
                 }
             }
             if let venture = state.career.venture {
                 Section("Entrepreneurship") {
                     LabeledContent("Stage", value: venture.stage.rawValue.capitalized)
                     LabeledContent("Company cash", value: "$\(venture.companyCash)")
-                    LabeledContent("Runway", value: "\(venture.companyCash / max(1, venture.annualBurn)) years")
+                    LabeledContent("Runway", value: "\(venture.runwayMonths) months")
                     LabeledContent("Traction", value: "\(venture.traction) · Team trust \(venture.teamTrust)")
-                    LabeledContent("Estimated value", value: "$\(venture.valuation)")
+                    LabeledContent("Founder burnout", value: "\(state.career.burnout)%")
+                    LabeledContent("Value from cash", value: "$\(venture.valuationCashComponent)")
+                    LabeledContent("Value from traction", value: "$\(venture.valuationTractionComponent)")
+                    LabeledContent("Estimated value", value: "$\(venture.estimatedValue)")
                     if let offer = venture.pendingOffer {
                         Text(offer.headline).font(.headline)
                         Text("$\(offer.amount) · Expires after age \(offer.expiresAtAge)").font(.caption).foregroundStyle(.secondary)
@@ -1824,6 +1908,42 @@ private struct WorkDetailView: View {
                         Button("Cut burn") { _ = simulator.execute(.domain(.venture(.cutBurn))) }
                     }
                     .disabled(venture.decisionAge == state.character.age && venture.decisionsThisYear >= 2)
+                }
+            }
+            founderSection
+            if let law = state.career.lawEnforcement {
+                Section("Police") {
+                    LabeledContent("Rank", value: law.rank.title)
+                    LabeledContent("Case knowledge", value: "\(law.activeCase?.caseKnowledge ?? 0)")
+                    LabeledContent("Trauma", value: "\(law.trauma)")
+                    LabeledContent("Heat", value: "\(law.internalHeat)")
+                    LabeledContent("Public trust", value: "\(law.publicTrust)")
+                    ForEach(Array(LawEnforcementSystem.inspectLines(law, drugPressure: state.world.drugPressure).enumerated()), id: \.offset) { _, line in
+                        Text(line).font(.caption).foregroundStyle(.secondary)
+                    }
+                    ForEach(LawEnforcementSystem.commandOffers(in: state)) { offer in
+                        let availability = simulator.availability(for: .domain(.lawEnforcement(offer.command)))
+                        Button(offer.title) {
+                            if let outcome = simulator.execute(.domain(.lawEnforcement(offer.command))) {
+                                lawFeedback = "\(outcome.headline). \(outcome.narrative)"
+                            }
+                        }
+                        .disabled(availability != .available)
+                    }
+                    if let lawFeedback {
+                        Text(lawFeedback).font(.caption)
+                    }
+                }
+            } else if LawEnforcementSystem.canJoin(state) {
+                Section("Police") {
+                    Button("Join the force") {
+                        if let outcome = simulator.execute(.domain(.lawEnforcement(.join))) {
+                            lawFeedback = "\(outcome.headline). \(outcome.narrative)"
+                        }
+                    }
+                    Text("Street cases first. A drug case opens after a closure, at the rank on the file. FBI and SWAT open at \(state.career.credentialProgress >= 40 ? "Detective" : "Sergeant").")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
                 }
             }
             if state.character.age >= 14 {
@@ -1949,8 +2069,219 @@ private struct WorkDetailView: View {
                     }
                 }
             }
-            Section("Last transition") { Text(state.career.lastTransition.rawValue.capitalized) }
-        }.navigationTitle("Work").toolbar { Button("Done") { dismiss() } } }
+            }
+            if careerPill == .normal {
+                Section("Last transition") { Text(state.career.lastTransition.rawValue.capitalized) }
+                normalWorkActions
+            }
+            if careerPill == .diamond {
+                diamondWorkPaths
+            }
+            creativeProjectsSection
+                }
+            }
+            .navigationTitle("Work")
+            .toolbar { Button("Done") { dismiss() } }
+        }
+    }
+
+    @ViewBuilder
+    private var normalWorkActions: some View {
+        let actions = DomainPillCatalog.careerPage(in: state, selected: .normal).entries.filter { $0.actionID != nil }
+        ForEach(Array(Set(actions.map(\.sectionTitle))).sorted(), id: \.self) { sectionTitle in
+            let sectionEntries = actions.filter { $0.sectionTitle == sectionTitle }
+            Section(sectionTitle) {
+                ForEach(sectionEntries) { entry in
+                    if let actionID = entry.actionID {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Button(entry.title) { _ = simulator.execute(actionID) }
+                                .disabled(!entry.isAvailable)
+                            Text(entry.detail).font(.caption).foregroundStyle(.secondary)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var diamondWorkPaths: some View {
+        if state.career.careerClass == .diamond {
+            Section("Institution") {
+                LabeledContent("Legacy leverage", value: "\(state.career.legacyLeverage)")
+                if let sector = state.career.diamondSector {
+                    LabeledContent("Sector", value: sector.title)
+                    LabeledContent("Runway", value: "\(state.career.diamondRunway) years")
+                    LabeledContent("Operating heat", value: "\(state.career.diamondHeat)")
+                    LabeledContent("Traction", value: "\(state.career.diamondTraction)")
+                    if state.career.diamondUndercapitalized {
+                        Text("Undercapitalized start").font(.caption).foregroundStyle(.secondary)
+                    }
+                    if state.career.diamondUnprovenCapital {
+                        Text("Unproven capital").font(.caption).foregroundStyle(.secondary)
+                    }
+                }
+            }
+        }
+        if ConsumerElectronicsSystem.isElectronicsCompany(state) {
+            Section("Product evaluator") {
+                Text("Each product needs its own development capital. Estimates use this company's current execution, vision, and competitive position.")
+                    .font(.caption).foregroundStyle(.secondary)
+                ForEach(ElectronicsProductKind.allCases) { product in
+                    let estimate = ConsumerElectronicsSystem.evaluation(for: product, in: state)
+                    let launched = state.career.consumerElectronics?.products.first(where: { $0.kind == product })
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(product.title).font(.headline)
+                        if let launched {
+                            Text("Operating · Year \(launched.yearsActive) · last profit \(launched.lastAnnualProfit >= 0 ? "+" : "")$\(launched.lastAnnualProfit)")
+                                .font(.caption).foregroundStyle(launched.lastAnnualProfit >= 0 ? .green : .red)
+                        } else {
+                            Text("Capital $\(estimate.startupCapital) · demand \(estimate.demand)%")
+                                .font(.caption).foregroundStyle(.secondary)
+                            Text("Yearly revenue ~$\(estimate.expectedAnnualRevenue) · costs ~$\(estimate.expectedOperatingCost)")
+                                .font(.caption).foregroundStyle(.secondary)
+                            Text("Profit range $\(estimate.profitLow) to $\(estimate.profitHigh)")
+                                .font(.caption).foregroundStyle(estimate.expectedAnnualProfit >= 0 ? .green : .red)
+                            Button("Develop \(product.title)") { _ = simulator.execute(electronicsLaunchAction(for: product)) }
+                                .disabled(simulator.availability(for: .registered(electronicsLaunchAction(for: product), target: nil)) != .available)
+                        }
+                    }
+                    .padding(.vertical, 3)
+                }
+            }
+        }
+        founderSection
+        let page = DomainPillCatalog.careerPage(in: state, selected: .diamond)
+        if let empty = page.emptyState {
+            Section {
+                Text(empty)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .accessibilityIdentifier("Diamond Empty")
+            }
+        }
+        let actions = page.entries.filter { $0.actionID != nil }
+        ForEach(Array(Set(actions.map(\.sectionTitle))).sorted(), id: \.self) { sectionTitle in
+            let sectionEntries = actions.filter { $0.sectionTitle == sectionTitle }
+            Section(sectionTitle) {
+                ForEach(sectionEntries) { entry in
+                    if let actionID = entry.actionID {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Button(entry.title) { _ = simulator.execute(actionID) }
+                                .accessibilityIdentifier("Diamond Path \(entry.title)")
+                            Text(entry.detail).font(.caption).foregroundStyle(.secondary)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private func electronicsLaunchAction(for product: ElectronicsProductKind) -> ActionID {
+        switch product {
+        case .phone: .launchPhoneProduct
+        case .computer: .launchComputerProduct
+        case .tablet: .launchTabletProduct
+        case .console: .launchConsoleProduct
+        case .watch: .launchWatchProduct
+        case .headset: .launchHeadsetProduct
+        case .audio: .launchAudioProduct
+        }
+    }
+
+    @ViewBuilder
+    private var creativeProjectsSection: some View {
+        let eligibleKinds = CreativeProjectKind.allCases.filter { CreativeProjectSystem.careerSupports($0, in: state) }
+        if !eligibleKinds.isEmpty {
+            Section("Productions") {
+                Text("Projects advance each year and stay in development until you release them. Each TV season is a separate project.")
+                    .font(.caption).foregroundStyle(.secondary)
+                ForEach(eligibleKinds) { kind in
+                    let estimate = CreativeProjectSystem.evaluation(for: kind, in: state)
+                    let projects = state.career.creativeProjects?.projects.filter { $0.kind == kind } ?? []
+                    let active = projects.filter { $0.releasedAge == nil }
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(kind.title).font(.headline)
+                        if active.isEmpty {
+                            Text("Develop for \(estimate.developmentYears) year\(estimate.developmentYears == 1 ? "" : "s") · capital $\(estimate.capital)")
+                                .font(.caption).foregroundStyle(.secondary)
+                        }
+                        Text("Audience chance ~\(estimate.audienceChance)% · expected gross $\(estimate.expectedGrossReturn) · expected profit $\(estimate.expectedProfit)")
+                            .font(.caption2).foregroundStyle(estimate.expectedProfit >= 0 ? .green : .red)
+                        ForEach(active) { project in
+                            HStack {
+                                Text("\(kind.title) · \(project.yearsInDevelopment)/\(kind.developmentYears) years")
+                                    .font(.caption)
+                                Spacer()
+                                if project.yearsInDevelopment >= kind.developmentYears {
+                                    Button("Release") { _ = simulator.execute(releaseAction(for: kind)) }
+                                } else {
+                                    Text("In development").font(.caption2).foregroundStyle(.secondary)
+                                }
+                            }
+                        }
+                        if let latest = projects.last(where: { $0.releasedAge != nil }), let outcome = latest.lastOutcome {
+                            Text("Last release: \(outcome) · age \(latest.releasedAge ?? 0)")
+                                .font(.caption2).foregroundStyle(.secondary)
+                        }
+                        let action = startAction(for: kind)
+                        Button("Start \(kind.title)") { _ = simulator.execute(action) }
+                            .disabled(!CreativeProjectSystem.canStart(kind, in: state))
+                    }
+                    .padding(.vertical, 3)
+                }
+            }
+        }
+    }
+
+    private func startAction(for kind: CreativeProjectKind) -> ActionID {
+        switch kind {
+        case .movie: .startMovieProject
+        case .tvSeason: .startTVSeasonProject
+        case .song: .startSongProject
+        case .album: .startAlbumProject
+        case .game: .startGameProject
+        }
+    }
+
+    private func releaseAction(for kind: CreativeProjectKind) -> ActionID {
+        switch kind {
+        case .movie: .releaseMovieProject
+        case .tvSeason: .releaseTVSeasonProject
+        case .song: .releaseSongProject
+        case .album: .releaseAlbumProject
+        case .game: .releaseGameProject
+        }
+    }
+
+    @ViewBuilder
+    private var founderSection: some View {
+        if let founder = state.career.founder {
+            Section("Founder") {
+                LabeledContent("Company stage", value: founder.stage.rawValue.capitalized)
+                LabeledContent("Company cash", value: "$\(founder.companyCash)")
+                LabeledContent("Execution", value: "\(founder.execution) · Team \(founder.teamHealth)")
+                LabeledContent("Culture", value: "\(founder.culture) · Moat \(founder.competitiveMoat)")
+                LabeledContent("Mental load", value: "\(founder.mentalLoad) · Legend \(founder.founderLegend)")
+                let actions: [ActionID] = [.closeMajorDeal, .aggressiveExpansion, .keyHire, .cultureReset, .mediaSpotlight, .pivotBusiness]
+                ForEach(actions, id: \.self) { id in
+                    let action = DomainActionRegistry.action(for: id)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Button(action.name) { _ = simulator.execute(id) }
+                            .disabled(simulator.availability(for: .registered(id, target: nil)) != .available)
+                        Text(action.shortDescription).font(.caption).foregroundStyle(.secondary)
+                    }
+                }
+                if founder.stage == .failed {
+                    Button("Try a smaller restart") { _ = simulator.execute(.recoverFounderCompany) }
+                        .disabled(simulator.availability(for: .registered(.recoverFounderCompany, target: nil)) != .available)
+                }
+                if founder.active {
+                    Button("Leave the company") { _ = simulator.execute(.exitFounderCompany) }
+                        .disabled(simulator.availability(for: .registered(.exitFounderCompany, target: nil)) != .available)
+                }
+            }
+        }
     }
 
     @ViewBuilder
@@ -2410,7 +2741,7 @@ private struct AssetShopView: View {
     @ObservedObject var simulator: LifeSimulator
     @Environment(\.dismiss) private var dismiss
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-    @State private var category: AssetCategory = .cars
+    @State private var assetPillID = AssetDomainPill.overview.rawValue
     @State private var firearmMarket: FirearmMarket = .legal
     @State private var vehicleKind: VehicleKind = .car
     @State private var carGroup: CarCatalogGroup = .everyday
@@ -2421,11 +2752,9 @@ private struct AssetShopView: View {
     var body: some View {
         NavigationStack {
             VStack(spacing: 0) {
-                categorySelector
+                DomainPillBar(tabs: DomainPillCatalog.assetTabs, selection: $assetPillID)
                     .padding(.horizontal)
                     .padding(.vertical, 8)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(.bar)
 
                 List {
                 Section("Portfolio") {
@@ -2453,16 +2782,22 @@ private struct AssetShopView: View {
                             }
                         }
                     }
-                    LabeledContent("\(category.title) value", value: "$\(categoryValue)")
-                    LabeledContent("Mortgage debt", value: "$\(simulator.state.assets.totalMortgageDebt)")
                     Button("Emergency liquidation") { presentedSheet = .liquidation }
                         .disabled(simulator.state.assets.movableAssets.isEmpty || simulator.state.pendingEvent != nil)
+                    if assetPill == .overview {
+                        Text("Choose a category to buy or manage what you own.")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    } else {
+                    LabeledContent("\(category.title) value", value: "$\(categoryValue)")
+                    LabeledContent("Mortgage debt", value: "$\(simulator.state.assets.totalMortgageDebt)")
                     if category == .houses {
                         LabeledContent("Market value", value: "$\(simulator.state.assets.propertyMarketValue)")
                         LabeledContent("Rentals", value: "\(simulator.state.assets.occupiedRentalCount) occupied · \(simulator.state.assets.vacantRentalCount) vacant")
                         LabeledContent("Last rent", value: "$\(simulator.state.assets.lastRentalIncome)")
                     }
-                    if category == .guns {
+                    }
+                    if assetPill != .overview, category == .guns {
                         LabeledContent("Legal status", value: simulator.state.legal.record.rawValue.capitalized)
                         LabeledContent("Firearm heat", value: "\(simulator.state.legal.firearmHeat)")
                         if simulator.state.legal.isUnderSupervision {
@@ -2471,7 +2806,7 @@ private struct AssetShopView: View {
                     }
                 }
 
-                if category == .guns {
+                if assetPill != .overview, category == .guns {
                     Section("Firearm market") {
                         Picker("Market", selection: $firearmMarket) {
                             ForEach(FirearmMarket.allCases) { market in Text(market.title).tag(market) }
@@ -2485,7 +2820,7 @@ private struct AssetShopView: View {
                     }
                 }
 
-                if category == .cars {
+                if assetPill == .vehicles {
                     Section("Vehicle class") {
                         Menu {
                             ForEach(VehicleKind.allCases) { kind in
@@ -2529,6 +2864,7 @@ private struct AssetShopView: View {
                     }
                 }
 
+                if assetPill != .overview {
                 Section("Shop") {
                     ForEach(visibleListings) { listing in
                         shopRow(listing)
@@ -2566,6 +2902,7 @@ private struct AssetShopView: View {
                         }
                     }
                 }
+                }
 
                 if let transactionMessage {
                     Section("Latest transaction") {
@@ -2573,7 +2910,7 @@ private struct AssetShopView: View {
                     }
                 }
                 }
-                .id("\(category.rawValue)-\(firearmMarket.rawValue)-\(vehicleKind.rawValue)")
+                .id("\(assetPillID)-\(firearmMarket.rawValue)-\(vehicleKind.rawValue)")
             }
             .navigationTitle("Assets")
             .toolbar {
@@ -2611,40 +2948,9 @@ private struct AssetShopView: View {
         }
     }
 
-    @ViewBuilder
-    private var categorySelector: some View {
-        if dynamicTypeSize.isAccessibilitySize {
-            Picker("Asset category", selection: $category) {
-                ForEach(AssetCategory.allCases) { item in
-                    Label(item.title, systemImage: item.symbol).tag(item)
-                }
-            }
-            .pickerStyle(.menu)
-            .accessibilityIdentifier("Asset Category Menu")
-        } else {
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 8) {
-                    ForEach(AssetCategory.allCases) { item in
-                        Button {
-                            category = item
-                        } label: {
-                            Label(item.title, systemImage: item.symbol)
-                                .font(.subheadline.bold())
-                                .padding(.horizontal, 12)
-                                .padding(.vertical, 9)
-                                .background(
-                                    category == item ? Color.accentColor.opacity(0.18) : Color.secondary.opacity(0.10),
-                                    in: Capsule()
-                                )
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityIdentifier("Asset Category \(item.title)")
-                        .accessibilityAddTraits(category == item ? .isSelected : [])
-                    }
-                }
-            }
-        }
-    }
+    private var assetPill: AssetDomainPill { AssetDomainPill(rawValue: assetPillID) ?? .overview }
+
+    private var category: AssetCategory { assetPill.assetCategory ?? .cars }
 
     @ViewBuilder
     private func shopRow(_ listing: AssetListing) -> some View {
@@ -3222,6 +3528,7 @@ private struct VehicleRenameView: View {
 
 private enum PendingPropertyManagement: Identifiable {
     case list(RentalStrategy), change(RentalStrategy), withdraw, repair(PropertyRepairKind)
+    case payDownMortgage, inspectTenant, hostHouseEvent, flauntWealth
 
     var id: String {
         switch self {
@@ -3229,6 +3536,10 @@ private enum PendingPropertyManagement: Identifiable {
         case .change(let strategy): "change-\(strategy.rawValue)"
         case .withdraw: "withdraw"
         case .repair(let kind): "repair-\(kind.rawValue)"
+        case .payDownMortgage: "pay-down-mortgage"
+        case .inspectTenant: "inspect-tenant"
+        case .hostHouseEvent: "host-house-event"
+        case .flauntWealth: "flaunt-wealth"
         }
     }
 }
@@ -3244,6 +3555,13 @@ private struct PropertyManagerView: View {
 
     private var property: OwnedProperty? {
         simulator.state.assets.properties.first(where: { $0.id == propertyID })
+    }
+
+    private var hasEligiblePropertyAction: Bool {
+        AssetSystem.mortgagePaydownAvailability(propertyID: propertyID, state: simulator.state) == .available
+            || AssetSystem.tenantInspectionAvailability(propertyID: propertyID, state: simulator.state) == .available
+            || AssetSystem.houseEventAvailability(propertyID: propertyID, state: simulator.state) == .available
+            || AssetSystem.flauntWealthAvailability(propertyID: propertyID, state: simulator.state) == .available
     }
 
     var body: some View {
@@ -3265,6 +3583,40 @@ private struct PropertyManagerView: View {
                         LabeledContent("Equity", value: "$\(property.equity)")
                         LabeledContent("Mortgage", value: "$\(property.mortgageBalance)")
                         LabeledContent("Yearly cost", value: "$\(property.totalAnnualCost)")
+                    }
+
+                    if hasEligiblePropertyAction {
+                        Section("Property Actions") {
+                            let paydown = AssetSystem.mortgagePaydownAvailability(propertyID: propertyID, state: simulator.state)
+                            if paydown == .available {
+                                Button("Pay Down Mortgage · $\(AssetSystem.mortgagePaydownAmount(for: property))") {
+                                    pending = .payDownMortgage
+                                }
+                                .accessibilityIdentifier("Pay Down Property Mortgage")
+                            }
+
+                            let inspection = AssetSystem.tenantInspectionAvailability(propertyID: propertyID, state: simulator.state)
+                            if inspection == .available {
+                                Button("Inspect Tenant") { pending = .inspectTenant }
+                                    .accessibilityIdentifier("Inspect Property Tenant")
+                            }
+
+                            let event = AssetSystem.houseEventAvailability(propertyID: propertyID, state: simulator.state)
+                            if event == .available {
+                                Button("Host a House Event · $\(AssetSystem.houseEventCost(for: property))") {
+                                    pending = .hostHouseEvent
+                                }
+                                .accessibilityIdentifier("Host Property Event")
+                            }
+
+                            let flaunt = AssetSystem.flauntWealthAvailability(propertyID: propertyID, state: simulator.state)
+                            if flaunt == .available {
+                                Button("Flaunt Wealth · $\(AssetSystem.flauntWealthCost(for: property))") {
+                                    pending = .flauntWealth
+                                }
+                                .accessibilityIdentifier("Flaunt Property Wealth")
+                            }
+                        }
                     }
 
                     Section("Rental") {
@@ -3383,6 +3735,10 @@ private struct PropertyManagerView: View {
         case .change(let strategy): "Change future rent and tenant odds to the \(strategy.title.lowercased()) strategy."
         case .withdraw: "Stop searching for a tenant and leave the property vacant."
         case .repair(let kind): "Pay $\(AssetSystem.repairCost(kind, property: property)) for +\(kind.conditionGain) condition."
+        case .payDownMortgage: "Pay $\(AssetSystem.mortgagePaydownAmount(for: property)) directly to mortgage principal."
+        case .inspectTenant: "Review the current tenant's reliability and care without changing the lease."
+        case .hostHouseEvent: "Spend $\(AssetSystem.houseEventCost(for: property)) to host people at the property and build a positive impression."
+        case .flauntWealth: "Spend $\(AssetSystem.flauntWealthCost(for: property)) on a public display tied to this property."
         }
     }
 
@@ -3393,6 +3749,10 @@ private struct PropertyManagerView: View {
         case .change(let strategy): simulator.execute(.domain(.changeRentalStrategy(propertyID, strategy)))
         case .withdraw: simulator.execute(.domain(.withdrawRental(propertyID)))
         case .repair(let kind): simulator.execute(.domain(.repairProperty(propertyID, kind)))
+        case .payDownMortgage: simulator.execute(.domain(.payDownMortgage(propertyID)))
+        case .inspectTenant: simulator.execute(.domain(.inspectTenant(propertyID)))
+        case .hostHouseEvent: simulator.execute(.domain(.hostHouseEvent(propertyID)))
+        case .flauntWealth: simulator.execute(.domain(.flauntPropertyWealth(propertyID)))
         }
         feedback = outcome.map { "\($0.headline). \($0.narrative)" } ?? "The property decision could not be completed."
         UIImpactFeedbackGenerator(style: .light).impactOccurred()
@@ -4317,7 +4677,14 @@ private struct PressureDetailView: View {
     @Environment(\.dismiss) private var dismiss
 
     private var actions: [DomainAction] {
-        Array(simulator.visibleActions(in: domain).prefix(3))
+        let all = simulator.visibleActions(in: domain)
+        let related = all.filter { action in
+            action.requirements.values.contains { requirement in
+                guard case .pressureAtLeast(let requiredDomain, let id, _) = requirement else { return false }
+                return requiredDomain == domain && id == pressure.id
+            }
+        }
+        return Array((related + all.filter { candidate in !related.contains(where: { $0.id == candidate.id }) }).prefix(3))
     }
 
     var body: some View {
@@ -4588,6 +4955,129 @@ private struct HighSchoolFoundationView: View {
     private var influenceLine: String {
         let years = state.education.launchInfluenceYearsRemaining
         return years > 0 ? "Early influence · \(years)y" : "History only"
+    }
+}
+
+private struct AthleteHighSchoolCard: View {
+    let state: LifeState
+    let inspect: () -> Void
+
+    var body: some View {
+        let athlete = state.athlete
+        Button(action: inspect) {
+            VStack(alignment: .leading, spacing: 8) {
+                HStack {
+                    Label("\(athlete.sport?.title ?? "Sports")", systemImage: "figure.run")
+                        .font(.caption.bold())
+                    Spacer()
+                    Text(athlete.collegeInterest.title)
+                        .font(.caption2.bold())
+                        .foregroundStyle(athlete.collegeInterest == .none ? .secondary : .primary)
+                }
+                HStack(spacing: 12) {
+                    Label(athlete.teamRole.title, systemImage: "person.3.fill")
+                    Label("Form \(athlete.currentForm)", systemImage: "chart.line.uptrend.xyaxis")
+                    Text(formTrend)
+                        .foregroundStyle(trendColor)
+                }
+                .font(.caption)
+                Text(AthleteSystem.coachNote(for: athlete, state: state))
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                Label("Scouting report", systemImage: "magnifyingglass")
+                    .font(.caption2.bold())
+                    .foregroundStyle(.tint)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(12)
+            .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 16))
+        }
+        .buttonStyle(.plain)
+        .accessibilityElement(children: .combine)
+        .accessibilityHint("Opens qualitative scouting details. Raw potential stays hidden.")
+        .accessibilityIdentifier("High School Athlete Profile")
+    }
+
+    private var formTrend: String {
+        let change = state.athlete.currentForm - state.athlete.previousForm
+        if change >= 3 { return "Trending up" }
+        if change <= -3 { return "Trending down" }
+        return "Holding steady"
+    }
+
+    private var trendColor: Color {
+        let change = state.athlete.currentForm - state.athlete.previousForm
+        if change >= 3 { return .green }
+        if change <= -3 { return .red }
+        return .secondary
+    }
+}
+
+private struct AthleteProfileSheet: View {
+    let state: LifeState
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            List {
+                Section("Athlete") {
+                    LabeledContent("Sport", value: state.athlete.sport?.title ?? "Not selected")
+                    LabeledContent("Team role", value: state.athlete.teamRole.title)
+                    LabeledContent("Current form", value: "\(state.athlete.currentForm) · \(formTrend)")
+                    LabeledContent("Practice consistency", value: consistencyDescription)
+                }
+                Section("Scouting") {
+                    LabeledContent("Ceiling impression", value: AthleteSystem.ceilingDescription(for: state.athlete))
+                    LabeledContent("College interest", value: state.athlete.collegeInterest.title)
+                    Text(AthleteSystem.coachNote(for: state.athlete, state: state))
+                        .font(.subheadline)
+                }
+                Section("Watch") {
+                    LabeledContent("Body risk", value: riskDescription)
+                    if !state.athlete.accolades.isEmpty {
+                        LabeledContent("Recognition", value: state.athlete.accolades.map(\.title).joined(separator: ", "))
+                    }
+                }
+                Section {
+                    Text("Coach and scout impressions are incomplete. They can change as you work, recover, and play.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            }
+            .navigationTitle("Scouting Report")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Done") { dismiss() }
+                }
+            }
+        }
+        .presentationDetents([.medium, .large])
+        .accessibilityIdentifier("Athlete Scouting Report")
+    }
+
+    private var formTrend: String {
+        let change = state.athlete.currentForm - state.athlete.previousForm
+        if change >= 3 { return "trending up" }
+        if change <= -3 { return "trending down" }
+        return "steady"
+    }
+
+    private var consistencyDescription: String {
+        switch state.athlete.practiceConsistency {
+        case 70...: "Consistent"
+        case 40..<70: "Uneven"
+        default: "Needs routine"
+        }
+    }
+
+    private var riskDescription: String {
+        switch state.athlete.injuryRisk {
+        case 65...: "High · recovery matters"
+        case 35..<65: "Rising · manage the load"
+        default: "Lower · keep protecting it"
+        }
     }
 }
 

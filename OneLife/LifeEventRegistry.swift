@@ -464,8 +464,8 @@ enum LifeEventRegistry {
             detail: "A routine bill becomes an argument about risk, trust, and who has been quietly carrying more.",
             weight: { $0.partner != nil && $0.cash < 9000 ? 6 : 0 },
             choices: [
-                choice(.talk, "Open the books", "Make the problem shared and specific.", health: -1 ... 0, bond: 3, resentment: -4, text: "The numbers are uncomfortable. At least the silence is no longer hiding them."),
-                choice(.decline, "Win the argument", "Defend your choices and end the conversation.", love: -3 ... -1, bond: -4, resentment: 5, text: "You get the last word. It costs more than the bill did.")
+                choice(.talk, "Open the books", "Make the problem shared and specific.", health: -1 ... 0, bond: 3, resentment: -4, text: "The numbers are uncomfortable. At least the silence is no longer hiding them.", decisionEffort: .restore(2, in: .relationships)),
+                choice(.decline, "Win the argument", "Defend your choices and end the conversation.", love: -3 ... -1, bond: -4, resentment: 5, text: "You get the last word. It costs more than the bill did.", decisionEffort: .stress(2, in: .relationships))
             ]
         ),
         LifeEvent(
@@ -477,8 +477,8 @@ enum LifeEventRegistry {
                 return worked >= 10 && $0.stats.health < 50 ? ($0.lifeStage == .pressure ? 7 : 5) : 0
             },
             choices: [
-                choice(.recover, "Take the leave", "Lose income before you lose capacity.", cash: -7000 ... -4000, play: 1...2, health: 7...10, text: "You step away before your body makes the decision for you."),
-                choice(.focus, "Power through", "Keep the paycheck and absorb the warning.", cash: 6000...9000, health: -8 ... -5, text: "The deposit clears. The pain learns your schedule.")
+                choice(.recover, "Take the leave", "Lose income before you lose capacity.", cash: -7000 ... -4000, play: 1...2, health: 7...10, text: "You step away before your body makes the decision for you.", decisionEffort: .restore(3, in: .health)),
+                choice(.focus, "Power through", "Keep the paycheck and absorb the warning.", cash: 6000...9000, health: -8 ... -5, text: "The deposit clears. The pain learns your schedule.", decisionEffort: .stress(4, in: .career))
             ]
         ),
         LifeEvent(
@@ -525,7 +525,8 @@ enum LifeEventRegistry {
         education: EducationChoiceEffect? = nil,
         relationship: SimulationRole? = nil,
         rapport: Int? = nil,
-        text: String
+        text: String,
+        decisionEffort: BurnoutDecisionEffort? = nil
     ) -> EventChoice {
         EventChoice(
             id: id,
@@ -536,7 +537,8 @@ enum LifeEventRegistry {
             narrative: text,
             educationEffect: education,
             relationshipRole: relationship,
-            npcRapportDelta: rapport
+            npcRapportDelta: rapport,
+            decisionEffort: decisionEffort
         )
     }
 }

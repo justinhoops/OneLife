@@ -35,6 +35,8 @@
 		LG1000012FF0000000C04A6F /* LegalState.swift in Sources */ = {isa = PBXBuildFile; fileRef = LG2000012FF0000000C04A6F /* LegalState.swift */; };
 		PR1000012FF0000000C04A6F /* PrisonState.swift in Sources */ = {isa = PBXBuildFile; fileRef = PR2000012FF0000000C04A6F /* PrisonState.swift */; };
 		CR1000012FF0000000C04A6F /* CriminalPathState.swift in Sources */ = {isa = PBXBuildFile; fileRef = CR2000012FF0000000C04A6F /* CriminalPathState.swift */; };
+		LE1000012FF0000000C04A6F /* LawEnforcementState.swift in Sources */ = {isa = PBXBuildFile; fileRef = LE2000012FF0000000C04A6F /* LawEnforcementState.swift */; };
+		PC1000012FF0000000C04A6F /* PoliticsCareerSystem.swift in Sources */ = {isa = PBXBuildFile; fileRef = PC2000012FF0000000C04A6F /* PoliticsCareerSystem.swift */; };
 		CL1000012FF0000000C04A6F /* CriminalLegalPipeline.swift in Sources */ = {isa = PBXBuildFile; fileRef = CL2000012FF0000000C04A6F /* CriminalLegalPipeline.swift */; };
 		SZ1000012FF0000000C04A6F /* PersistentSituations.swift in Sources */ = {isa = PBXBuildFile; fileRef = SZ2000012FF0000000C04A6F /* PersistentSituations.swift */; };
 		SV1000012FF0000000C04A6F /* SituationViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = SV2000012FF0000000C04A6F /* SituationViews.swift */; };
@@ -94,6 +96,8 @@
 		LG2000012FF0000000C04A6F /* LegalState.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LegalState.swift; sourceTree = "<group>"; };
 		PR2000012FF0000000C04A6F /* PrisonState.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PrisonState.swift; sourceTree = "<group>"; };
 		CR2000012FF0000000C04A6F /* CriminalPathState.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CriminalPathState.swift; sourceTree = "<group>"; };
+		LE2000012FF0000000C04A6F /* LawEnforcementState.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LawEnforcementState.swift; sourceTree = "<group>"; };
+		PC2000012FF0000000C04A6F /* PoliticsCareerSystem.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PoliticsCareerSystem.swift; sourceTree = "<group>"; };
 		CL2000012FF0000000C04A6F /* CriminalLegalPipeline.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CriminalLegalPipeline.swift; sourceTree = "<group>"; };
 		PT2000022FB0000000C04A6F /* PlaytestFeedbackView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlaytestFeedbackView.swift; sourceTree = "<group>"; };
 		A20000232F386F7600C04A6F /* LifeConsoleView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LifeConsoleView.swift; sourceTree = "<group>"; };
@@ -208,6 +212,8 @@
 				LG2000012FF0000000C04A6F /* LegalState.swift */,
 				PR2000012FF0000000C04A6F /* PrisonState.swift */,
 				CR2000012FF0000000C04A6F /* CriminalPathState.swift */,
+				LE2000012FF0000000C04A6F /* LawEnforcementState.swift */,
+				PC2000012FF0000000C04A6F /* PoliticsCareerSystem.swift */,
 				CL2000012FF0000000C04A6F /* CriminalLegalPipeline.swift */,
 				SZ2000012FF0000000C04A6F /* PersistentSituations.swift */,
 				SV2000012FF0000000C04A6F /* SituationViews.swift */,
@@ -392,6 +398,8 @@
 				LG1000012FF0000000C04A6F /* LegalState.swift in Sources */,
 				PR1000012FF0000000C04A6F /* PrisonState.swift in Sources */,
 				CR1000012FF0000000C04A6F /* CriminalPathState.swift in Sources */,
+				LE1000012FF0000000C04A6F /* LawEnforcementState.swift in Sources */,
+				PC1000012FF0000000C04A6F /* PoliticsCareerSystem.swift in Sources */,
 				CL1000012FF0000000C04A6F /* CriminalLegalPipeline.swift in Sources */,
 				SZ1000012FF0000000C04A6F /* PersistentSituations.swift in Sources */,
 				SV1000012FF0000000C04A6F /* SituationViews.swift in Sources */,

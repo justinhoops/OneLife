@@ -54,6 +54,86 @@ enum DomainActionRegistry {
             category: .education,
             domainEffects: DomainActionEffects(education: .helpAtHome)
         ),
+        action(
+            .chooseSchoolSport, .school, "Choose a sport", "Commit to one high-school team and see where the work leads.",
+            influence: InfluenceVector(work: 1, risk: 1),
+            text: "You put your name on a team and give the season a chance to shape you.",
+            requirements: Requirement(
+                requiresSchool: true,
+                allowedStages: [.adolescence],
+                values: [.schoolCommitmentOpen, .athleteParticipation(false)]
+            ),
+            tags: ["Sports", "Commitment"],
+            beat: "Tryouts begin before anyone knows how far you can go.",
+            category: .education,
+            domainEffects: DomainActionEffects(athlete: .openSportPicker)
+        ),
+        action(
+            .extraPractice, .school, "Extra practice", "Stay late for more reps; the body keeps the count.",
+            health: -2 ... -1,
+            influence: InfluenceVector(work: 2, risk: 1),
+            text: "You took one more round of reps after the others left.",
+            requirements: Requirement(requiresSchool: true, allowedStages: [.adolescence], values: [.athleteParticipation(true)]),
+            tags: ["Form+", "Injury risk"],
+            beat: "The gym empties. You ask for one more set.",
+            category: .education,
+            domainEffects: DomainActionEffects(athlete: .extraPractice)
+        ),
+        action(
+            .filmStudy, .school, "Study the film", "Learn to read the game without taking another hit.",
+            school: 2...4,
+            influence: InfluenceVector(work: 2, stability: 1),
+            text: "You watched the play again until the next decision felt visible.",
+            requirements: Requirement(requiresSchool: true, allowedStages: [.adolescence], values: [.athleteParticipation(true)]),
+            tags: ["Skill+", "Coach trust"],
+            beat: "The same clip looks different after the tenth replay.",
+            category: .education,
+            domainEffects: DomainActionEffects(athlete: .filmStudy)
+        ),
+        action(
+            .strengthWork, .school, "Strength work", "Build capacity while accepting more strain risk.",
+            health: -3 ... -1,
+            influence: InfluenceVector(work: 2, risk: 2),
+            text: "The extra work may help you hold your place. It also takes recovery time.",
+            requirements: Requirement(requiresSchool: true, allowedStages: [.adolescence], values: [.athleteParticipation(true)]),
+            tags: ["Durability+", "Injury risk"],
+            beat: "Progress is quiet until the next hard season asks for it.",
+            category: .education,
+            domainEffects: DomainActionEffects(athlete: .strengthWork)
+        ),
+        action(
+            .playForCoach, .school, "Play for the coach", "Take the role the team needs and build the staff's trust.",
+            love: 1...2,
+            influence: InfluenceVector(family: 1, stability: 1),
+            text: "You make the difficult unglamorous play that the staff asked for.",
+            requirements: Requirement(requiresSchool: true, allowedStages: [.adolescence], values: [.athleteParticipation(true)]),
+            tags: ["Coach trust+", "Team role"],
+            beat: "The box score missed it. The coach did not.",
+            category: .education,
+            domainEffects: DomainActionEffects(athlete: .playForCoach)
+        ),
+        action(
+            .protectAthleteBody, .school, "Protect your body", "Recover now and lower the chance of a season setback.",
+            health: 3...5,
+            influence: InfluenceVector(stability: 2),
+            text: "You gave your body the recovery it was asking for.",
+            requirements: Requirement(requiresSchool: true, allowedStages: [.adolescence], values: [.athleteParticipation(true)]),
+            tags: ["Health+", "Injury risk−"],
+            beat: "Rest is part of the season, even when it feels like lost ground.",
+            category: .education,
+            domainEffects: DomainActionEffects(athlete: .protectBody)
+        ),
+        action(
+            .balanceSportsAndSchool, .school, "Make room for school and friends", "Step back from extra sports work for a better balance.",
+            school: 3...5, love: 2...4,
+            influence: InfluenceVector(family: 2, stability: 1),
+            text: "You did not let the season take every hour you had.",
+            requirements: Requirement(requiresSchool: true, allowedStages: [.adolescence], values: [.athleteParticipation(true)]),
+            tags: ["School+", "Connection+", "Form−"],
+            beat: "The season stays important. It stops being the only thing.",
+            category: .education,
+            domainEffects: DomainActionEffects(athlete: .balanceSportsAndSchool)
+        ),
         // School — static core
         action(
             .study, .school, "Study", "Build useful knowledge.",
@@ -378,7 +458,57 @@ enum DomainActionRegistry {
         action(.protectBoundaries, .cash, "Protect boundaries", "Keep the job from taking the whole week.", influence: InfluenceVector(stability: 3), text: "You let good-enough work remain good enough.", requirements: Requirement(values: [.careerLevels([.entry, .established, .senior])]), tags: ["Burnout−", "Performance−"], category: .career, domainEffects: DomainActionEffects(career: .boundaries)),
         action(.takePartTimeWork, .cash, "Move to part-time", "Trade income and progression speed for room elsewhere in life.", influence: InfluenceVector(family: 1, stability: 2), text: "You made work smaller on purpose.", requirements: Requirement(minimumAge: 18, values: [.careerLevels([.entry, .established, .senior]), .careerClass(.normal)]), tags: ["Part-time", "Income−", "Burnout−"], category: .career, domainEffects: DomainActionEffects(career: .partTime)),
         action(.pursueSpecialCareer, .cash, "Enter a Special career", "Turn a proven record or rare talent into a higher-variance career.", influence: InfluenceVector(work: 3, risk: 2), text: "The opening existed because your earlier work made it plausible.", requirements: Requirement(values: [.specialCareerEligible]), tags: ["Special", "Earned gate", "Risk"], category: .career, domainEffects: DomainActionEffects(career: .enterSpecial)),
-        action(.buildDiamondCareer, .cash, "Build a Diamond career", "Risk $100,000 and a proven public career to build something larger than a job.", cash: -CareerPolicy.diamondCapitalThreshold ... -CareerPolicy.diamondCapitalThreshold, health: -4 ... -2, influence: InfluenceVector(work: 4, risk: 4), text: "You put your name, money, and private life behind an institution.", requirements: Requirement(values: [.diamondCareerEligible]), tags: ["Diamond", "$100K", "Legacy"], category: .career, domainEffects: DomainActionEffects(career: .enterDiamond)),
+        action(.pursuePerformanceCareer, .cash, "Enter performance", "Turn an arts record into a life on stage and screen.", influence: InfluenceVector(work: 3, risk: 2), text: "The arts record became the career.", requirements: Requirement(values: [.performanceCareerEligible]), tags: ["Special", "Performance"], category: .career, domainEffects: DomainActionEffects(career: .enterPerformance)),
+        action(.pursuePoliticalCareer, .cash, "Run for city council", "Put your credentials, reputation, and campaign capital behind a local race.", cash: (-15_000)...(-15_000), influence: InfluenceVector(work: 3, risk: 3), text: "Your public record and campaign resources earned a place on the ballot.", requirements: Requirement(values: [.politicalCareerEligible]), tags: ["Politics", "Campaign", "Risk"], category: .career, domainEffects: DomainActionEffects(career: .enterPolitics)),
+        action(.buildDiamondCareer, .cash, "Build a Diamond career", "Open the largest diamond company your capital or record can carry.", health: -4 ... -2, influence: InfluenceVector(work: 4, risk: 4), text: "You put your name and the life around the work behind an institution.", requirements: Requirement(values: [.diamondCareerEligible]), tags: ["Diamond", "Legacy"], category: .career, domainEffects: DomainActionEffects(career: .enterDiamond)),
+        action(.foundVideoGameHouse, .cash, "Found a game house", "Open a video-game manufacturer. A light-venture sale can clear this gate.", health: -4 ... -2, influence: InfluenceVector(work: 4, risk: 3), text: "You started a game house.", requirements: Requirement(values: [.diamondSectorEligible(.videoGames)]), tags: ["Diamond", "Games"], category: .career, domainEffects: DomainActionEffects(career: .enterVideoGameHouse)),
+        action(.foundElectronicsHouse, .cash, "Found an electronics house", "Open a consumer-electronics company.", health: -4 ... -2, influence: InfluenceVector(work: 4, risk: 4), text: "You started an electronics company.", requirements: Requirement(values: [.diamondSectorEligible(.consumerElectronics)]), tags: ["Diamond", "Electronics"], category: .career, domainEffects: DomainActionEffects(career: .enterElectronicsHouse)),
+        action(.foundCarMaker, .cash, "Found a car maker", "Open a car manufacturer. A small exit does not clear this gate.", health: -4 ... -2, influence: InfluenceVector(work: 4, risk: 4), text: "You started a car company.", requirements: Requirement(values: [.diamondSectorEligible(.carManufacturing)]), tags: ["Diamond", "Cars"], category: .career, domainEffects: DomainActionEffects(career: .enterCarMaker)),
+        action(.foundSportsTeam, .cash, "Found a sports team", "Open a team from an athlete career. Cash alone does not clear this gate.", health: -4 ... -2, influence: InfluenceVector(work: 4, risk: 4), text: "You put an athlete's name on a team.", requirements: Requirement(values: [.diamondSectorEligible(.teamOwnership)]), tags: ["Diamond", "Team"], category: .career, domainEffects: DomainActionEffects(career: .enterSportsTeam)),
+        action(.foundProductionCompany, .cash, "Found a production company", "Open a studio from a performance career. Cash alone does not clear this gate.", health: -4 ... -2, influence: InfluenceVector(work: 4, risk: 3), text: "You opened a studio from a life on stage and screen.", requirements: Requirement(values: [.diamondSectorEligible(.productionCompany)]), tags: ["Diamond", "Studio"], category: .career, domainEffects: DomainActionEffects(career: .enterProductionCompany)),
+        action(.acquireDiamondCompany, .cash, "Acquire a company", "Buy the largest diamond company your capital can carry.", health: -4 ... -2, influence: InfluenceVector(work: 4, risk: 3), text: "You bought a company that was already operating.", requirements: Requirement(values: [.diamondAcquireEligible]), tags: ["Diamond", "Acquire"], category: .career, domainEffects: DomainActionEffects(career: .acquireDiamondCompany)),
+        action(.closeMajorDeal, .cash, "Close a major deal", "Turn a promising relationship into cash and a delivery obligation.", influence: InfluenceVector(work: 3, risk: 2), text: "You put the company's name behind a promise you have to keep.", requirements: Requirement(values: [.founderActive, .founderDecisionAvailable]), tags: ["Cash chance", "Pressure"], category: .career, isStaticCore: false, contextualOnly: true, domainEffects: DomainActionEffects(career: .founderCloseMajorDeal)),
+        action(.aggressiveExpansion, .cash, "Expand aggressively", "Spend to reach a larger market before the company is ready.", influence: InfluenceVector(work: 4, risk: 4), text: "You chose scale while the outcome was still uncertain.", requirements: Requirement(values: [.founderActive, .founderDecisionAvailable]), tags: ["Growth", "Cash−", "Risk"], category: .career, isStaticCore: false, contextualOnly: true, domainEffects: DomainActionEffects(career: .founderAggressiveExpansion)),
+        action(.keyHire, .cash, "Make a key hire", "Buy capacity and expertise at a cost to company cash.", influence: InfluenceVector(work: 3, stability: 2), text: "You gave the company another person who can carry real responsibility.", requirements: Requirement(values: [.founderActive, .founderDecisionAvailable]), tags: ["Execution+", "Cash−"], category: .career, isStaticCore: false, contextualOnly: true, domainEffects: DomainActionEffects(career: .founderKeyHire)),
+        action(.cultureReset, .cash, "Reset the culture", "Repair trust by changing how the company treats its people.", influence: InfluenceVector(family: 2, stability: 2), text: "You changed the rules that had made the work harder to live with.", requirements: Requirement(values: [.founderActive, .founderDecisionAvailable]), tags: ["Team+", "Progress−"], category: .career, isStaticCore: false, contextualOnly: true, domainEffects: DomainActionEffects(career: .founderCultureReset)),
+        action(.mediaSpotlight, .cash, "Take the media spotlight", "Build recognition and invite more scrutiny.", influence: InfluenceVector(work: 2, risk: 2), text: "You attached your name to the company in public.", requirements: Requirement(values: [.founderActive, .founderDecisionAvailable]), tags: ["Reputation+", "Load+"], category: .career, isStaticCore: false, contextualOnly: true, domainEffects: DomainActionEffects(career: .founderMediaSpotlight)),
+        action(.pivotBusiness, .cash, "Pivot the business", "Change direction and ask the team to start over with you.", influence: InfluenceVector(work: 3, risk: 3), text: "You traded the current plan for a chance at a better one.", requirements: Requirement(values: [.founderActive, .founderDecisionAvailable]), tags: ["Vision+", "Team strain"], category: .career, isStaticCore: false, contextualOnly: true, domainEffects: DomainActionEffects(career: .founderPivotBusiness)),
+        action(.recoverFounderCompany, .cash, "Try a smaller restart", "Rebuild after the company breaks down, with less capacity and some room to recover.", influence: InfluenceVector(stability: 2), text: "You decide the failure is not the end of your working life.", requirements: Requirement(values: [.founderCrisis]), tags: ["Recovery", "Smaller start"], category: .career, isStaticCore: false, contextualOnly: true, domainEffects: DomainActionEffects(career: .founderRecoverCompany)),
+        action(.exitFounderCompany, .cash, "Leave the company", "End the founder chapter while you still control how it ends.", influence: InfluenceVector(stability: 2), text: "You chose what to carry forward from the company.", requirements: Requirement(values: [.founderCanExit]), tags: ["Exit", "Legacy"], category: .career, isStaticCore: false, contextualOnly: true, domainEffects: DomainActionEffects(career: .founderExitCompany)),
+        action(.launchPhoneProduct, .cash, "Develop a smartphone", "Invest company capital in a high-stakes phone launch.", influence: InfluenceVector(work: 3, risk: 3), text: "You committed the company to a new phone line.", requirements: Requirement(values: [.electronicsProductEligible(.phone)]), tags: ["Product", "Capital stake"], category: .career, isStaticCore: false, contextualOnly: true, domainEffects: DomainActionEffects(career: .launchPhoneProduct)),
+        action(.launchComputerProduct, .cash, "Develop a computer", "Fund a computer line and take on manufacturing costs.", influence: InfluenceVector(work: 3, risk: 2), text: "You committed the company to a computer line.", requirements: Requirement(values: [.electronicsProductEligible(.computer)]), tags: ["Product", "Capital stake"], category: .career, isStaticCore: false, contextualOnly: true, domainEffects: DomainActionEffects(career: .launchComputerProduct)),
+        action(.launchTabletProduct, .cash, "Develop a tablet", "Test whether the company can earn room between phones and computers.", influence: InfluenceVector(work: 2, risk: 2), text: "You committed the company to a tablet line.", requirements: Requirement(values: [.electronicsProductEligible(.tablet)]), tags: ["Product", "Capital stake"], category: .career, isStaticCore: false, contextualOnly: true, domainEffects: DomainActionEffects(career: .launchTabletProduct)),
+        action(.launchConsoleProduct, .cash, "Develop a console", "Build a console platform with high development and support costs.", influence: InfluenceVector(work: 4, risk: 4), text: "You committed the company to a console platform.", requirements: Requirement(values: [.electronicsProductEligible(.console)]), tags: ["Product", "High risk"], category: .career, isStaticCore: false, contextualOnly: true, domainEffects: DomainActionEffects(career: .launchConsoleProduct)),
+        action(.launchWatchProduct, .cash, "Develop a smartwatch", "Enter wearable hardware with a smaller capital commitment.", influence: InfluenceVector(work: 2, risk: 2), text: "You committed the company to a wearable line.", requirements: Requirement(values: [.electronicsProductEligible(.watch)]), tags: ["Product", "Capital stake"], category: .career, isStaticCore: false, contextualOnly: true, domainEffects: DomainActionEffects(career: .launchWatchProduct)),
+        action(.launchHeadsetProduct, .cash, "Develop a VR / AR headset", "Fund an expensive bet on a growing but uncertain market.", influence: InfluenceVector(work: 4, risk: 5), text: "You committed the company to an immersive hardware line.", requirements: Requirement(values: [.electronicsProductEligible(.headset)]), tags: ["Product", "High risk"], category: .career, isStaticCore: false, contextualOnly: true, domainEffects: DomainActionEffects(career: .launchHeadsetProduct)),
+        action(.launchAudioProduct, .cash, "Develop headphones and earbuds", "Launch a focused audio product line.", influence: InfluenceVector(work: 2, risk: 1), text: "You committed the company to an audio line.", requirements: Requirement(values: [.electronicsProductEligible(.audio)]), tags: ["Product", "Capital stake"], category: .career, isStaticCore: false, contextualOnly: true, domainEffects: DomainActionEffects(career: .launchAudioProduct)),
+        action(.startMovieProject, .cash, "Develop a movie", "Fund a film and keep developing until you choose to release it.", influence: InfluenceVector(work: 3, risk: 3), text: "You committed capital to a film production.", tags: ["Film", "Multi-year"], category: .career, isStaticCore: false, contextualOnly: true, domainEffects: DomainActionEffects(career: .startMovieProject)),
+        action(.startTVSeasonProject, .cash, "Develop a TV season", "Fund a season, then release each season on its own schedule.", influence: InfluenceVector(work: 3, risk: 2), text: "A season entered production.", tags: ["TV", "Seasonal release"], category: .career, isStaticCore: false, contextualOnly: true, domainEffects: DomainActionEffects(career: .startTVSeasonProject)),
+        action(.startSongProject, .cash, "Record a song", "Fund a single and release it after a year of work.", influence: InfluenceVector(work: 2), text: "You booked studio time and started a single.", tags: ["Music", "Single"], category: .career, isStaticCore: false, contextualOnly: true, domainEffects: DomainActionEffects(career: .startSongProject)),
+        action(.startAlbumProject, .cash, "Develop an album", "Build an album over multiple years, then choose when it is ready.", influence: InfluenceVector(work: 3, risk: 2), text: "You committed to a full album cycle.", tags: ["Music", "Multi-year"], category: .career, isStaticCore: false, contextualOnly: true, domainEffects: DomainActionEffects(career: .startAlbumProject)),
+        action(.startGameProject, .cash, "Develop a video game", "Fund a game production that takes several years to mature.", influence: InfluenceVector(work: 4, risk: 4), text: "A game entered development.", tags: ["Games", "Multi-year"], category: .career, isStaticCore: false, contextualOnly: true, domainEffects: DomainActionEffects(career: .startGameProject)),
+        action(.releaseMovieProject, .cash, "Release a movie", "Release a completed film and resolve its audience and return.", influence: InfluenceVector(work: 3, risk: 3), text: "You put the film in front of an audience.", tags: ["Release"], category: .career, isStaticCore: false, contextualOnly: true, domainEffects: DomainActionEffects(career: .releaseMovieProject)),
+        action(.releaseTVSeasonProject, .cash, "Release a TV season", "Release a completed season; begin another whenever you choose.", influence: InfluenceVector(work: 3, risk: 2), text: "You released a season of the series.", tags: ["Release", "Season"], category: .career, isStaticCore: false, contextualOnly: true, domainEffects: DomainActionEffects(career: .releaseTVSeasonProject)),
+        action(.releaseSongProject, .cash, "Release a song", "Release a completed single and see how it finds an audience.", influence: InfluenceVector(work: 2), text: "You released the single.", tags: ["Release", "Music"], category: .career, isStaticCore: false, contextualOnly: true, domainEffects: DomainActionEffects(career: .releaseSongProject)),
+        action(.releaseAlbumProject, .cash, "Release an album", "Release a completed album and resolve its audience and return.", influence: InfluenceVector(work: 3, risk: 2), text: "You released the album.", tags: ["Release", "Music"], category: .career, isStaticCore: false, contextualOnly: true, domainEffects: DomainActionEffects(career: .releaseAlbumProject)),
+        action(.releaseGameProject, .cash, "Release a video game", "Release a completed game after its longer production cycle.", influence: InfluenceVector(work: 4, risk: 4), text: "You shipped the game.", tags: ["Release", "Games"], category: .career, isStaticCore: false, contextualOnly: true, domainEffects: DomainActionEffects(career: .releaseGameProject)),
+        action(.joinPoliceForce, .cash, "Join the force", "Start as a police officer on a low-notoriety street case.", influence: InfluenceVector(work: 2, risk: 1), text: "You took the badge and the East Yard file.", requirements: Requirement(values: [.lawEnforcementCaseFile]), tags: ["Police"], category: .career, isStaticCore: false, contextualOnly: true),
+        action(.switchStreetCase, .cash, "Switch street case", "Move the active file to another frozen street crew.", influence: InfluenceVector(work: 1), text: "You set one file down and picked up the other.", requirements: Requirement(values: [.lawEnforcementCaseFile]), tags: ["Police"], category: .career, isStaticCore: false, contextualOnly: true),
+        action(.gatherStreetEvidence, .cash, "Gather evidence", "Study the active street crew.", influence: InfluenceVector(work: 2), text: "You spent the shift learning the crew.", requirements: Requirement(values: [.lawEnforcementCaseFile]), tags: ["Police", "Study"], category: .career, isStaticCore: false, contextualOnly: true),
+        action(.setStreetSting, .cash, "Set a sting", "Use what you know to draw a hidden street contact out.", influence: InfluenceVector(work: 2, risk: 2), text: "You set a sting on the active crew.", requirements: Requirement(values: [.lawEnforcementCaseFile]), tags: ["Police", "Study"], category: .career, isStaticCore: false, contextualOnly: true),
+        action(.makeStreetArrest, .cash, "Make an arrest", "Try to take a suspected or identified member into custody.", influence: InfluenceVector(work: 2, risk: 2), text: "You moved on someone the file could name.", requirements: Requirement(values: [.lawEnforcementCaseFile]), tags: ["Police"], category: .career, isStaticCore: false, contextualOnly: true),
+        action(.attemptStreetFlip, .cash, "Attempt a flip", "Ask an identified member to turn.", influence: InfluenceVector(work: 2, risk: 2), text: "You asked someone to break with the crew.", requirements: Requirement(values: [.lawEnforcementCaseFile]), tags: ["Police"], category: .career, isStaticCore: false, contextualOnly: true),
+        action(.requestRaidSupport, .cash, "Request raid support", "Bring one coworker into a street raid.", influence: InfluenceVector(work: 2, risk: 3), text: "You asked a specialist to go through the door with you.", requirements: Requirement(values: [.lawEnforcementCaseFile]), tags: ["Police"], category: .career, isStaticCore: false, contextualOnly: true),
+        action(.lookTheOtherWay, .cash, "Look the other way", "Let the active crew breathe. Internal heat rises.", influence: InfluenceVector(risk: 2), text: "You left the crew alone for a shift.", requirements: Requirement(values: [.lawEnforcementCaseFile]), tags: ["Police", "Heat"], category: .career, isStaticCore: false, contextualOnly: true),
+        action(.openDrugCase, .cash, "Open a drug case", "Take the Harbor Step file after a street case has closed.", influence: InfluenceVector(work: 2, risk: 2), text: "You opened a drug crew file.", requirements: Requirement(values: [.lawEnforcementCaseFile]), tags: ["Police", "Drug"], category: .career, isStaticCore: false, contextualOnly: true),
+        action(.runBuyBust, .cash, "Run the buy-bust", "Use a known supplier to hit the handoff.", influence: InfluenceVector(work: 2, risk: 3), text: "You ran a buy-bust on the drug crew.", requirements: Requirement(values: [.lawEnforcementCaseFile]), tags: ["Police", "Drug"], category: .career, isStaticCore: false, contextualOnly: true),
+        action(.takeTheCut, .cash, "Take the cut", "Accept a payment from the active crew.", influence: InfluenceVector(risk: 3), text: "You took a cut from the crew.", requirements: Requirement(values: [.lawEnforcementCaseFile]), tags: ["Police", "Dirty"], category: .career, isStaticCore: false, contextualOnly: true),
+        action(.tipTheTarget, .cash, "Tip the target", "Warn the active crew before anyone moves.", influence: InfluenceVector(risk: 3), text: "You tipped the crew off.", requirements: Requirement(values: [.lawEnforcementCaseFile]), tags: ["Police", "Dirty"], category: .career, isStaticCore: false, contextualOnly: true),
+        action(.runProtection, .cash, "Run protection", "Stand for the active crew on a shift.", influence: InfluenceVector(risk: 3), text: "You ran protection for the crew.", requirements: Requirement(values: [.lawEnforcementCaseFile]), tags: ["Police", "Dirty"], category: .career, isStaticCore: false, contextualOnly: true),
+        action(.openIntelligenceCase, .cash, "Open an intelligence case", "Take the Meridian file once the rank on the file allows it.", influence: InfluenceVector(work: 2, risk: 1), text: "You opened an intelligence file.", requirements: Requirement(values: [.lawEnforcementCaseFile]), tags: ["Police", "Intelligence"], category: .career, isStaticCore: false, contextualOnly: true),
+        action(.openTacticalCase, .cash, "Open a tactical case", "Take the North stair file once the rank on the file allows it.", influence: InfluenceVector(work: 2, risk: 3), text: "You opened a tactical file.", requirements: Requirement(values: [.lawEnforcementCaseFile]), tags: ["Police", "Tactical"], category: .career, isStaticCore: false, contextualOnly: true),
+        action(.runSurveillance, .cash, "Run surveillance", "Watch the intelligence file without a street bust.", influence: InfluenceVector(work: 2, risk: 1), text: "You watched the wire.", requirements: Requirement(values: [.lawEnforcementCaseFile]), tags: ["Police", "Intelligence", "Study"], category: .career, isStaticCore: false, contextualOnly: true),
+        action(.executeBreach, .cash, "Execute a breach", "Take a tactical entry with one coworker.", influence: InfluenceVector(work: 2, risk: 4), text: "You breached the stair.", requirements: Requirement(values: [.lawEnforcementCaseFile]), tags: ["Police", "Tactical"], category: .career, isStaticCore: false, contextualOnly: true),
         // Phase 2 — household finance and housing
         action(.payDebt, .cash, "Pay debt", "Move cash against the most urgent balance.", influence: InfluenceVector(stability: 3), text: "The balance got smaller; your margin did too.", requirements: Requirement(minimumCash: 1, values: [.hasDebt]), tags: ["Debt−"], category: .money, domainEffects: DomainActionEffects(finance: .payDebt)),
         action(.adjustRetirement, .cash, "Adjust retirement", "Cycle saving through 0%, 5%, 10%, and 15%.", influence: InfluenceVector(stability: 2), text: "You moved money from now toward later.", requirements: Requirement(values: [.employed]), tags: ["Retirement"], category: .money, domainEffects: DomainActionEffects(finance: .retirement)),
@@ -396,7 +526,25 @@ enum DomainActionRegistry {
         action(.therapySupport, .health, "Therapy / support", "Get help for the mind carrying the life.", influence: InfluenceVector(stability: 2), text: "You stopped treating support like a private failure.", tags: ["Mental+", "Cash−"], category: .health, domainEffects: DomainActionEffects(health: .therapy)),
         action(.manageCondition, .health, "Manage condition", "Follow through on active care.", influence: InfluenceVector(stability: 3), text: "Management did not erase the condition; it gave you room.", requirements: Requirement(values: [.hasCondition]), tags: ["Condition"], category: .health, domainEffects: DomainActionEffects(health: .manage)),
         action(.preventiveCare, .health, "Preventive care", "Spend before a problem becomes a crisis.", influence: InfluenceVector(stability: 2), text: "You paid attention before your body demanded it.", tags: ["Physical+"], category: .health, domainEffects: DomainActionEffects(health: .preventive)),
-        action(.cutBack, .health, "Cut back", "Reduce the habits that keep raising pressure.", influence: InfluenceVector(stability: 3), text: "You made the next urge smaller than the last one.", requirements: Requirement(values: [.any([.hasCondition, .minimumStat(.health, 0)])]), tags: ["Pressure−"], category: .health, domainEffects: DomainActionEffects(health: .cutBack))
+        action(.cutBack, .health, "Cut back", "Reduce the habits that keep raising pressure.", influence: InfluenceVector(stability: 3), text: "You made the next urge smaller than the last one.", requirements: Requirement(values: [.any([.hasCondition, .minimumStat(.health, 0)])]), tags: ["Pressure−"], category: .health, domainEffects: DomainActionEffects(health: .cutBack)),
+        action(.buildHealthyRoutine, .health, "Build a healthy routine", "Make a few sustainable choices repeatable.", influence: InfluenceVector(stability: 2), text: "You made the routine small enough to survive an ordinary week.", tags: ["Body+", "Steady"], beat: "One choice becomes easier to repeat.", category: .health, domainEffects: DomainActionEffects(health: .buildHealthyRoutine)),
+        action(.trainHard, .health, "Train hard", "Push through a demanding workout and leave room to recover.", influence: InfluenceVector(work: 1, risk: 1), text: "The session asked more from a body already keeping score.", tags: ["Conditioning", "Recovery cost"], beat: "You finish the last set. Your breathing takes longer to settle.", category: .health, domainEffects: DomainActionEffects(health: .trainHard)),
+        action(.skipSleepForWork, .health, "Skip sleep for work", "Trade tonight's recovery for one more stretch of work.", influence: InfluenceVector(work: 2, risk: 2), text: "You made room for the deadline by borrowing from sleep.", requirements: Requirement(values: [.employed, .pressureAtLeast(.cash, "workload", .medium)]), tags: ["Workload", "Sleep−"], beat: "The screen stays bright after the rest of the house goes dark.", category: .health, isStaticCore: false, domainEffects: DomainActionEffects(health: .skipSleepForWork)),
+        action(.mentalHealthDay, .health, "Take a mental health day", "Step back when the strain is no longer staying in the background.", influence: InfluenceVector(stability: 3), text: "You treated your capacity as something worth protecting.", requirements: Requirement(values: [.any([.pressureAtLeast(.health, "body", .medium), .pressureAtLeast(.cash, "workload", .medium)])]), tags: ["Mental+", "Load−"], beat: "You cancel what can wait and let the day stay quiet.", category: .health, isStaticCore: false, domainEffects: DomainActionEffects(health: .mentalHealthDay)),
+        action(.bingeDrink, .health, "Binge drink", "Chase a fast escape and carry its cost into tomorrow.", cash: -120 ... -40, play: 3...5, influence: InfluenceVector(risk: 3), text: "The relief was brief. Your body and the next decision both carried the cost.", requirements: Requirement(minimumAge: 21), tags: ["Fun+", "Health−", "Pressure+"], beat: "One more round makes tomorrow feel farther away.", category: .health, domainEffects: DomainActionEffects(health: .bingeDrink)),
+        action(.protectSleepTonight, .health, "Protect sleep tonight", "Keep one more night from becoming a recovery debt.", play: 1...2, health: 5...7, influence: InfluenceVector(stability: 2), text: "You let the night end before your body had to end it for you.", requirements: Requirement(values: [.pressureAtLeast(.health, "body", .medium)]), tags: ["Health+", "Pressure−"], beat: "You put the phone down before midnight.", category: .health, isStaticCore: false),
+        action(.delegateOneThing, .cash, "Delegate one thing", "Give one piece of this workload to someone else.", influence: InfluenceVector(family: 1, stability: 2), text: "You stopped treating every task as proof that only you could do it.", requirements: Requirement(values: [.employed, .pressureAtLeast(.cash, "workload", .high)]), tags: ["Workload−", "Performance−"], beat: "One task leaves your list and lands with someone else.", category: .career, isStaticCore: false, domainEffects: DomainActionEffects(career: .delegateOneThing)),
+        action(.takeSickDay, .cash, "Take a sick day", "Use earned leave before exhaustion makes the decision for you.", play: 1...2, health: 5...7, influence: InfluenceVector(family: 1, stability: 2), text: "You used one day you had earned to protect the rest of the year.", requirements: Requirement(values: [.employed, .careerPaidLeave(1), .pressureAtLeast(.cash, "workload", .medium)]), tags: ["Health+", "Leave−", "Workload−"], beat: "Your calendar stays empty long enough to recover.", category: .career, isStaticCore: false, domainEffects: DomainActionEffects(career: .takeSickDay)),
+        action(.negotiateOnePayment, .cash, "Negotiate one payment", "Ask for breathing room on a payment you cannot carry cleanly.", influence: InfluenceVector(stability: 2), text: "The payment eased for now; the balance did not disappear.", requirements: Requirement(values: [.hasDebt, .pressureAtLeast(.cash, "burn", .high)]), tags: ["Short relief", "Debt fee"], beat: "You made the call before the missed payment did it for you.", category: .money, isStaticCore: false, domainEffects: DomainActionEffects(finance: .negotiateOnePayment)),
+        action(.manageTheFlare, .health, "Manage the flare", "Follow the care plan while symptoms are asking for attention.", health: 2...4, influence: InfluenceVector(stability: 2), text: "You treated the flare as information, not a personal failure.", requirements: Requirement(values: [.hasCondition, .pressureAtLeast(.health, "body", .medium)]), tags: ["Condition", "Health+"], beat: "You made the small adjustment before the day got away from you.", category: .health, isStaticCore: false, domainEffects: DomainActionEffects(health: .manage)),
+        action(.fightBackWithCare, .health, "Fight back with care", "Choose a harder recovery effort while your body still has room.", play: 2...3, health: 8...10, influence: InfluenceVector(risk: 1, stability: 3), text: "You made a deliberate effort to recover instead of waiting for the strain to choose for you.", requirements: Requirement(values: [.any([.pressureAtLeast(.health, "body", .high), .pressureAtLeast(.cash, "workload", .high)])]), tags: ["Health++", "Effort"], beat: "The effort is uncomfortable. So is staying stuck.", category: .health, isStaticCore: false),
+        action(.pushThroughFaster, .health, "Push through faster", "Trade some recovery for momentum you can feel now.", school: 3...5, health: -5 ... -3, rep: 1...2, influence: InfluenceVector(work: 2, risk: 2), text: "You bought speed with energy your body still needed.", requirements: Requirement(values: [.any([.pressureAtLeast(.health, "body", .high), .pressureAtLeast(.cash, "workload", .high)])]), tags: ["Momentum+", "Health−"], beat: "Something moves. Your body keeps the receipt.", category: .health, isStaticCore: false),
+        action(.planLowPressureNight, .love, "Plan a low-pressure night", "Make room to connect without demanding a big performance.", influence: InfluenceVector(family: 2, stability: 1), partnerEffect: PartnerEffect(bond: 3, resentment: -2), text: "You made time feel safe instead of making it impressive.", tags: ["Bond+", "Low pressure"], beat: "No grand plan. Just a little room together.", category: .relationship, isStaticCore: false, contextualOnly: true),
+        action(.askPartnerForHelp, .love, "Ask them to take one thing off your plate", "Let a supportive partner carry one practical piece with you.", influence: InfluenceVector(family: 2, stability: 1), partnerEffect: PartnerEffect(bond: 2, resentment: -1), text: "You asked for help before exhaustion turned it into a fight.", tags: ["Bond+", "Workload−"], beat: "You hand over one thing you were trying to carry alone.", category: .relationship, isStaticCore: false, contextualOnly: true, domainEffects: DomainActionEffects(career: .askPartnerForHelp)),
+        action(.addressJealousy, .love, "Address the jealousy directly", "Name what happened without feeding another rumor.", influence: InfluenceVector(family: 1, risk: 1), text: "You made room for the actual conversation underneath the jealousy.", tags: ["Trust", "Direct"], beat: "You ask what they are afraid of losing.", category: .relationship, isStaticCore: false, contextualOnly: true),
+        action(.askFamilyQuietly, .love, "Ask family for quiet help", "Ask someone who knows you to share part of the load.", influence: InfluenceVector(family: 2, stability: 1), text: "You asked for practical help without turning need into a spectacle.", tags: ["Care−", "Connection+"], beat: "You let someone close enough to help.", category: .family, isStaticCore: false, contextualOnly: true, domainEffects: DomainActionEffects(family: .askFamilyQuietly)),
+        action(.callChildWithoutAdvice, .love, "Call without advice", "Listen to an adult child who is finding their footing.", influence: InfluenceVector(family: 2), text: "You stayed curious long enough for them to tell you what they actually needed.", tags: ["Child bond+", "Listen"], beat: "You let the silence belong to them.", category: .family, isStaticCore: false, contextualOnly: true, domainEffects: DomainActionEffects(family: .callChildWithoutAdvice)),
+        action(.sendMoneyQuietly, .love, "Send money quietly", "Offer practical help without making their hard year public.", cash: (-500) ... (-500), influence: InfluenceVector(family: 2, stability: 1), text: "You helped without turning the transfer into a debt of gratitude.", tags: ["Cash−", "Child bond+"], beat: "The transfer arrives without a lecture.", category: .family, isStaticCore: false, contextualOnly: true, domainEffects: DomainActionEffects(family: .sendMoneyQuietly))
     ]
 
     private static let byID: [ActionID: DomainAction] = {
@@ -422,7 +570,7 @@ enum DomainActionRegistry {
 
     static func visibleActions(in domain: Domain, state: LifeState) -> [DomainAction] {
         actions(in: domain).filter {
-            $0.id != .buyHome && $0.id != .sellOrDownsize
+            !$0.isContextualOnly && $0.id != .buyHome && $0.id != .sellOrDownsize
                 && $0.requirements.isRelevant(in: state)
                 && (state.lifeStage != .adolescence || isAdolescenceRelevant($0))
         }
@@ -431,6 +579,8 @@ enum DomainActionRegistry {
     static func isAdolescenceRelevant(_ action: DomainAction) -> Bool {
         [
             .focusGrades, .findYourPeople, .commitActivity, .helpAtHome,
+            .chooseSchoolSport, .extraPractice, .filmStudy, .strengthWork,
+            .playForCoach, .protectAthleteBody, .balanceSportsAndSchool,
             .reachOut, .seeFriends, .pursueHobby, .quietNight, .exercise, .rest
         ].contains(action.id)
     }
@@ -460,8 +610,9 @@ enum DomainActionRegistry {
         personalityBranches: [PersonalityBranch] = [],
         npcRole: NPCRole? = nil,
         npcBranches: [NPCPersonalityBranch] = [],
-        isStaticCore: Bool = true,
         category: ActionCategory? = nil,
+        isStaticCore: Bool = true,
+        contextualOnly: Bool = false,
         personalityImpulse: PersonalityImpulse? = nil,
         domainEffects: DomainActionEffects? = nil
     ) -> DomainAction {
@@ -487,14 +638,37 @@ enum DomainActionRegistry {
             partnerEffect: partnerEffect,
             narrative: text,
             isStaticCore: isStaticCore,
+            isContextualOnly: contextualOnly,
             previewTags: tags,
             microBeat: beat.isEmpty ? text : beat,
             personalityBranches: personalityBranches,
             npcRole: npcRole,
             npcPersonalityBranches: npcBranches,
             personalityImpulse: personalityImpulse,
-            domainEffects: domainEffects
+            domainEffects: domainEffects,
+            decisionEffort: burnoutEffort(for: id, domain: domain, category: category ?? defaultCategory(for: domain))
         )
+    }
+
+    private static func burnoutEffort(for id: ActionID, domain: Domain, category: ActionCategory) -> BurnoutDecisionEffort? {
+        let burnoutDomain: BurnoutDomain = switch category {
+        case .career: .career
+        case .education: .school
+        case .relationship, .family: .relationships
+        case .money: .finance
+        case .housing: .assets
+        case .health: .health
+        case .leisure: .health
+        }
+        switch id {
+        case .acceptOvertime, .skipSleepForWork, .pushThroughFaster, .trainHard, .workShift, .sideHustle, .extraPractice:
+            return .stress(3, in: burnoutDomain)
+        case .takeCareerLeave, .usePaidLeave, .takeSickDay, .mentalHealthDay, .rest, .quietNight,
+             .planLowPressureNight, .delegateOneThing, .protectBoundaries, .protectSleepTonight:
+            return .restore(3, in: burnoutDomain)
+        default:
+            return nil
+        }
     }
 
     private static func defaultCategory(for domain: Domain) -> ActionCategory {

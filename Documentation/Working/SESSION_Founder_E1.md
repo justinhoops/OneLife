@@ -1,7 +1,7 @@
 # Session: Founder E1 Foundation Implementation
 
 **Date:** July 11, 2026  
-**Status:** In progress  
+**Status:** E1 v1 implemented; validation in progress
 **Owner:** Systems Agent / COO handoff
 
 ## Goal
@@ -10,14 +10,12 @@ Deliver E1.1 and E1.2: establish a dedicated Founder state and yearly stage skel
 
 ## Tasks
 
-- [ ] Add `FounderState` in the existing special-career model location.
-- [ ] Seed Founder state from existing activation inputs.
-- [ ] Add a stage-aware yearly resolver skeleton with crisis/pressure/exit hooks.
-- [ ] Add the first Founder action IDs and registry catalog entries.
-- [ ] Route actions through the existing instant-reaction pipeline.
-- [ ] Add autonomous reaction stubs for morale, investor spotlight, mental load, and family ripple.
-- [ ] Expose compact Founder metrics in the Occupation dashboard.
-- [ ] Add deterministic unit coverage and dashboard/console parity verification.
+- [x] Add Codable `FounderState` to CareerState and seed old venture and diamond saves.
+- [x] Add stage-aware yearly progression, company pressure, failure, recovery, and exit.
+- [x] Add six registry actions and route through the standard instant coordinator.
+- [x] Expose compact read-only Founder metrics and action controls in Work.
+- [x] Add Founder legacy text to Life Review.
+- [ ] Verify seeded dashboard/console parity and tune through playtesting.
 
 ## Planned actions
 
@@ -40,4 +38,6 @@ Deliver E1.1 and E1.2: establish a dedicated Founder state and yearly stage skel
 
 ## Completion block
 
-Add the implementation commit/PR reference, tests run, player impact, and remaining follow-up here when all E1.1/E1.2 tasks are complete. Then update [ROADMAP.md](../ROADMAP.md) and [INSTANT_ACTIONS_DOMAIN_INVENTORY.md](../INSTANT_ACTIONS_DOMAIN_INVENTORY.md), and archive this session.
+**Implementation:** FounderState and FounderSystem are integrated with the existing venture/diamond career state, registry, yearly tick, Work screen, persistence decoding, and Life Review. Recovery and voluntary exit are registry-backed actions.
+
+**Remaining:** Full suite/build verification, parity scenario, balance validation, and E1.3 Fame Web/narrative work.

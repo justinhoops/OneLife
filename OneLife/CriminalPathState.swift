@@ -90,11 +90,16 @@ enum CriminalSpecialty: String, Codable, CaseIterable, Identifiable {
 
 enum CrimeOperationType: String, Codable, CaseIterable, Identifiable {
     case burglary, vehicleTheft, robbery, fraud, extortion, smuggling, kidnapping, murder, territoryAttack
+    case mischief, pickpocket, porchPiracy, moneyLaundering, bribingOfficial
     var id: String { rawValue }
+    var actionKey: String { "crime.operation.\(rawValue)" }
     var title: String {
         switch self {
         case .vehicleTheft: "Vehicle theft"
         case .territoryAttack: "Rival-territory attack"
+        case .porchPiracy: "Porch piracy"
+        case .moneyLaundering: "Money laundering"
+        case .bribingOfficial: "Bribing an official"
         default: rawValue.capitalized
         }
     }
@@ -103,6 +108,8 @@ enum CrimeOperationType: String, Codable, CaseIterable, Identifiable {
         case .burglary: 28; case .vehicleTheft: 32; case .robbery: 42; case .fraud: 36
         case .extortion: 48; case .smuggling: 46; case .kidnapping: 72; case .murder: 84
         case .territoryAttack: 68
+        case .mischief: 14; case .pickpocket: 27; case .porchPiracy: 21
+        case .moneyLaundering: 39; case .bribingOfficial: 46
         }
     }
     var basePayout: Int {
@@ -110,24 +117,31 @@ enum CrimeOperationType: String, Codable, CaseIterable, Identifiable {
         case .burglary: 700; case .vehicleTheft: 1_200; case .robbery: 2_000; case .fraud: 1_500
         case .extortion: 1_800; case .smuggling: 2_400; case .kidnapping: 4_000; case .murder: 3_000
         case .territoryAttack: 0
+        case .mischief: 40; case .pickpocket: 240; case .porchPiracy: 180
+        case .moneyLaundering: 900; case .bribingOfficial: 0
         }
     }
 
     var isStarterOperation: Bool {
         switch self {
-        case .burglary, .vehicleTheft, .fraud, .smuggling: true
+        case .burglary, .vehicleTheft, .fraud, .smuggling, .mischief, .pickpocket, .porchPiracy, .moneyLaundering, .bribingOfficial: true
         case .robbery, .extortion, .kidnapping, .murder, .territoryAttack: false
         }
     }
 
-    var minimumAge: Int { isStarterOperation ? 14 : 18 }
+    var minimumAge: Int {
+        switch self {
+        case .moneyLaundering, .bribingOfficial: 18
+        default: isStarterOperation ? 14 : 18
+        }
+    }
 
     /// Authority required for organization plans. Solo starter operations
     /// remain available without an organization; escalation belongs to the
     /// organization path.
     var minimumOrganizationAuthority: Int {
         switch self {
-        case .burglary, .vehicleTheft, .fraud, .smuggling: 0
+        case .burglary, .vehicleTheft, .fraud, .smuggling, .mischief, .pickpocket, .porchPiracy, .moneyLaundering, .bribingOfficial: 0
         case .robbery: CriminalRank.member.authority
         case .extortion: CriminalRank.lieutenant.authority
         case .territoryAttack: CriminalRank.leader.authority
@@ -137,7 +151,8 @@ enum CrimeOperationType: String, Codable, CaseIterable, Identifiable {
 
     var accessLabel: String {
         switch self {
-        case .burglary, .vehicleTheft, .fraud, .smuggling: "Starter operation"
+        case .burglary, .vehicleTheft, .fraud, .smuggling, .mischief, .pickpocket, .porchPiracy: "Starter operation"
+        case .moneyLaundering, .bribingOfficial: "Adult operation · age 18+"
         case .robbery: "Requires crew standing"
         case .extortion: "Requires lieutenant standing"
         case .territoryAttack: "Requires leadership"
@@ -190,6 +205,8 @@ struct CrimeOperationDefinition: Codable, Equatable, Identifiable {
     let failureHeat: Int
     let failureHealth: Int
     let payoutMultiplierPercent: Int
+    let successCashCost: Int
+    let failureCashCost: Int
     let detail: String
 
     static let catalog: [CrimeOperationDefinition] = CrimeOperationType.allCases.map { type in
@@ -200,6 +217,8 @@ struct CrimeOperationDefinition: Codable, Equatable, Identifiable {
         let failureHeat: Int
         let failureHealth: Int
         let payoutMultiplierPercent: Int
+        let successCashCost: Int
+        let failureCashCost: Int
         switch type {
         case .burglary:
             roles = [.planner, .lookout, .driver]; tasks = [.planning, .entry, .escape]
@@ -228,7 +247,24 @@ struct CrimeOperationDefinition: Codable, Equatable, Identifiable {
         case .territoryAttack:
             roles = [.lieutenant, .enforcer, .lookout]; tasks = [.planning, .security, .escape]
             preferred = [.force, .logistics]; successHeat = 22; failureHeat = 38; failureHealth = 6; payoutMultiplierPercent = 100
+        case .mischief:
+            roles = [.lookout, .driver]; tasks = [.planning, .escape]
+            preferred = [.stealth, .deception]; successHeat = 2; failureHeat = 8; failureHealth = 0; payoutMultiplierPercent = 100
+        case .pickpocket:
+            roles = [.lookout, .broker]; tasks = [.planning, .entry, .escape]
+            preferred = [.stealth, .contact]; successHeat = 5; failureHeat = 15; failureHealth = 1; payoutMultiplierPercent = 100
+        case .porchPiracy:
+            roles = [.driver, .lookout]; tasks = [.transport, .escape]
+            preferred = [.logistics, .stealth]; successHeat = 4; failureHeat = 13; failureHealth = 1; payoutMultiplierPercent = 100
+        case .moneyLaundering:
+            roles = [.broker, .technician, .planner]; tasks = [.planning, .technical, .negotiation]
+            preferred = [.deception, .technical, .contact]; successHeat = 4; failureHeat = 20; failureHealth = 0; payoutMultiplierPercent = 90
+        case .bribingOfficial:
+            roles = [.broker, .planner]; tasks = [.planning, .negotiation]
+            preferred = [.contact, .deception]; successHeat = -5; failureHeat = 24; failureHealth = 0; payoutMultiplierPercent = 100
         }
+        successCashCost = type == .bribingOfficial ? 1_200 : (type == .moneyLaundering ? 250 : 0)
+        failureCashCost = type == .bribingOfficial ? 2_000 : (type == .moneyLaundering ? 800 : 0)
         return CrimeOperationDefinition(
             id: type,
             approaches: [.stealth, .force, .deception, .technical, .contact, .logistics],
@@ -239,6 +275,8 @@ struct CrimeOperationDefinition: Codable, Equatable, Identifiable {
             failureHeat: failureHeat,
             failureHealth: failureHealth,
             payoutMultiplierPercent: payoutMultiplierPercent,
+            successCashCost: successCashCost,
+            failureCashCost: failureCashCost,
             detail: "A \(type.title.lowercased()) operation with distinct preparation, exposure, and failure pressure."
         )
     }
@@ -656,6 +694,7 @@ struct CrimeOperationResult: Equatable {
     var detail: String
     var risk: CrimeRiskBreakdown
     var payout = 0
+    var cashCost = 0
     var succeeded = false
     var healthDelta = 0
     var consequences: [DomainConsequence] = []
@@ -665,7 +704,9 @@ struct CrimeOperationResult: Equatable {
 }
 
 enum CrimeSystem {
-    static let starterOperations: [CrimeOperationType] = [.burglary, .vehicleTheft, .fraud, .smuggling]
+    static let starterOperations: [CrimeOperationType] = [
+        .burglary, .vehicleTheft, .fraud, .smuggling, .mischief, .pickpocket, .porchPiracy, .moneyLaundering, .bribingOfficial
+    ]
     static let soloOperations = starterOperations
 
     static let organizationStartupCost = 10_000
@@ -802,7 +843,8 @@ enum CrimeSystem {
         case .burglary: requirement = ("a valuable item", .jewelry)
         case .smuggling, .murder: requirement = ("a firearm", .guns)
         case .robbery, .territoryAttack: requirement = ("a protected weapon or vehicle", nil)
-        case .fraud, .extortion: requirement = ("purchased equipment", nil)
+        case .fraud, .extortion, .moneyLaundering, .bribingOfficial: requirement = ("purchased equipment", nil)
+        case .mischief, .pickpocket, .porchPiracy: requirement = ("a low-profile kit", nil)
         }
         let path = state.career.criminalPath ?? CriminalPathState()
         guard let kit = plan.kitID.flatMap({ id in path.customKits.first { $0.id == id } }) else {
@@ -1153,7 +1195,9 @@ enum CrimeSystem {
         let risk = risk(for: plan, state: state)
         let success = state.randomStreams.action.next(in: 1...100) > risk.total
         let definition = CrimeOperationDefinition.definition(for: plan.operation)
-        let payout = success ? adjustedPayout(plan.operation.basePayout + plan.mastery * 10, operation: definition, approach: plan.approach) : 0
+        let payout = success && plan.operation.basePayout > 0
+            ? adjustedPayout(plan.operation.basePayout + plan.mastery * 10, operation: definition, approach: plan.approach)
+            : 0
         plan.lastRisk = risk; plan.lastExecutedAge = state.character.age
         plan.lastOutcome = success ? "Success" : "Failure"
         plan.mastery = min(100, plan.mastery + (success ? 5 : 2)); plan.exposure = min(100, plan.exposure + 4)
@@ -1161,6 +1205,7 @@ enum CrimeSystem {
         path.equipment.condition = max(0, path.equipment.condition - 3)
         path.heat = min(100, path.heat + (success ? definition.successHeat : definition.failureHeat))
         path.notoriety = min(100, path.notoriety + (success ? 4 : 1))
+        if plan.operation == .bribingOfficial, success { path.influence = min(100, path.influence + 4) }
         for specialistID in plan.assignments.values {
             guard let specialistIndex = path.specialists.firstIndex(where: { $0.id == specialistID }) else { continue }
             path.specialists[specialistIndex].operationExperience[plan.operation.rawValue, default: 0] += 1
@@ -1171,8 +1216,22 @@ enum CrimeSystem {
         path.clamp(); state.career.criminalPath = path
         let consequence = DomainConsequence(source: .legal, target: .career, kind: .legalTrouble, magnitude: success ? .minor : .major, openedAge: state.character.age, yearsRemaining: success ? 2 : 4, headline: "The organization drew attention", detail: "A planned operation changed the organization's risk profile.")
         let kitAssetIDs = plan.kitID.flatMap { kitID in path.customKits.first { $0.id == kitID }?.personalAssetIDs } ?? []
-        let detail = success ? (stolenAsset.map { "The crew completed the plan and recovered \($0.name) into criminal inventory." } ?? "The crew completed the plan and gained experience.") : "The crew failed to execute the plan cleanly."
-        return CrimeOperationResult(headline: success ? "Operation Succeeded" : "Operation Failed", detail: detail, risk: risk, payout: payout, succeeded: success, healthDelta: success ? 0 : -definition.failureHealth, consequences: [consequence], kitID: plan.kitID, kitAssetIDs: kitAssetIDs, stolenAssetName: stolenAsset?.name)
+        let detail: String
+        switch plan.operation {
+        case .mischief:
+            detail = success ? "The crew's stunt drew attention and little money." : "The stunt fell apart before the crew could leave cleanly."
+        case .pickpocket:
+            detail = success ? "The crew moved through the crowd and split a small take." : "A witness noticed the missing wallet and the crew's exit."
+        case .porchPiracy:
+            detail = success ? "The package moved quickly through the crew's network." : "A camera caught enough to put the crew on a neighbor's screen."
+        case .moneyLaundering:
+            detail = success ? "The front business cleared a portion of the proceeds." : "The books failed to balance, and the transaction left a trail."
+        case .bribingOfficial:
+            detail = success ? "The payment bought a little influence and lowered the heat." : "The official refused the payment. The organization still paid the cost."
+        default:
+            detail = success ? (stolenAsset.map { "The crew completed the plan and recovered \($0.name) into criminal inventory." } ?? "The crew completed the plan and gained experience.") : "The crew failed to execute the plan cleanly."
+        }
+        return CrimeOperationResult(headline: success ? "\(plan.operation.title) Succeeded" : "\(plan.operation.title) Went Wrong", detail: detail, risk: risk, payout: payout, cashCost: success ? definition.successCashCost : definition.failureCashCost, succeeded: success, healthDelta: success ? 0 : -definition.failureHealth, consequences: [consequence], kitID: plan.kitID, kitAssetIDs: kitAssetIDs, stolenAssetName: stolenAsset?.name)
     }
 
     static func delegateIndividualTask(specialistID: String, operation: CrimeOperationType, state: inout LifeState) -> CrimeOperationResult? {
@@ -1180,12 +1239,21 @@ enum CrimeSystem {
               canAccess(operation, state: state),
               let specialistIndex = path.specialists.firstIndex(where: { $0.id == specialistID && $0.isAvailable }) else { return nil }
         let specialist = path.specialists[specialistIndex]
+        let definition = CrimeOperationDefinition.definition(for: operation)
+        guard state.cash >= definition.failureCashCost else { return nil }
         var risk = CrimeRiskBreakdown(operation: operation.baseRisk, task: 10, competence: max(0, specialist.competence - 35) / 3, loyalty: max(0, specialist.loyalty - 45) / 10, equipment: max(0, 10 - path.equipment.effectiveness / 8), heat: path.heat / 8, repetition: path.repeatedOperations[operation.rawValue, default: 0] / 3, informant: specialist.poachingRisk / 20, rival: path.rivals.map { max(0, $0.hatred - $0.fear) / 25 }.max() ?? 0, preparation: 0)
         let refused = specialist.loyalty < 25 && state.randomStreams.action.next(in: 1...100) <= 35
         let success = !refused && state.randomStreams.action.next(in: 1...100) > risk.total
         path.repeatedOperations[operation.rawValue, default: 0] += 1
-        path.heat = min(100, path.heat + (success ? operation.baseRisk / 12 : operation.baseRisk / 7))
+        let heatDelta = switch operation {
+        case .mischief, .pickpocket, .porchPiracy, .moneyLaundering, .bribingOfficial:
+            success ? definition.successHeat : definition.failureHeat
+        default:
+            success ? operation.baseRisk / 12 : operation.baseRisk / 7
+        }
+        path.heat = min(100, max(0, path.heat + heatDelta))
         path.notoriety = min(100, path.notoriety + (success ? 3 : 1))
+        if operation == .bribingOfficial, success { path.influence = min(100, path.influence + 4) }
         path.equipment.condition = max(0, path.equipment.condition - 2)
         path.specialists[specialistIndex].operationExperience[operation.rawValue, default: 0] += 1
         if success {
@@ -1198,7 +1266,7 @@ enum CrimeSystem {
         path.clamp(); state.career.criminalPath = path
         risk.rival = path.rivals.map { max(0, $0.hatred - $0.fear) / 25 }.max() ?? 0
         let detail = refused ? "The specialist refused the task, and the refusal weakened the chain of command." : success ? "The specialist completed the task and gained experience." : "The specialist failed or was compromised while carrying out the task."
-        return CrimeOperationResult(headline: refused ? "The Specialist Refused" : success ? "Delegated Task Succeeded" : "Delegated Task Failed", detail: detail, risk: risk, payout: success ? operation.basePayout / 2 : 0, succeeded: success)
+        return CrimeOperationResult(headline: refused ? "The Specialist Refused" : success ? "\(operation.title) Succeeded" : "\(operation.title) Went Wrong", detail: detail, risk: risk, payout: success && operation.basePayout > 0 ? operation.basePayout / 2 : 0, cashCost: success ? definition.successCashCost : definition.failureCashCost, succeeded: success)
     }
 
     static func buildSpecialistRelationship(_ specialistID: String, state: inout LifeState) -> Bool {
@@ -1384,8 +1452,12 @@ enum CrimeSystem {
         let definition = CrimeOperationDefinition.definition(for: operation)
         let notorietyGain = success ? (operation == .murder ? 9 : 3) : 1
         let heatGain = success ? definition.successHeat : definition.failureHeat
-        let payout = success ? adjustedPayout(operation.basePayout + skill * 12, operation: definition, approach: plan.approach) : 0
+        let payout = success && operation.basePayout > 0
+            ? adjustedPayout(operation.basePayout + skill * 12, operation: definition, approach: plan.approach)
+            : 0
+        let cashCost = success ? definition.successCashCost : definition.failureCashCost
         path.proficiencies[operation.rawValue] = min(100, skill + (success ? 5 : 2))
+        if operation == .bribingOfficial, success { path.influence = min(100, path.influence + 4) }
         path.notoriety = min(100, path.notoriety + notorietyGain)
         path.heat = min(100, path.heat + heatGain)
         path.repeatedOperations[operation.rawValue, default: 0] += 1
@@ -1400,12 +1472,25 @@ enum CrimeSystem {
         let consequence = DomainConsequence(source: .legal, target: .career, kind: .legalTrouble, magnitude: operation == .murder ? .critical : .minor, openedAge: state.character.age, yearsRemaining: operation == .murder ? 6 : 2, headline: operation == .murder ? "A killing drew serious attention" : "Criminal exposure narrowed your options", detail: "Repeated criminal activity is changing the pressure around your work and future choices.")
         let kitAssetIDs = plan.kitID.flatMap { kitID in path.customKits.first { $0.id == kitID }?.personalAssetIDs } ?? []
         let detail: String
-        if let stolenAsset { detail = "The operation paid $\(payout) and recovered \(stolenAsset.name) into criminal inventory. Skill grew, but the method left a clearer signature." }
-        else if operation == .vehicleTheft { detail = success ? "The vehicle was moved, but no durable inventory was recovered." : "The vehicle theft failed. Heat and attention rose without a payout." }
-        else if operation == .burglary { detail = success ? "The target yielded no durable inventory, but the operation paid $\(payout)." : "The burglary failed. Heat and attention rose without a payout." }
-        else if operation == .smuggling { detail = success ? "The shipment moved, but no durable contraband entered inventory." : "The shipment was compromised. Heat and attention rose without a payout." }
-        else { detail = success ? "The operation paid $\(payout). Skill grew, but the method left a clearer signature." : "The operation failed. Heat and attention rose without a payout." }
-        return CrimeOperationResult(headline: success ? "\(operation.title) Succeeded" : "\(operation.title) Went Wrong", detail: detail, risk: risk, payout: payout, succeeded: success, healthDelta: success ? 0 : -definition.failureHealth, consequences: [consequence], kitID: plan.kitID, kitAssetIDs: kitAssetIDs, stolenAssetName: stolenAsset?.name)
+        switch operation {
+        case .mischief:
+            detail = success ? "The stunt paid little, but people remembered who had been there." : "The stunt fell apart in public. The attention was worth more than the damage."
+        case .pickpocket:
+            detail = success ? "You came away with $\(payout), and the crowd kept moving." : "Someone noticed the missing wallet before you cleared the crowd."
+        case .porchPiracy:
+            detail = success ? "The package changed hands quickly and brought $\(payout)." : "A doorbell camera caught enough to turn a small theft into a clear lead."
+        case .moneyLaundering:
+            detail = success ? "The books showed $\(payout) in cleaned proceeds. The paper trail still carried a cost." : "The transaction failed, and the fee left a trail of its own."
+        case .bribingOfficial:
+            detail = success ? "The payment bought a little influence and lowered the heat. It did not buy certainty." : "The official refused the payment. The money and the risk both stayed with you."
+        default:
+            if let stolenAsset { detail = "The operation paid $\(payout) and recovered \(stolenAsset.name) into criminal inventory. Skill grew, but the method left a clearer signature." }
+            else if operation == .vehicleTheft { detail = success ? "The vehicle was moved, but no durable inventory was recovered." : "The vehicle theft failed. Heat and attention rose without a payout." }
+            else if operation == .burglary { detail = success ? "The target yielded no durable inventory, but the operation paid $\(payout)." : "The burglary failed. Heat and attention rose without a payout." }
+            else if operation == .smuggling { detail = success ? "The shipment moved, but no durable contraband entered inventory." : "The shipment was compromised. Heat and attention rose without a payout." }
+            else { detail = success ? "The operation paid $\(payout). Skill grew, but the method left a clearer signature." : "The operation failed. Heat and attention rose without a payout." }
+        }
+        return CrimeOperationResult(headline: success ? "\(operation.title) Succeeded" : "\(operation.title) Went Wrong", detail: detail, risk: risk, payout: payout, cashCost: cashCost, succeeded: success, healthDelta: success ? 0 : -definition.failureHealth, consequences: [consequence], kitID: plan.kitID, kitAssetIDs: kitAssetIDs, stolenAssetName: stolenAsset?.name)
     }
 
     static func resolveYear(state: inout LifeState) -> SystemYearDeltas {
@@ -1463,6 +1548,10 @@ enum CrimeSystem {
             }
         }
         resolveGangAppointment(path: &path, result: &result)
+        if state.career.lawEnforcement == nil, path.drugEnterprise?.active == true {
+            path.heat = min(100, path.heat + LawEnforcementSystem.drugPressureHeat(state.world.drugPressure))
+            result.notes.append("Buyers are nervous. Someone is working the supply.")
+        }
         state.aggregates.recordIncome(result.deltas.cash, source: path.isOrganization ? .enterprise : .crime)
         path.clamp(); state.career.criminalPath = path
         return result

@@ -62,7 +62,7 @@ enum RelationshipSystem {
 struct SocialReactivitySystem {
     func preview(action: DomainAction, target: PersonReference? = nil, state: LifeState) -> SocialActionResolution {
         let partner: PartnerState? = {
-            if case .some(.cast) = target { return nil }
+            guard target == nil || target == .partner else { return nil }
             return state.partner
         }()
         let core = partner.flatMap { partner in action.personalityBranches.first { !$0.isLearned && $0.matches(partner) } }
@@ -134,6 +134,7 @@ struct SocialReactivitySystem {
             npcEffect: npcEffect,
             npcContext: npc.map { "\($0.name) · \($0.role.title)" },
             npcRapportDelta: (effectiveNPCBranch?.rapportDelta ?? 0) + (selectedNPCRule?.rapportDelta ?? 0)
+                + (target != nil && action.id == .addressJealousy ? 3 : 0)
                 + ((target != nil && (action.id == .reachOut || action.id == .seeFriends)) ? 2 : 0),
             reactionRules: genericRules
         )
@@ -186,6 +187,9 @@ struct SocialReactivitySystem {
                 age: state.character.age
             )
             npc.clamp()
+            if resolution.action.id == .addressJealousy {
+                npc.circumstances.removeAll { $0.kind == .jealous }
+            }
             state.npcs.update(npc)
         }
         return deltas

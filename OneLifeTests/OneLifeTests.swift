@@ -54,6 +54,210 @@ private final class BlockingPersistence: LifePersisting, @unchecked Sendable {
 }
 
 @MainActor
+struct PoliticsCareerTests {
+    private func eligibleState(seed: UInt64 = 89_001) -> LifeState {
+        var state = LifeState(name: "Civic", seed: seed, startingAge: 36)
+        state.career.track = .office
+        state.career.occupation = .officeAdministrator
+        state.career.level = .established
+        state.career.performance = 78
+        state.career.skill = 68
+        state.career.credentialProgress = 40
+        state.career.workplace.employer = .government
+        state.stats.rep = 68
+        state.cash = 50_000
+        return state
+    }
+
+    @Test func politicsEntryRequiresCredibilityAndCapitalAndStartsAtCouncil() {
+        var state = eligibleState()
+        #expect(PoliticsSystem.entryIssue(in: state) == nil)
+        let simulator = LifeSimulator(state: state)
+        _ = simulator.execute(.pursuePoliticalCareer)
+        state = simulator.state
+        #expect(state.career.careerClass == .special)
+        #expect(state.career.specialCareerID == .politics)
+        #expect(state.career.politics?.office == .cityCouncil)
+        #expect(state.cash == 35_000)
+        #expect(state.career.annualIncome == PoliticalOffice.cityCouncil.annualSalary)
+
+        var shortOnCapital = eligibleState()
+        shortOnCapital.cash = PoliticsSystem.entryCapital - 1
+        #expect(PoliticsSystem.entryIssue(in: shortOnCapital) == "Requires $25,000 in campaign capital")
+        var noRoute = eligibleState()
+        noRoute.career.workplace.employer = .corporation
+        noRoute.career.credentialProgress = 0
+        noRoute.career.skill = 40
+        #expect(PoliticsSystem.entryIssue(in: noRoute) == "Requires a relevant credential or public-service record")
+    }
+
+    @Test func politicsGoverningRaisesBurnoutWhenApprovalIsLowAndQueuesFourYearElection() {
+        var state = eligibleState()
+        state.career.careerClass = .special
+        state.career.specialCareerID = .politics
+        state.career.politics = PoliticsState(yearsInTerm: 3, approval: 28, burnout: 68)
+        state.career.burnout = 68
+        let beforeBurnout = state.career.politics!.burnout
+        let year = PoliticsSystem.resolveYear(state: &state)
+        #expect(state.career.politics?.yearsInTerm == 4)
+        #expect(state.career.politics!.burnout > beforeBurnout)
+        #expect(year.deltas.health == -1)
+        let event = PoliticsSystem.annualEvent(state: state)
+        #expect(event?.headline == "Your Record Faces The Voters")
+        #expect(event?.choices.count == 3)
+    }
+
+    @Test func corruptionCreatesMoneyExposureAndLegalConsequences() {
+        var state = eligibleState()
+        state.career.careerClass = .special
+        state.career.specialCareerID = .politics
+        state.career.politics = PoliticsState(scandalHeat: 65, campaignFund: 10_000)
+        let choice = EventChoice(
+            id: .accept,
+            title: "Take the payment",
+            detail: "Keep the payment and risk exposure.",
+            effects: EffectRange(),
+            partnerEffect: PartnerEffect(),
+            narrative: "You took the money.",
+            politicsEffect: .acceptBribe
+        )
+        let event = PresentedEvent(
+            id: "politics-bribe-test",
+            headline: "A Donor Offers A Private Payment",
+            detail: "The choice is yours.",
+            choices: [choice],
+            yearDeltas: DeltaSummary(),
+            isPartnerEvent: false,
+            kind: .yearly
+        )
+        let beforeCash = state.cash
+        _ = EventChoiceCoordinator.resolve(choice: choice, event: event, state: &state)
+        #expect(state.cash > beforeCash)
+        #expect(state.career.politics!.scandalHeat >= 75)
+        #expect(state.legal.misdemeanorConvictions == 1)
+    }
+
+    @Test func successfulCampaignsAdvanceThroughTwoTermsAtEachOfficeAndPersist() throws {
+        var completedPath: LifeState?
+        for seed in 1...200 where completedPath == nil {
+            var state = eligibleState(seed: UInt64(seed))
+            state.career.careerClass = .special
+            state.career.specialCareerID = .politics
+            state.career.politics = PoliticsState(approval: 100, campaignFund: 150_000, voterBase: 100, charisma: 100, burnout: 0)
+            for _ in 0..<6 {
+                guard var politics = state.career.politics else { break }
+                politics.yearsInTerm = 4
+                politics.campaignFund = 150_000
+                state.career.politics = politics
+                let result = PoliticsSystem.apply(.grassrootsCampaign, state: &state)
+                guard result.headline != "The Voters Chose Someone Else" else { break }
+            }
+            if state.career.politics?.office == .governor,
+               state.career.politics?.term == 2,
+               state.career.politics?.active == false {
+                completedPath = state
+            }
+        }
+        let completed = try #require(completedPath)
+        let data = try JSONEncoder().encode(completed)
+        let restored = try JSONDecoder().decode(LifeState.self, from: data)
+        #expect(restored.career.politics?.office == .governor)
+        #expect(restored.career.politics?.term == 2)
+        #expect(restored.career.politics?.active == false)
+    }
+}
+
+@MainActor
+struct DynamicActionSliceOneTests {
+    @Test func workloadActionsHibernateBelowTheirPressureThresholds() {
+        var state = LifeState(name: "Workload", seed: 8_101)
+        state.career.level = .entry
+        state.career.workload = 44
+        state.career.burnout = 0
+        state.career.paidLeaveDays = 1
+        let low = Set(DomainActionRegistry.visibleActions(in: .cash, state: state).map(\.id))
+        #expect(!low.contains(.delegateOneThing))
+        #expect(!low.contains(.takeSickDay))
+
+        state.career.workload = 45
+        let medium = Set(DomainActionRegistry.visibleActions(in: .cash, state: state).map(\.id))
+        #expect(medium.contains(.takeSickDay))
+        #expect(!medium.contains(.delegateOneThing))
+
+        state.career.workload = 65
+        let high = Set(DomainActionRegistry.visibleActions(in: .cash, state: state).map(\.id))
+        #expect(high.contains(.delegateOneThing))
+        #expect(high.contains(.takeSickDay))
+    }
+
+    @Test func sickDayConsumesLeaveAndRecordsAnImmediateOutcome() throws {
+        var state = LifeState(name: "Sick day", seed: 8_102)
+        state.career.level = .entry
+        state.career.workload = 45
+        state.career.paidLeaveDays = 1
+        let simulator = LifeSimulator(state: state)
+
+        let outcome = try #require(simulator.execute(.takeSickDay))
+        #expect(simulator.state.career.paidLeaveDays == 0)
+        #expect(simulator.state.career.workload < 45)
+        #expect(outcome.headline == "You Took The Day Your Body Needed")
+        #expect(simulator.state.history.first?.headline == outcome.headline)
+    }
+
+    @Test func contextualActionsRequireTheFocusedPersonAndResolveChildSupport() throws {
+        var state = LifeState(name: "Adult child", seed: 8_103)
+        state.character.age = 45
+        state.cash = 10_000
+        var child = ChildState(lineageIndex: 0, name: "Alex", age: 22, temperament: .curious, bond: 40, dependent: false, livesAtHome: false, adultOutcome: .needsSupport)
+        state.family.children = [child]
+        let childReference = PersonReference.child(child.id)
+        let simulator = LifeSimulator(state: state)
+
+        let suggestions = simulator.suggestedActions(in: .love, focus: childReference)
+        #expect(suggestions.contains { if case .registered(.callChildWithoutAdvice, target: childReference) = $0.request { true } else { false } })
+        #expect(suggestions.contains { if case .registered(.sendMoneyQuietly, target: childReference) = $0.request { true } else { false } })
+        #expect(simulator.execute(.registered(.sendMoneyQuietly)) == nil)
+
+        let outcome = try #require(simulator.execute(.registered(.sendMoneyQuietly, target: childReference)))
+        child = try #require(simulator.state.family.children.first)
+        #expect(child.bond == 42)
+        #expect(simulator.state.cash == 9_500)
+        #expect(outcome.headline == "Support Reached Your Child")
+        #expect(simulator.state.history.first?.headline == outcome.headline)
+    }
+
+    @Test func addressingJealousyClearsTheActiveCircumstance() throws {
+        var state = LifeState(name: "Jealousy", seed: 8_104)
+        var member = LifeGenerationSystem.generatedNPC(role: .friend, importance: .recurring, state: state)
+        member.circumstances = [NPCCircumstance(kind: .jealous, intensity: 2, startedAge: state.character.age, expiresAge: state.character.age + 1)]
+        let reference = PersonReference.cast(member.memberID)
+        let oldRapport = member.rapport
+        state.npcs.update(member)
+        let simulator = LifeSimulator(state: state)
+
+        #expect(simulator.suggestedActions(in: .love, focus: reference).contains { if case .registered(.addressJealousy, target: reference) = $0.request { true } else { false } })
+        _ = try #require(simulator.execute(.registered(.addressJealousy, target: reference)))
+        #expect(simulator.state.npcs.member(id: member.memberID)?.circumstances.contains { $0.kind == .jealous } == false)
+        #expect((simulator.state.npcs.member(id: member.memberID)?.rapport ?? oldRapport) > oldRapport)
+    }
+
+    @Test func targetedActionIsDeterministicForTheSameSeedAndState() throws {
+        var state = LifeState(name: "Deterministic child", seed: 8_105)
+        state.character.age = 45
+        state.cash = 10_000
+        let child = ChildState(lineageIndex: 0, name: "Alex", age: 22, temperament: .calm, bond: 50, dependent: false, livesAtHome: false, adultOutcome: .needsSupport)
+        state.family.children = [child]
+        let request = ActionRequest.registered(.sendMoneyQuietly, target: .child(child.id))
+        let first = LifeSimulator(state: state)
+        let second = LifeSimulator(state: state)
+
+        let firstOutcome = try #require(first.execute(request))
+        let secondOutcome = try #require(second.execute(request))
+        #expect(firstOutcome == secondOutcome)
+    }
+}
+
+@MainActor
 struct CareerOccupationCatalogTests {
     @Test func passZeroCatalogCoversFourFamiliesWithFourOccupationsEach() {
         #expect(CareerCatalog.definitions.count == 16)
@@ -279,11 +483,159 @@ struct CriminalPathTests {
 
     @Test func soloCrimeIsAvailableFromAdolescenceWithoutGangMembership() {
         let simulator = LifeSimulator(state: state())
-        #expect(simulator.availableSoloCrimeOperations() == CrimeSystem.starterOperations)
+        #expect(simulator.availableSoloCrimeOperations().count == 7)
+        #expect(simulator.availableSoloCrimeOperations().contains(.mischief))
+        #expect(simulator.availableSoloCrimeOperations().contains(.pickpocket))
+        #expect(simulator.availableSoloCrimeOperations().contains(.porchPiracy))
+        #expect(!simulator.availableSoloCrimeOperations().contains(.moneyLaundering))
+        #expect(!simulator.availableSoloCrimeOperations().contains(.bribingOfficial))
         #expect(!simulator.availableSoloCrimeOperations().contains(.murder))
         #expect(simulator.state.career.criminalPath == nil)
         #expect(!simulator.canExecuteSoloCrime(.murder))
         #expect(simulator.canExecuteSoloCrime(.burglary))
+    }
+
+    @Test func sliceTwoCrimeCatalogHasDistinctGatesAndProfiles() {
+        let newOperations: [CrimeOperationType] = [.mischief, .pickpocket, .porchPiracy, .moneyLaundering, .bribingOfficial]
+        let definitions = newOperations.map(CrimeOperationDefinition.definition(for:))
+        #expect(definitions.map(\.id).count == newOperations.count)
+        #expect(Set(definitions.map(\.successHeat)).count > 1)
+        #expect(Set(definitions.map(\.failureHeat)).count == newOperations.count)
+        #expect(Set(definitions.map(\.failureCashCost)).count > 1)
+        #expect(CriminalLegalSystem.severity(for: .mischief) == .petty)
+        #expect(CriminalLegalSystem.severity(for: .pickpocket) == .petty)
+        #expect(CriminalLegalSystem.severity(for: .porchPiracy) == .petty)
+        #expect(CriminalLegalSystem.severity(for: .moneyLaundering) == .serious)
+        #expect(CriminalLegalSystem.severity(for: .bribingOfficial) == .serious)
+        #expect(CrimeOperationType.mischief.minimumAge == 14)
+        #expect(CrimeOperationType.pickpocket.minimumAge == 14)
+        #expect(CrimeOperationType.porchPiracy.minimumAge == 14)
+        #expect(CrimeOperationType.moneyLaundering.minimumAge == 18)
+        #expect(CrimeOperationType.bribingOfficial.minimumAge == 18)
+
+        var adultFixture = state(seed: 401, age: 18)
+        adultFixture.cash = 50_000
+        let adultSimulator = LifeSimulator(state: adultFixture)
+        #expect(adultSimulator.availableSoloCrimeOperations().count == 9)
+        #expect(adultSimulator.canExecuteSoloCrime(.moneyLaundering))
+        #expect(adultSimulator.canExecuteSoloCrime(.bribingOfficial))
+    }
+
+    @Test func newSoloOperationsAreDeterministicAndLimitedToOnePerYear() {
+        for operation in [CrimeOperationType.mischief, .pickpocket, .porchPiracy, .moneyLaundering, .bribingOfficial] {
+            let age = operation.minimumAge
+            var firstState = state(seed: 444, age: age)
+            var secondState = firstState
+            let first = CrimeSystem.executeSolo(operation: operation, state: &firstState)
+            let second = CrimeSystem.executeSolo(operation: operation, state: &secondState)
+            #expect(first == second)
+            #expect(first.headline.contains(operation.title))
+            #expect(first.cashCost == (first.succeeded
+                ? CrimeOperationDefinition.definition(for: operation).successCashCost
+                : CrimeOperationDefinition.definition(for: operation).failureCashCost))
+
+            var simulatorFixture = state(seed: 444, age: age)
+            simulatorFixture.cash = 50_000
+            let simulator = LifeSimulator(state: simulatorFixture)
+            #expect(simulator.executeSoloCrime(operation) != nil)
+            #expect(simulator.state.career.criminalPath?.lastSoloCrimeAge[operation.rawValue] == age)
+            #expect(!simulator.canExecuteSoloCrime(operation))
+            #expect(simulator.executeSoloCrime(operation) == nil)
+            #expect(simulator.state.history.first?.actionKey == operation.actionKey)
+        }
+    }
+
+    @Test func eachNewCrimeCanResolveAsSuccessOrFailure() {
+        let operations: [CrimeOperationType] = [.mischief, .pickpocket, .porchPiracy, .moneyLaundering, .bribingOfficial]
+        for operation in operations {
+            var sawSuccess = false
+            var sawFailure = false
+            for seed in 1...160 where !sawSuccess || !sawFailure {
+                var fixture = state(seed: UInt64(seed), age: operation.minimumAge)
+                fixture.cash = 50_000
+                let result = CrimeSystem.executeSolo(operation: operation, state: &fixture)
+                sawSuccess = sawSuccess || result.succeeded
+                sawFailure = sawFailure || !result.succeeded
+                #expect(result.risk.total >= 0)
+                #expect((fixture.career.criminalPath?.heat ?? 0) > 0 || operation == .bribingOfficial && result.succeeded)
+                #expect(fixture.career.criminalPath?.notoriety ?? 0 > 0)
+            }
+            #expect(sawSuccess)
+            #expect(sawFailure)
+        }
+    }
+
+    @Test func crimeOperationUsesStablePlaytestSource() {
+        let directory = URL(fileURLWithPath: NSTemporaryDirectory())
+            .appendingPathComponent("onelife-crime-playtest-\(UUID().uuidString)", isDirectory: true)
+        let recorder = FilePlaytestRecorder(baseURL: directory)
+        let simulator = LifeSimulator(
+            state: state(seed: 445, age: 18),
+            store: LifePersistence(saveURL: directory.appendingPathComponent("save.json")),
+            playtestRecorder: recorder,
+            playtestOrigin: .balanced
+        )
+
+        #expect(simulator.executeSoloCrime(.mischief) != nil)
+        #expect(recorder.currentReport()?.moments.last?.source.identifier == CrimeOperationType.mischief.actionKey)
+        #expect(recorder.currentReport()?.moments.last?.source.domain == "crime")
+        try? FileManager.default.removeItem(at: directory)
+    }
+
+    @Test func crimeFamilyDiscoveryCanHappenWithoutPoliceCase() {
+        var discoveredWithoutCase = false
+        for seed in 1...500 where !discoveredWithoutCase {
+            var fixture = state(seed: UInt64(seed), age: 18)
+            fixture.cash = 50_000
+            fixture.family.contacts = [FamilyContact(name: "Jordan", role: .parent, bond: 100, lastResolvedAge: 18)]
+            let simulator = LifeSimulator(state: fixture)
+            _ = simulator.executeSoloCrime(.mischief)
+            let recordedCase = !simulator.state.legal.cases.isEmpty || simulator.state.legal.misdemeanorConvictions > 0
+            let bond = simulator.state.family.contacts.first?.bond ?? 100
+            if !recordedCase && bond == 98 {
+                #expect(simulator.lastOutcome?.reactionNote != nil)
+                discoveredWithoutCase = true
+            }
+        }
+        #expect(discoveredWithoutCase)
+    }
+
+    @Test func recordedCrimeProducesOnlyOneFamilyReaction() {
+        var foundRecordedAttempt = false
+        for seed in 1...500 where !foundRecordedAttempt {
+            var fixture = state(seed: UInt64(seed), age: 18)
+            fixture.family.contacts = [FamilyContact(name: "Jordan", role: .parent, bond: 100, lastResolvedAge: 18)]
+            let simulator = LifeSimulator(state: fixture)
+            _ = simulator.executeSoloCrime(.mischief)
+            let recorded = !simulator.state.legal.cases.isEmpty || simulator.state.legal.misdemeanorConvictions > 0
+            if recorded {
+                #expect(simulator.state.family.contacts.first?.bond == 98)
+                #expect(simulator.lastOutcome?.reactionNote != nil)
+                foundRecordedAttempt = true
+            }
+        }
+        #expect(foundRecordedAttempt)
+    }
+
+    @Test func familyDiscoveryUsesNoExtraRollWhenThereAreNoFamilyContacts() {
+        var foundUnrecordedAttempt = false
+        for seed in 1...200 where !foundUnrecordedAttempt {
+            let simulator = LifeSimulator(state: state(seed: UInt64(seed), age: 18))
+            _ = simulator.executeSoloCrime(.mischief)
+            let recorded = !simulator.state.legal.cases.isEmpty || simulator.state.legal.misdemeanorConvictions > 0
+            if !recorded {
+                #expect(simulator.state.legal.legalRandom.drawCount == 1)
+                #expect(simulator.lastOutcome?.reactionNote == nil)
+                foundUnrecordedAttempt = true
+            }
+        }
+        #expect(foundUnrecordedAttempt)
+    }
+
+    @Test func familyDiscoveryPolicyClampsTheSpecifiedRiskFormula() {
+        #expect(FamilyCrimeExposurePolicy.chance(risk: 20, heat: 20, notoriety: 16, strongestFamilyContactBond: 100) == 16)
+        #expect(FamilyCrimeExposurePolicy.chance(risk: 0, heat: 0, notoriety: 0, strongestFamilyContactBond: 0) == 5)
+        #expect(FamilyCrimeExposurePolicy.chance(risk: 400, heat: 400, notoriety: 400, strongestFamilyContactBond: 100) == 60)
     }
 
     @Test func criminalCareerSnapshotSummarizesStarterPathAndBlocker() {
@@ -956,7 +1308,7 @@ struct OneLifeTests {
         #expect(LifeTimelineResolver.milestones(for: state).map(\.headline) == ["A Promotion Changed The Pace"])
     }
 
-    @Test func adolescenceHibernatesAdultSystemsAndShowsFourSchoolCommitments() {
+    @Test func adolescenceHibernatesAdultSystemsAndSurfacesSportSelection() {
         let state = LifeState(name: "Freshman", seed: 14, startingAge: 14)
         let simulator = isolatedSimulator(state: state)
 
@@ -965,8 +1317,81 @@ struct OneLifeTests {
         #expect(!SystemRegistry.isActive(.career, in: simulator.state))
         #expect(!SystemRegistry.isActive(.finance, in: simulator.state))
         #expect(Set(simulator.visibleActions(in: .school).map(\.id)) == Set([
-            .focusGrades, .findYourPeople, .commitActivity, .helpAtHome
+            .focusGrades, .findYourPeople, .commitActivity, .helpAtHome, .chooseSchoolSport
         ]))
+    }
+
+    @Test func sportSelectionUsesTheSchoolCommitmentAndUnlocksAthleteActions() throws {
+        let simulator = isolatedSimulator(state: LifeState(name: "Rookie", seed: 140, startingAge: 14))
+
+        let outcome = try #require(simulator.execute(.chooseSchoolSport))
+        #expect(outcome.headline == "Choose Your Sport")
+        let selection = try #require(simulator.state.pendingEvent)
+        #expect(selection.choices.map(\.title) == ["Football", "Basketball", "Baseball"])
+        simulator.execute(.accept)
+
+        #expect(simulator.state.athlete.isActive)
+        #expect(simulator.state.athlete.sport == .football)
+        #expect(simulator.state.athlete.naturalPotential != nil)
+        #expect(simulator.state.education.commitment == .activity)
+        #expect(simulator.availability(for: DomainActionRegistry.action(for: .extraPractice)) == .available)
+        #expect(!simulator.visibleActions(in: .school).contains { $0.id == .chooseSchoolSport })
+        #expect(simulator.execute(.extraPractice) != nil)
+        #expect(simulator.state.athlete.injuryRisk > 12)
+    }
+
+    @Test func athleteDevelopmentIsDeterministicAndBoundedByPotential() {
+        func prepared(seed: UInt64, training: Bool) -> LifeState {
+            var state = LifeState(name: "Athlete", seed: seed, startingAge: 14)
+            AthleteSystem.apply(.chooseSport(.basketball), state: &state)
+            state.athlete.naturalPotential = 70
+            state.athlete.skill = 42
+            state.athlete.currentForm = 42
+            state.athlete.previousForm = 42
+            state.athlete.injuryRisk = 0
+            if training {
+                for action in [ActionID.extraPractice, .filmStudy, .strengthWork] {
+                    state.actionUseRecords[action.rawValue] = ActionUseRecord(age: 14, count: 1)
+                    state.actionUsage[action.rawValue] = 14
+                }
+            }
+            state.character.age = 15
+            return state
+        }
+
+        var first = prepared(seed: 141, training: true)
+        var replay = prepared(seed: 141, training: true)
+        var rest = prepared(seed: 141, training: false)
+        let firstYear = AthleteSystem.resolveYear(state: &first)
+        let replayYear = AthleteSystem.resolveYear(state: &replay)
+        _ = AthleteSystem.resolveYear(state: &rest)
+
+        #expect(firstYear == replayYear)
+        #expect(first.athlete == replay.athlete)
+        #expect(first.athlete.skill <= 70)
+        #expect(first.athlete.practiceConsistency > rest.athlete.practiceConsistency)
+        #expect(first.athlete.skill >= rest.athlete.skill)
+    }
+
+    @Test func athleteStateRoundTripsAndMissingLegacyKeyDefaultsInactive() throws {
+        var state = LifeState(name: "Saved Athlete", seed: 142, startingAge: 15)
+        AthleteSystem.apply(.chooseSport(.baseball), state: &state)
+        state.athlete.naturalPotential = 81
+        state.athlete.skill = 49
+        state.athlete.practiceConsistency = 72
+        state.athlete.coachTrust = 66
+        state.athlete.collegeInterest = .local
+
+        let restored = try JSONDecoder().decode(LifeState.self, from: JSONEncoder().encode(state))
+        #expect(restored.athlete == state.athlete)
+
+        var legacyObject = try #require(JSONSerialization.jsonObject(with: JSONEncoder().encode(state)) as? [String: Any])
+        legacyObject["saveVersion"] = 56
+        legacyObject.removeValue(forKey: "athlete")
+        let legacyData = try JSONSerialization.data(withJSONObject: legacyObject)
+        let legacy = try JSONDecoder().decode(LifeState.self, from: legacyData)
+        #expect(legacy.athlete == AthleteState())
+        #expect(!legacy.athlete.isActive)
     }
 
     @Test func oneSchoolCommitmentDefinesTheYearAndCreatesAStableTeacher() throws {
@@ -1574,6 +1999,14 @@ struct OneLifeTests {
         for action in DomainActionRegistry.all {
             let first = isolatedSimulator(state: executableState(for: action, seed: 42))
             let second = isolatedSimulator(state: executableState(for: action, seed: 42))
+            if action.isContextualOnly {
+                let before = first.state
+                #expect(first.execute(action.id) == nil, "\(action.id) is contextual and stays closed without its target")
+                second.execute(action.id)
+                #expect(first.state == before, "\(action.id) changed state while locked")
+                #expect(first.state == second.state, "\(action.id) diverged while locked")
+                continue
+            }
             let before = first.state
             let firstHistoryCount = first.state.history.count
             let immediateOutcome = first.execute(action.id)
@@ -1841,7 +2274,7 @@ struct OneLifeTests {
             #expect(!action.shortDescription.isEmpty)
             #expect(!action.narrative.isEmpty)
             #expect(!action.microBeat.isEmpty)
-            #expect(!action.effects.previewLines.isEmpty || action.domainEffects != nil)
+            #expect(!action.effects.previewLines.isEmpty || action.domainEffects != nil || action.isContextualOnly)
         }
     }
 
@@ -5790,12 +6223,96 @@ struct OneLifeTests {
             state.career.level = .established
             state.career.performance = 82
             state.stats.rep = 70
+        case .politicalCareerEligible:
+            state.career.careerClass = .normal
+            state.career.level = .established
+            state.career.performance = 82
+            state.career.credentialProgress = 40
+            state.career.workplace.employer = .government
+            state.stats.rep = 70
+            state.cash = max(state.cash, PoliticsSystem.entryCapital)
         case .diamondCareerEligible:
             state.career.careerClass = .special
             state.career.level = .senior
             state.career.specialMomentum = 60
             state.stats.rep = 80
             state.cash = max(state.cash, 250_000)
+        case .performanceCareerEligible:
+            state.career.careerClass = .normal
+            state.career.level = .established
+            state.career.performance = CareerPolicy.specialMinimumPerformance
+            state.stats.rep = CareerPolicy.specialMinimumReputation
+            state.education.activity = .arts
+        case .athleteParticipation(let active):
+            state.character.age = active ? 16 : max(state.character.age, 18)
+            state.lifeStage = active ? .adolescence : LifeStage.stage(for: state.character.age)
+            state.flags.attendsSchool = active
+            state.education.phase = active ? .highSchool : .leftSchool
+            state.education.commitment = active ? .activity : nil
+            if active {
+                state.athlete.phase = .highSchool
+                state.athlete.sport = .basketball
+                state.athlete.skill = 40
+                state.athlete.currentForm = 40
+                state.athlete.seasonsPlayed = 1
+            } else {
+                state.athlete = AthleteState()
+            }
+        case .diamondSectorEligible(let sector):
+            switch sector.livedPath {
+            case .athlete:
+                state.athlete.phase = .graduated
+                state.athlete.sport = .basketball
+                state.athlete.teamRole = .starter
+                state.athlete.seasonsPlayed = max(state.athlete.seasonsPlayed, 2)
+                state.career.level = .senior
+                state.career.skill = max(state.career.skill, 60)
+            case .performance:
+                state.career.careerClass = .special
+                state.career.specialCareerID = .performance
+                state.career.level = .senior
+                state.career.skill = max(state.career.skill, 60)
+            case nil:
+                break
+            }
+            state.cash = max(state.cash, DiamondFounderSystem.runwayBaseline(for: sector, in: state, acquired: false))
+        case .diamondAcquireEligible:
+            state.cash = max(state.cash, DiamondFounderSystem.runwayBaseline(for: .videoGames, in: state, acquired: true))
+        case .founderActive, .founderDecisionAvailable, .founderCanExit:
+            state.career.founder = .seeded(stage: .growth)
+        case .founderCrisis:
+            state.career.founder = FounderState(stage: .failed, active: false, crisisAge: state.character.age)
+        case .electronicsProductEligible(_):
+            state.career.careerClass = .diamond
+            state.career.diamondSector = .consumerElectronics
+            state.career.founder = .seeded(stage: .growth, companyCash: 1_000_000)
+        case .lawEnforcementCaseFile:
+            state.character.age = max(18, state.character.age)
+            state.career.criminalPath = nil
+            state.prison.security = nil
+            state.prison.sentenceYearsRemaining = 0
+            if state.career.lawEnforcement == nil {
+                _ = LawEnforcementSystem.perform(.join, state: &state, usesThisYear: 0, roll: 1)
+            }
+        case .pressureAtLeast(let domain, let id, let level):
+            switch (domain, id) {
+            case (.health, "body"):
+                let score = level == .high ? 40 : (level == .medium ? 65 : 90)
+                state.stats.health = score
+                state.health.physicalWellbeing = score
+                state.health.mentalWellbeing = score
+                state.health.bodyLoad = 0
+            case (.cash, "workload"):
+                let pressure = level == .high ? 70 : (level == .medium ? 50 : 20)
+                state.career.level = .entry
+                state.flags.hasJob = true
+                state.career.workload = pressure
+                state.career.burnout = pressure
+            case (.cash, "burn"):
+                state.finance.economy.shortfallYears = level == .low ? 0 : 1
+            default:
+                break
+            }
         case .relationshipStages(let stages):
             if state.partner == nil { state.partner = PartnerState(startedAge: state.character.age, compatibility: 60) }
             let stage = stages.first ?? .dating
@@ -6790,12 +7307,15 @@ struct CareerClassTests {
         state.career.level = .senior
         state.career.specialMomentum = 65
         state.stats.rep = 84
-        state.cash = CareerPolicy.diamondCapitalThreshold
+        state.cash = DiamondFounderSystem.runwayBaseline(for: .consumerElectronics, in: state, acquired: false)
         #expect(CareerOpportunitySystem.diamondEligibilityIssue(in: state) == nil)
 
         _ = CareerSystem.resolve(.enterDiamond, state: &state)
         #expect(state.career.careerClass == .diamond)
+        #expect(state.career.diamondSector == .consumerElectronics)
         #expect(state.career.legacyLeverage == 10)
+        #expect(state.career.diamondRunway == 4)
+        #expect(state.career.diamondUndercapitalized == false)
     }
 
     @Test func partTimeWorkTradesIncomeForLowerBurnout() {
@@ -6812,15 +7332,16 @@ struct CareerClassTests {
         #expect(state.career.burnout == 40)
     }
 
-    @Test func diamondCareerCannotBeSelectedWithoutSpecialCareerHistory() {
+    @Test func diamondCareerStaysClosedBelowTheSmallestSector() {
         var state = LifeState(name: "Gate", seed: 39_003, startingAge: 40)
         state.career.level = .senior
         state.career.performance = 95
+        state.career.skill = 40
         state.career.specialMomentum = 90
         state.stats.rep = 95
-        state.cash = CareerPolicy.diamondCapitalThreshold - 1
+        state.cash = DiamondFounderSystem.runwayBaseline(for: .videoGames, in: state, acquired: false) - 1
 
-        #expect(CareerOpportunitySystem.diamondEligibilityIssue(in: state) == "Requires a proven Special career")
+        #expect(CareerOpportunitySystem.diamondEligibilityIssue(in: state) == "Requires a lean runway or a special-career record")
         _ = CareerSystem.resolve(.enterDiamond, state: &state)
         #expect(state.career.careerClass == .normal)
     }
@@ -6843,6 +7364,105 @@ struct VentureSystemTests {
         state.career.venture = venture
         let restored = try JSONDecoder().decode(LifeState.self, from: JSONEncoder().encode(state))
         #expect(restored.career.venture == venture)
+
+        var legacyObject = try #require(JSONSerialization.jsonObject(with: JSONEncoder().encode(venture)) as? [String: Any])
+        legacyObject.removeValue(forKey: "burnoutCrisisAge")
+        let legacyData = try JSONSerialization.data(withJSONObject: legacyObject)
+        let legacyVenture = try JSONDecoder().decode(VentureState.self, from: legacyData)
+        #expect(legacyVenture.burnoutCrisisAge == nil)
+    }
+
+    @Test func runwayMonthsOwnerDrawTiersAndValuationBreakdown() {
+        var venture = VentureState(seed: 92)
+        venture.annualBurn = 20_000
+        venture.companyCash = 10_000
+        venture.traction = 25
+        #expect(venture.runwayMonths == 6)
+        #expect(VentureSystem.ownerDraw(for: venture) == 5_000)
+
+        venture.companyCash = 20_000
+        venture.traction = 40
+        #expect(venture.runwayMonths == 12)
+        #expect(VentureSystem.ownerDraw(for: venture) == 15_000)
+
+        venture.companyCash = 30_000
+        venture.traction = 55
+        #expect(venture.runwayMonths == 18)
+        #expect(VentureSystem.ownerDraw(for: venture) == 30_000)
+
+        venture.companyCash = 0
+        venture.annualBurn = 0
+        #expect(venture.runwayMonths == 0)
+        venture.companyCash = 12_000
+        #expect(venture.runwayMonths == 144_000)
+        #expect(venture.valuationCashComponent + venture.valuationTractionComponent == venture.estimatedValue)
+    }
+
+    @Test func ownerDrawIsDeductedAndPaidThroughFinance() {
+        var venture = VentureState(seed: 93)
+        venture.companyCash = 40_000
+        venture.annualBurn = 20_000
+        venture.traction = 100
+        let outcome = VentureSystem.resolveYear(venture: &venture, age: 31, talent: nil, policy: WorldModifierSnapshot())
+        #expect(outcome?.ownerDraw == 15_000)
+        #expect(venture.companyCash == 5_000)
+
+        var state = LifeState(name: "Founder draw", seed: 93, startingAge: 31)
+        _ = FinanceSystem.transact(.init(amount: outcome?.ownerDraw ?? 0, purpose: .workEarnings, incomeSource: .enterprise), state: &state)
+        #expect(state.finance.economy.earnedExtras == 15_000)
+        #expect(state.aggregates.lifetimeIncomeBySource[.enterprise] == 10_875)
+        #expect(state.cash > 0)
+    }
+
+    @Test func yearlyTickPaysOwnerDrawAndUniversalBurnoutChoiceBlocksNextYear() {
+        var state = LifeState(name: "Founder yearly draw", seed: 94, startingAge: 31)
+        state.cash = 100_000
+        state.career.careerClass = .special
+        state.career.burnout = 0
+        var venture = VentureState(seed: 94)
+        venture.companyCash = 60_000
+        venture.annualBurn = 20_000
+        venture.traction = 100
+        state.career.venture = venture
+        let simulator = LifeSimulator(state: state)
+
+        simulator.ageUp()
+        #expect(simulator.state.aggregates.lifetimeIncomeBySource[.enterprise] == 21_750)
+        #expect(simulator.state.finance.annualLedger.economy?.extraEarnings == 30_000)
+
+        var crisisState = LifeState(name: "Burnout crisis", seed: 95, startingAge: 31)
+        crisisState.career.burnout = 100
+        let crisisSimulator = LifeSimulator(state: crisisState)
+        let ageBeforeChoice = crisisSimulator.state.character.age
+        crisisSimulator.ageUp()
+        #expect(crisisSimulator.state.character.age == ageBeforeChoice + 1)
+        #expect(crisisSimulator.state.pendingEvent?.id.hasPrefix("burnout-critical-") == true)
+        crisisSimulator.execute(.recover)
+        #expect(crisisSimulator.state.career.burnout < 100)
+        crisisSimulator.ageUp()
+        #expect(crisisSimulator.state.character.age == ageBeforeChoice + 2)
+    }
+
+    @Test func burnoutGraduallyReducesTractionWhileCrisisMovesToUniversalSystem() {
+        let seed = (1...10_000).first { candidate in
+            var random = SeededRandom(seed: UInt64(candidate))
+            return random.next(in: 0...99) < 54
+        }!
+        var rested = VentureState(seed: UInt64(seed))
+        var strained = VentureState(seed: UInt64(seed))
+        var critical = VentureState(seed: UInt64(seed))
+        let restedResult = VentureSystem.resolveYear(venture: &rested, age: 32, talent: .entrepreneurial, burnout: 0, policy: WorldModifierSnapshot())
+        let strainedResult = VentureSystem.resolveYear(venture: &strained, age: 32, talent: .entrepreneurial, burnout: 50, policy: WorldModifierSnapshot())
+        let criticalResult = VentureSystem.resolveYear(venture: &critical, age: 32, talent: .entrepreneurial, burnout: 90, policy: WorldModifierSnapshot())
+        #expect(rested.traction - strained.traction == 2)
+        #expect(critical.traction - rested.traction == -4)
+        #expect(critical.burnoutCrisisAge == nil)
+        #expect(restedResult?.ownerDraw == strainedResult?.ownerDraw)
+        #expect(criticalResult != nil)
+
+        let recovery = VentureSystem.decide(.recoverFromBurnout, venture: &critical, age: 32, burnout: 90)
+        #expect(recovery == nil)
+        #expect(critical.stage != .failed)
     }
 
     @Test func ventureReplayAndOfferExpiryAreDeterministic() {
@@ -6910,6 +7530,280 @@ struct VentureSystemTests {
         #expect(simulator.execute(.domain(.venture(.acceptOffer))) != nil)
         #expect(simulator.state.aggregates.lifetimeIncomeBySource[.enterprise] == 100_000)
         #expect(simulator.state.aggregates.lifetimeIncomeBySource[.special] == nil)
+    }
+}
+
+@MainActor
+struct FounderSystemTests {
+    @Test func oldVentureSavesSeedFounderStateWithoutChangingVenture() throws {
+        var state = LifeState(name: "Founder Save", seed: 891)
+        state.career.venture = VentureState(seed: 33)
+        state.career.venture?.stage = .growth
+        state.career.venture?.traction = 61
+        var object = try #require(JSONSerialization.jsonObject(with: JSONEncoder().encode(state)) as? [String: Any])
+        var career = try #require(object["career"] as? [String: Any])
+        career.removeValue(forKey: "founder")
+        object["career"] = career
+        let legacy = try JSONSerialization.data(withJSONObject: object)
+        let restored = try JSONDecoder().decode(LifeState.self, from: legacy)
+        #expect(restored.career.venture?.stage == .growth)
+        #expect(restored.career.founder?.stage == .growth)
+        #expect(restored.career.founder?.teamHealth == restored.career.venture?.teamTrust)
+
+        var company = LifeState(name: "Diamond Save", seed: 892)
+        company.career.careerClass = .diamond
+        company.career.diamondSector = .videoGames
+        company.career.diamondYears = 2
+        var companyObject = try #require(JSONSerialization.jsonObject(with: JSONEncoder().encode(company)) as? [String: Any])
+        var companyCareer = try #require(companyObject["career"] as? [String: Any])
+        companyCareer.removeValue(forKey: "founder")
+        companyObject["career"] = companyCareer
+        let restoredCompany = try JSONDecoder().decode(LifeState.self, from: JSONSerialization.data(withJSONObject: companyObject))
+        #expect(restoredCompany.career.founder?.active == true)
+        #expect(restoredCompany.career.founder?.yearsOperated == 0)
+    }
+
+    @Test func founderActionsAreRegisteredAndDeterministic() {
+        let ids: [ActionID] = [.closeMajorDeal, .aggressiveExpansion, .keyHire, .cultureReset, .mediaSpotlight, .pivotBusiness, .recoverFounderCompany, .exitFounderCompany]
+        #expect(Set(ids).isSubset(of: Set(DomainActionRegistry.all.map(\.id))))
+        #expect(Set(DomainActionRegistry.all.map(\.id)) == Set(ActionID.allCases))
+
+        var first = LifeState(name: "Founder", seed: 901)
+        first.character.age = 35
+        first.career.venture = VentureState(seed: 2)
+        first.career.founder = .seeded(stage: .seed, venture: first.career.venture)
+        var second = first
+        _ = CareerSystem.resolve(.founderCloseMajorDeal, state: &first)
+        _ = CareerSystem.resolve(.founderCloseMajorDeal, state: &second)
+        #expect(first.career.founder == second.career.founder)
+        #expect(first.cash == second.cash)
+    }
+
+    @Test func founderYearFailureRecoveryAndExitResolveInCareerDomain() {
+        var state = LifeState(name: "Founder Crisis", seed: 902)
+        state.character.age = 42
+        state.career.founder = FounderState(stage: .growth, execution: 10, teamHealth: 10, culture: 20, mentalLoad: 90, competitiveMoat: 0, founderLegend: 0)
+        let outcome = FounderSystem.resolveYear(state: &state)
+        #expect(outcome?.headline == "The Company Cannot Continue")
+        #expect(state.career.founder?.active == false)
+        #expect(FounderSystem.recover(&state).headline == "You Rebuild On A Smaller Scale")
+        #expect(state.career.founder?.active == true)
+        #expect(FounderSystem.exit(&state).headline == "You Leave The Company")
+        #expect(state.career.founder?.stage == .exited)
+        #expect(LifeReviewModel.build(from: state).workLine.contains("Founder legend"))
+
+        state.career.founder?.active = false
+        #expect(FounderSystem.resolveYear(state: &state) == nil)
+    }
+}
+
+@MainActor
+struct ConsumerElectronicsSystemTests {
+    @Test func electronicsEntryIsHeavyAndEvaluatorPricesMultipleProductLines() {
+        #expect(DiamondSector.consumerElectronics.costTier == .heavy)
+        var state = LifeState(name: "Electronics Founder", seed: 903)
+        state.character.age = 35
+        state.career.careerClass = .diamond
+        state.career.diamondSector = .consumerElectronics
+        state.career.founder = .seeded(stage: .seed, companyCash: 2_000_000)
+        let phone = ConsumerElectronicsSystem.evaluation(for: .phone, in: state)
+        let headset = ConsumerElectronicsSystem.evaluation(for: .headset, in: state)
+        #expect(phone.startupCapital > 0)
+        #expect(headset.startupCapital > phone.startupCapital)
+        #expect(phone.profitLow <= phone.expectedAnnualProfit)
+        #expect(phone.profitHigh >= phone.expectedAnnualProfit)
+        #expect(ConsumerElectronicsSystem.canLaunch(.phone, in: state))
+        #expect(ConsumerElectronicsSystem.canLaunch(.computer, in: state))
+    }
+
+    @Test func launchingProductsUsesCompanyCapitalAndAnnualResultsReplay() {
+        var first = LifeState(name: "Electronics Founder", seed: 904)
+        first.character.age = 36
+        first.career.careerClass = .diamond
+        first.career.diamondSector = .consumerElectronics
+        first.career.founder = .seeded(stage: .seed, companyCash: 2_000_000)
+        var second = first
+        let startingCapital = first.career.founder!.companyCash
+        let personalCash = first.cash
+        let launched = ConsumerElectronicsSystem.launch(.phone, state: &first)
+        #expect(launched.headline == "Smartphone Enters Development")
+        #expect(first.career.founder!.companyCash < startingCapital)
+        #expect(first.cash == personalCash)
+        second = first
+        let firstYear = ConsumerElectronicsSystem.resolveYear(state: &first)
+        let secondYear = ConsumerElectronicsSystem.resolveYear(state: &second)
+        #expect(firstYear == secondYear)
+        #expect(first.career.consumerElectronics == second.career.consumerElectronics)
+    }
+
+    @Test func techAdjacentNormalCareerGetsModerateHardwareEntryGate() {
+        var developer = LifeState(name: "Developer", seed: 905)
+        developer.career.careerClass = .normal
+        developer.career.occupation = .developer
+        developer.career.level = .established
+        developer.career.skill = 60
+        let moderateBar = DiamondFounderSystem.annualLifestyle(in: developer) * DiamondCostTier.moderate.runwayMonths / 12
+        let heavyBar = DiamondFounderSystem.runwayBaseline(for: .consumerElectronics, in: developer, acquired: false)
+        #expect(heavyBar > moderateBar)
+        developer.cash = moderateBar
+        let terms = DiamondFounderSystem.terms(for: .consumerElectronics, in: developer, acquired: false)
+        #expect(terms?.reducedElectronicsEntry == true)
+        #expect(terms?.undercapitalized == false)
+        #expect(DiamondFounderSystem.terms(for: .consumerElectronics, in: developer, acquired: true) == nil)
+
+        var unrelated = developer
+        unrelated.career.occupation = .accountant
+        #expect(DiamondFounderSystem.terms(for: .consumerElectronics, in: unrelated, acquired: false) == nil)
+        unrelated.career.occupation = .developer
+        unrelated.cash = moderateBar - 1
+        #expect(DiamondFounderSystem.terms(for: .consumerElectronics, in: unrelated, acquired: false) == nil)
+    }
+}
+
+@MainActor
+struct ContextAwareBurnoutTests {
+    @Test func domainPressureAndSupportAreContextual() {
+        var state = LifeState(name: "Test", seed: 501, startingAge: 30)
+        state.career.level = .established
+        state.career.occupation = .teacher
+        state.career.performance = 30
+        state.career.workload = 90
+        let career = BurnoutSystem.contributions(state: state)
+        #expect(career.contains { $0.domain == .career && $0.points >= 10 })
+
+        state.partner = PartnerState(name: "Partner", startedAge: 20, compatibility: 80, bond: 90, lastInteractionAge: 30, committed: true, stage: .married)
+        #expect(BurnoutSystem.contributions(state: state).contains { $0.domain == .relationships && $0.points < 0 })
+        state.partner?.bond = 20
+        state.partner?.resentment = 85
+        #expect(BurnoutSystem.contributions(state: state).contains { $0.domain == .relationships && $0.points > 0 })
+
+        let neutral = FamilyContact(name: "Sibling", role: .sibling, bond: 50, lastResolvedAge: 30, stance: .neutral)
+        state.family.contacts = [neutral]
+        #expect(!BurnoutSystem.contributions(state: state).contains { $0.source == "family strain" })
+    }
+
+    @Test func schoolVentureAndVehicleDomainsReportPressureAndRecover() {
+        var student = LifeState(name: "Student", seed: 504, startingAge: 17)
+        student.education.phase = .highSchool
+        student.education.academicStanding = 30
+        #expect(BurnoutSystem.contributions(state: student).contains { $0.domain == .school && $0.points > 0 })
+
+        var founder = LifeState(name: "Founder", seed: 505, startingAge: 30)
+        var venture = VentureState(seed: 505)
+        venture.companyCash = 1_000
+        venture.annualBurn = 20_000
+        founder.career.venture = venture
+        let ventureYear = VentureSystem.resolveYear(venture: &venture, age: 31, talent: nil, policy: WorldModifierSnapshot())
+        founder.career.venture = venture
+        #expect(BurnoutSystem.contributions(state: founder, venture: ventureYear).contains { $0.domain == .career && $0.source == "venture pressure" })
+
+        var carStress = LifeState(name: "Driver", seed: 506, startingAge: 30)
+        carStress.assets.movableAssets = [OwnedAsset(id: 1, listingID: "worn-car", category: .cars, name: "Car", purchaseAge: 25, purchasePrice: 5_000, vehicle: OwnedVehicleState(kind: .car, condition: 20, repairState: .needsRepair))]
+        #expect(BurnoutSystem.contributions(state: carStress).contains { $0.domain == .assets && $0.source == "vehicle repairs" })
+        carStress.assets.movableAssets[0].vehicle?.repairState = .healthy
+        #expect(!BurnoutSystem.contributions(state: carStress).contains { $0.domain == .assets && $0.source == "vehicle repairs" })
+    }
+
+    @Test func decisionEffortMultiplierAndAnnualBounds() {
+        var state = LifeState(name: "Test", seed: 502, startingAge: 30)
+        BurnoutSystem.recordDecision(6, domain: .career, label: "work harder", state: &state)
+        BurnoutSystem.recordDecision(6, domain: .career, label: "work harder again", state: &state)
+        #expect(state.burnout.effortLedger.count == 2)
+        #expect(BurnoutSystem.effortMultiplier(for: state) == 1)
+        state.career.burnout = 90
+        #expect(BurnoutSystem.effortMultiplier(for: state) > 1)
+        let result = BurnoutSystem.resolveYear(state: &state)
+        #expect((-20...12).contains(result.annualChange))
+        #expect(state.burnout.effortLedger.isEmpty)
+        #expect(state.burnout.pendingCrisis != nil)
+    }
+
+    @Test func registeredActionsCarryTypedEffortAndRestorativeEffortIsNotAmplified() {
+        let harder = DomainActionRegistry.action(for: .pushThroughFaster)
+        let rest = DomainActionRegistry.action(for: .rest)
+        #expect(harder.decisionEffort?.points == 3)
+        #expect(harder.decisionEffort?.domain == .health)
+        #expect(rest.decisionEffort?.points == -3)
+        var state = LifeState(name: "Test", seed: 507, startingAge: 30)
+        state.partner = PartnerState(name: "Partner", startedAge: 20, compatibility: 50, bond: 20, lastInteractionAge: 30, committed: true, stage: .married, ruptureStage: .ultimatum)
+        state.career.burnout = 90
+        BurnoutSystem.recordDecision(rest.decisionEffort!.points, domain: .health, label: "rest", state: &state)
+        let withRest = BurnoutSystem.projectedChange(state: state)
+        state.burnout.effortLedger.removeAll()
+        #expect(withRest == BurnoutSystem.projectedChange(state: state) - 3)
+    }
+
+    @Test func expandedInputsAndCostedRecoveryUseRealDomainState() {
+        var state = LifeState(name: "Test", seed: 508, startingAge: 30)
+        state.finance.financialStress = 90
+        state.finance.consumerDebt = 8_000
+        state.cash = 2_000
+        state.burnout.lastResolution = BurnoutResolution(age: 30, contributions: [.init(domain: .finance, source: "debt", points: 5, detail: "debt")], effortMultiplier: 1, effortPoints: 0, tolerance: 6, annualChange: 1, resultingBurnout: 95, leadingDomain: .finance)
+        let beforeCash = state.cash
+        BurnoutSystem.resolveCrisis(.init(mode: .recover, source: .finance), state: &state)
+        #expect(state.finance.consumerDebt < 8_000)
+        #expect(state.cash < beforeCash)
+        #expect(state.finance.financialStress < 90)
+
+        state.health.physicalWellbeing = 25
+        state.health.bodyLoad = 75
+        #expect(BurnoutSystem.contributions(state: state).contains { $0.domain == .health && $0.source == "physical load" })
+    }
+
+    @Test func eventEffortMetadataIsRecordedAndOldChoicesStayNeutral() throws {
+        var state = LifeState(name: "Test", seed: 509, startingAge: 30)
+        let effort = BurnoutDecisionEffort.stress(4, in: .relationships)
+        let choice = EventChoice(id: .decline, title: "Decline", detail: "A hard choice", effects: EffectRange(), partnerEffect: PartnerEffect(), narrative: "You declined.", decisionEffort: effort)
+        let event = PresentedEvent(LifeEvent(id: "effort-test", headline: "A Choice", detail: "Choose", weight: { _ in 1 }, choices: [choice]))
+        _ = EventChoiceCoordinator.resolve(choice: choice, event: event, state: &state)
+        #expect(state.burnout.effortLedger.last?.points == 4)
+        #expect(state.burnout.effortLedger.last?.domain == .relationships)
+        let encoded = try JSONEncoder().encode(EventChoice(id: .decline, title: "Old", detail: "Old", effects: EffectRange(), partnerEffect: PartnerEffect(), narrative: "Old"))
+        let decoded = try JSONDecoder().decode(EventChoice.self, from: encoded)
+        #expect(decoded.decisionEffort == nil)
+    }
+
+    @Test func targetLifeProfilesKeepBurnoutContextualAndAdditive() {
+        var founder = LifeState(name: "Founder", seed: 510, startingAge: 40)
+        founder.career.venture = VentureState(seed: 510)
+        founder.partner = PartnerState(name: "Partner", startedAge: 20, compatibility: 85, bond: 90, lastInteractionAge: 40, committed: true, stage: .married)
+        let decline = VentureYearOutcome(headline: "Company decline", detail: "Sales fell.", burnoutPressure: 8)
+        let founderRows = BurnoutSystem.contributions(state: founder, venture: decline)
+        #expect(founderRows.first(where: { $0.source == "venture pressure" })?.points == 8)
+        #expect(founderRows.contains { $0.domain == .relationships && $0.points < 0 })
+
+        var struggling = LifeState(name: "Worker", seed: 511, startingAge: 40)
+        struggling.career.level = .established
+        struggling.career.occupation = .teacher
+        struggling.career.performance = 25
+        struggling.career.workload = 92
+        struggling.career.security = 20
+        struggling.partner = PartnerState(name: "Partner", startedAge: 20, compatibility: 30, bond: 15, resentment: 80, lastInteractionAge: 40, committed: true, stage: .married)
+        struggling.family.contacts = [FamilyContact(name: "Sibling", role: .sibling, bond: 15, lastResolvedAge: 40, stance: .strained)]
+        struggling.assets.movableAssets = [OwnedAsset(id: 10, listingID: "broken-car", category: .cars, name: "Car", purchaseAge: 35, purchasePrice: 8_000, vehicle: OwnedVehicleState(kind: .car, condition: 10, repairState: .needsRepair))]
+        let combinedRows = BurnoutSystem.contributions(state: struggling)
+        var careerOnly = struggling
+        careerOnly.partner = nil
+        careerOnly.family.contacts = []
+        careerOnly.assets.movableAssets = []
+        let careerPoints = BurnoutSystem.contributions(state: careerOnly).filter { $0.domain == .career }.reduce(0) { $0 + $1.points }
+        let combinedPoints = combinedRows.filter { $0.points > 0 }.reduce(0) { $0 + $1.points }
+        #expect(combinedPoints > careerPoints)
+        #expect(combinedRows.contains { $0.domain == .relationships && $0.points > 0 })
+        #expect(combinedRows.contains { $0.domain == .assets && $0.points > 0 })
+    }
+
+    @Test func oldSavesDefaultBurnoutLedgerAndCrisisChoiceIsUniversal() throws {
+        var state = LifeState(name: "Test", seed: 503, startingAge: 30)
+        var object = try #require(JSONSerialization.jsonObject(with: JSONEncoder().encode(state)) as? [String: Any])
+        object.removeValue(forKey: "burnout")
+        let restored = try JSONDecoder().decode(LifeState.self, from: JSONSerialization.data(withJSONObject: object))
+        #expect(restored.burnout.effortLedger.isEmpty)
+        state.career.burnout = 96
+        state.burnout.pendingCrisis = BurnoutCrisisState(age: state.character.age, source: .finance)
+        let event = BurnoutSystem.crisisEvent(state.burnout.pendingCrisis!)
+        #expect(event.choices.count == 2)
+        #expect(event.choices.allSatisfy { $0.burnoutCrisisEffect != nil })
     }
 }
 
@@ -7320,6 +8214,75 @@ extension EconomyTests {
 
 @MainActor
 extension EconomyTests {
+    @Test func propertyMortgagePaydownUsesCashAndRecalculatesSchedule() {
+        var state = neutral()
+        state.cash = 80_000
+        #expect(AssetSystem.purchase(listingID: "house-starter-condo", state: &state) != nil)
+        let propertyID = state.assets.properties[0].id
+        let beforeBalance = state.assets.properties[0].mortgageBalance
+        let beforePayment = state.assets.properties[0].mortgageMonthlyPayment
+        let amount = AssetSystem.mortgagePaydownAmount(for: state.assets.properties[0])
+        #expect(AssetSystem.mortgagePaydownAvailability(propertyID: propertyID, state: state) == .available)
+        let transaction = AssetSystem.payDownMortgage(propertyID: propertyID, state: &state)
+        #expect(transaction?.cashDelta == -amount)
+        #expect(state.cash == 80_000 - AssetCatalog.listing(for: "house-starter-condo")!.terms.committedCash - amount)
+        #expect(state.assets.properties[0].mortgageBalance == beforeBalance - amount)
+        #expect(state.assets.properties[0].mortgageMonthlyPayment < beforePayment)
+        #expect(AssetSystem.mortgagePaydownAvailability(propertyID: propertyID, state: state) != .available)
+
+        state.cash = 0
+        #expect(AssetSystem.mortgagePaydownAvailability(propertyID: propertyID, state: state) != .available)
+        state.assets.properties[0].mortgageBalance = 0
+        #expect(AssetSystem.mortgagePaydownAvailability(propertyID: propertyID, state: state) != .available)
+        #expect(AssetSystem.mortgagePaydownAvailability(propertyID: 999, state: state) != .available)
+    }
+
+    @Test func tenantInspectionRequiresOccupiedRentalAndRecordsCurrentCondition() {
+        var state = neutral()
+        state.cash = 80_000
+        #expect(AssetSystem.purchase(listingID: "house-starter-condo", state: &state) != nil)
+        let propertyID = state.assets.properties[0].id
+        #expect(AssetSystem.tenantInspectionAvailability(propertyID: propertyID, state: state) != .available)
+        state.assets.properties[0].use = .rental
+        state.assets.properties[0].rental = RentalPropertyState(
+            strategy: .market,
+            tenant: RentalTenantProfile(id: 1, name: "Jordan", householdType: .individual, reliability: 82, care: 74, occupiedSinceAge: 30, leaseYearsRemaining: 2),
+            listedAge: 30
+        )
+        let simulator = LifeSimulator(state: state, store: LifePersistence(saveURL: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)))
+        let inspection = simulator.execute(.domain(.inspectTenant(propertyID)))
+        #expect(inspection?.narrative.contains("Jordan") == true)
+        #expect(inspection?.narrative.contains("dependable") == true)
+        #expect(inspection?.actionKey == "asset.tenant-inspection:\(propertyID)")
+        #expect(simulator.state.history.first?.actionKey == inspection?.actionKey)
+        #expect(AssetSystem.tenantInspectionAvailability(propertyID: propertyID, state: simulator.state) != .available)
+        #expect(simulator.availability(for: .domain(.inspectTenant(999))) != .available)
+    }
+
+    @Test func propertySocialActionsAreCostedBoundedAndRecordedOncePerYear() {
+        var state = neutral()
+        state.cash = 100_000
+        #expect(AssetSystem.purchase(listingID: "house-starter-condo", state: &state) != nil)
+        let propertyID = state.assets.properties[0].id
+        let simulator = LifeSimulator(state: state, store: LifePersistence(saveURL: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)))
+
+        let cashBeforeEvent = simulator.state.cash
+        let repBeforeEvent = simulator.state.stats.rep
+        let event = simulator.execute(.domain(.hostHouseEvent(propertyID)))
+        #expect(event?.actionKey == "asset.house-event:\(propertyID)")
+        #expect(simulator.state.cash == cashBeforeEvent - AssetSystem.houseEventCost(for: simulator.state.assets.properties[0]))
+        #expect(simulator.state.stats.rep > repBeforeEvent)
+        #expect(simulator.availability(for: .domain(.hostHouseEvent(propertyID))) != .available)
+
+        let repBeforeFlaunt = simulator.state.stats.rep
+        let flaunt = simulator.execute(.domain(.flauntPropertyWealth(propertyID)))
+        #expect(flaunt?.actionKey == "asset.property-flaunt:\(propertyID)")
+        #expect(simulator.state.stats.rep > repBeforeFlaunt)
+        #expect(simulator.state.history.first?.actionKey == flaunt?.actionKey)
+        #expect(simulator.availability(for: .domain(.flauntPropertyWealth(propertyID))) != .available)
+        #expect(simulator.execute(.domain(.hostHouseEvent(999))) == nil)
+    }
+
     @Test func assetGiftingRemovesMovableAssetAndImprovesPartnerBond() {
         var state = neutral()
         state.cash = 20_000
@@ -7430,5 +8393,1302 @@ extension EconomyTests {
         let data = try JSONSerialization.data(withJSONObject: object)
         let restored = try JSONDecoder().decode(LifeState.self, from: data)
         #expect(restored.reactions == ReactionState())
+    }
+}
+
+struct LawEnforcementFoundationTests {
+    private func joinedOfficer(credentialProgress: Int = 0) -> LifeState {
+        var state = LifeState(name: "Officer", seed: 18)
+        state.character.age = 24
+        state.career.credentialProgress = credentialProgress
+        let joined = LawEnforcementSystem.perform(.join, state: &state, usesThisYear: 0, roll: 1)
+        precondition(joined != nil)
+        return state
+    }
+
+    private func member(_ state: LifeState, id: String) -> LECaseMember? {
+        state.career.lawEnforcement?.activeCase?.members.first { $0.id == id }
+    }
+
+    @Test func joinSeedsTheStreetFilesAndBlocksCrimeOrPrison() {
+        var clean = LifeState(name: "Officer", seed: 18)
+        clean.character.age = 24
+        let before = clean.randomStreams.career
+        let joined = LawEnforcementSystem.perform(.join, state: &clean, usesThisYear: 0, roll: 50)
+        #expect(joined != nil)
+        #expect(clean.randomStreams.career == before)
+        let law = clean.career.lawEnforcement
+        #expect(law?.dirtyTier == 0)
+        #expect(law?.rank == .officer)
+        #expect(law?.activeCase?.name == "East Yard crew")
+        #expect(law?.activeCase?.status == .active)
+        #expect(law?.cases.first { $0.name == "Lowline runners" }?.status == .frozen)
+        #expect(law?.coworkers.map(\.name) == ["Reyes", "Okonkwo", "Pell"])
+        #expect(clean.career.careerClass == .special)
+        #expect(clean.career.specialCareerID == .lawEnforcement)
+        #expect(clean.career.level == .entry)
+        #expect(clean.career.track == .careService)
+        #expect(clean.career.workplace.employer == .government)
+        #expect(law?.specializationUnlockRank == .sergeant)
+        #expect(law?.skill == 22)
+
+        var boosted = LifeState(name: "Academy", seed: 19)
+        boosted.character.age = 24
+        boosted.career.credentialProgress = 40
+        _ = LawEnforcementSystem.perform(.join, state: &boosted, usesThisYear: 0, roll: 1)
+        #expect(boosted.career.lawEnforcement?.academyBoost == true)
+        #expect(boosted.career.lawEnforcement?.skill == 30)
+        #expect(boosted.career.lawEnforcement?.specializationUnlockRank == .detective)
+
+        var criminal = LifeState(name: "Crew", seed: 20)
+        criminal.character.age = 24
+        criminal.career.criminalPath = CriminalPathState()
+        #expect(LawEnforcementSystem.perform(.join, state: &criminal, usesThisYear: 0, roll: 1) == nil)
+
+        var lockedUp = LifeState(name: "Locked", seed: 21)
+        lockedUp.character.age = 24
+        lockedUp.prison.security = .jail
+        lockedUp.prison.sentenceYearsRemaining = 2
+        #expect(LawEnforcementSystem.perform(.join, state: &lockedUp, usesThisYear: 0, roll: 1) == nil)
+    }
+
+    @Test func studyRevealsLoyaltyThenFlipDifficultyThenHierarchy() {
+        var state = joinedOfficer()
+        for _ in 0..<3 {
+            #expect(LawEnforcementSystem.perform(.gatherStreetEvidence, state: &state, usesThisYear: 0, roll: 1) != nil)
+        }
+        #expect(member(state, id: "east-luis")?.knownFacts.contains("loyalty") == true)
+        #expect(member(state, id: "east-amy")?.knownFacts.contains("loyalty") == false)
+        #expect(LawEnforcementSystem.perform(.gatherStreetEvidence, state: &state, usesThisYear: 3, roll: 1) == nil)
+
+        for _ in 0..<2 {
+            _ = LawEnforcementSystem.perform(.gatherStreetEvidence, state: &state, usesThisYear: 0, roll: 1)
+        }
+        #expect(member(state, id: "east-luis")?.knownFacts.contains("flip") == true)
+        #expect(LawEnforcementSystem.perform(.makeStreetArrest("east-luis"), state: &state, usesThisYear: 0, roll: 1) != nil)
+        #expect(member(state, id: "east-luis")?.arrested == true)
+
+        for _ in 0..<2 {
+            _ = LawEnforcementSystem.perform(.gatherStreetEvidence, state: &state, usesThisYear: 0, roll: 1)
+        }
+        let law = state.career.lawEnforcement
+        let inez = law?.cases.first { $0.id == "east-yard" }?.members.first { $0.id == "east-inez" }
+        let boss = law?.cases.first { $0.id == "east-yard" }?.members.first { $0.id == "east-boss" }
+        #expect(inez?.visibility == .identified)
+        #expect(inez?.knownFacts.contains("loyalty") == true)
+        #expect(inez?.knownFacts.contains("flip") == true)
+        #expect(boss?.visibility == .suspected)
+        #expect(boss?.knownFacts.isEmpty == true)
+        let lines = LawEnforcementSystem.inspectLines(law!, drugPressure: 46)
+        #expect(lines.contains("Unidentified senior"))
+        #expect(lines.contains { $0.contains("loyalty") && $0.contains("Unidentified") } == false)
+    }
+
+    @Test func knownLoyaltyChangesArrestOddsInOppositeDirections() {
+        let state = joinedOfficer()
+        let law = state.career.lawEnforcement!
+        let file = law.activeCase!
+        let luis = file.members.first { $0.id == "east-luis" }!
+        let ben = file.members.first { $0.id == "east-ben" }!
+        var knownLuis = luis
+        knownLuis.knownFacts.insert("loyalty")
+        var knownBen = ben
+        knownBen.knownFacts.insert("loyalty")
+        #expect(LawEnforcementSystem.arrestChance(law: law, file: file, member: knownLuis) > LawEnforcementSystem.arrestChance(law: law, file: file, member: luis))
+        #expect(LawEnforcementSystem.arrestChance(law: law, file: file, member: knownBen) < LawEnforcementSystem.arrestChance(law: law, file: file, member: ben))
+        #expect(luis.loyalty / 5 == 7)
+        #expect(ben.loyalty / 5 == 14)
+    }
+
+    @Test func failedFlipClosesTheWindowWhenLoyaltyReachesEighty() {
+        var state = joinedOfficer()
+        guard var law = state.career.lawEnforcement,
+              let fileIndex = law.cases.firstIndex(where: { $0.id == "east-yard" }),
+              let ben = law.cases[fileIndex].members.firstIndex(where: { $0.id == "east-ben" }) else {
+            Issue.record("East Yard was not seeded")
+            return
+        }
+        law.cases[fileIndex].members[ben].visibility = .identified
+        law.cases[fileIndex].members[ben].loyalty = 72
+        state.career.lawEnforcement = law
+        let result = LawEnforcementSystem.perform(.attemptStreetFlip("east-ben"), state: &state, usesThisYear: 0, roll: 100)
+        #expect(result?.detail.contains("Chance") == true)
+        let updated = member(state, id: "east-ben")
+        #expect(updated?.loyalty == 82)
+        #expect(updated?.visibility == .suspected)
+        #expect(LawEnforcementSystem.canFlip(updated!, law: state.career.lawEnforcement!) == false)
+    }
+
+    @Test func raidSupportFromReyesIsFourteenPointsHigher() {
+        var state = joinedOfficer()
+        let law = state.career.lawEnforcement!
+        let file = law.activeCase!
+        let reyes = law.coworkers[0]
+        let okonkwo = law.coworkers[1]
+        let pell = law.coworkers[2]
+        #expect(LawEnforcementSystem.raidChance(law: law, file: file, coworker: reyes) - LawEnforcementSystem.raidChance(law: law, file: file, coworker: pell) == 14)
+        #expect(LawEnforcementSystem.raidChance(law: law, file: file, coworker: reyes) - LawEnforcementSystem.raidChance(law: law, file: file, coworker: okonkwo) == 14)
+        state.career.lawEnforcement?.rank = .sergeant
+        let sergeant = state.career.lawEnforcement!
+        #expect(LawEnforcementSystem.raidChance(law: sergeant, file: file, coworker: reyes) - LawEnforcementSystem.raidChance(law: sergeant, file: file, coworker: pell) == 14)
+    }
+
+    @Test func lookTheOtherWayIsTheOnlyDirtyOnRamp() {
+        var state = joinedOfficer()
+        for _ in 0..<3 {
+            _ = LawEnforcementSystem.perform(.gatherStreetEvidence, state: &state, usesThisYear: 0, roll: 1)
+        }
+        let before = state.career.lawEnforcement?.internalHeat ?? 0
+        #expect(LawEnforcementSystem.perform(.lookTheOtherWay, state: &state, usesThisYear: 0, roll: 1) != nil)
+        #expect(state.career.lawEnforcement?.dirtyTier == 1)
+        #expect((state.career.lawEnforcement?.internalHeat ?? 0) == before + 8)
+        #expect(LawEnforcementSystem.perform(.lookTheOtherWay, state: &state, usesThisYear: 1, roll: 1) == nil)
+        #expect(state.career.lawEnforcement?.dirtyTier == 1)
+        #expect(LawEnforcementSystem.perform(.tipTheTarget, state: &state, usesThisYear: 0, roll: 1) == nil)
+        #expect(LawEnforcementSystem.perform(.runProtection, state: &state, usesThisYear: 0, roll: 1) == nil)
+        #expect(state.career.lawEnforcement?.dirtyTier == 1)
+        #expect(LawEnforcementSystem.dirtyActionIDs == [.lookTheOtherWay, .takeTheCut, .tipTheTarget, .runProtection])
+    }
+
+    @Test func promotionGatesAndAForcedRoll() {
+        var law = joinedOfficer().career.lawEnforcement!
+        law.yearsInRank = 1
+        law.closures = 1
+        #expect(LawEnforcementSystem.promotionEligible(law) == false)
+        law.yearsInRank = 2
+        #expect(LawEnforcementSystem.promotionEligible(law) == true)
+        law.closures = 0
+        law.skill = 34
+        law.cases[0].peakKnowledge = 50
+        #expect(LawEnforcementSystem.promotionEligible(law) == false)
+        law.skill = 35
+        #expect(LawEnforcementSystem.promotionEligible(law) == true)
+        law.academyBoost = true
+        law.yearsInRank = 1
+        law.closures = 1
+        law.rank = .officer
+        #expect(LawEnforcementSystem.promotionEligible(law) == true)
+        law.rank = .detective
+        law.academyBoost = false
+        law.yearsInRank = 2
+        law.closures = 1
+        #expect(LawEnforcementSystem.promotionEligible(law) == false)
+        law.closures = 2
+        #expect(LawEnforcementSystem.promotionEligible(law) == true)
+        law.academyBoost = true
+        law.closures = 1
+        #expect(LawEnforcementSystem.promotionEligible(law) == true)
+        #expect(LawEnforcementSystem.promotionChance(joinedOfficer().career.lawEnforcement!) == 66)
+
+        var promoted = joinedOfficer()
+        promoted.career.lawEnforcement?.yearsInRank = 2
+        promoted.career.lawEnforcement?.closures = 1
+        var promotedPressure = 46
+        let success = LawEnforcementSystem.resolveYear(career: &promoted.career, drugPressure: &promotedPressure, roll: 1, age: 26)
+        #expect(promoted.career.lawEnforcement?.rank == .detective)
+        #expect(promoted.career.lawEnforcement?.yearsInRank == 0)
+        #expect(promoted.career.level == .established)
+        #expect(promoted.career.careerReputation == 4)
+        #expect(success.bullets.contains("Promoted to Detective"))
+
+        var passed = joinedOfficer()
+        passed.career.lawEnforcement?.yearsInRank = 2
+        passed.career.lawEnforcement?.closures = 1
+        var passedPressure = 46
+        let failure = LawEnforcementSystem.resolveYear(career: &passed.career, drugPressure: &passedPressure, roll: 100, age: 26)
+        #expect(passed.career.lawEnforcement?.rank == .officer)
+        #expect(passed.career.lawEnforcement?.yearsInRank == 3)
+        #expect(failure.bullets.contains("The promotion board passed you over."))
+    }
+
+    @Test func lawEnforcementStateRoundTripsWithoutTouchingTheCareerStream() throws {
+        var state = joinedOfficer()
+        _ = LawEnforcementSystem.perform(.gatherStreetEvidence, state: &state, usesThisYear: 0, roll: 1)
+        let law = try #require(state.career.lawEnforcement)
+        let before = state.randomStreams.career
+        let data = try JSONEncoder().encode(law)
+        let decoded = try JSONDecoder().decode(LawEnforcementState.self, from: data)
+        #expect(decoded == law)
+        #expect(state.randomStreams.career == before)
+
+        let lifeData = try JSONEncoder().encode(state)
+        let restored = try JSONDecoder().decode(LifeState.self, from: lifeData)
+        #expect(restored.career.lawEnforcement == law)
+        #expect(restored.randomStreams.career == before)
+    }
+}
+
+struct LawEnforcementDEATests {
+    private func joined(credential: Int = 0) -> LifeState {
+        var state = LifeState(name: "DEA", seed: 54)
+        state.character.age = 30
+        state.career.credentialProgress = credential
+        let joined = LawEnforcementSystem.perform(.join, state: &state, usesThisYear: 0, roll: 1)
+        precondition(joined != nil)
+        return state
+    }
+
+    private func law(_ state: inout LifeState, rank: LERank, closures: Int) {
+        var file = state.career.lawEnforcement!
+        file.rank = rank
+        file.closures = closures
+        state.career.lawEnforcement = file
+    }
+
+    @Test func openDrugCaseRefusesOfficerAndSergeantWithoutAClosure() {
+        var officer = joined()
+        law(&officer, rank: .officer, closures: 1)
+        let officerStream = officer.randomStreams.career
+        #expect(LawEnforcementSystem.perform(.openDrugCase, state: &officer, usesThisYear: 0, roll: 1) == nil)
+        #expect(officer.randomStreams.career == officerStream)
+        #expect(officer.career.lawEnforcement?.workedDrugCase == false)
+
+        var sergeant = joined()
+        law(&sergeant, rank: .sergeant, closures: 0)
+        let sergeantStream = sergeant.randomStreams.career
+        #expect(LawEnforcementSystem.perform(.openDrugCase, state: &sergeant, usesThisYear: 0, roll: 1) == nil)
+        #expect(sergeant.randomStreams.career == sergeantStream)
+
+        var criminal = LifeState(name: "Crew", seed: 55)
+        criminal.character.age = 30
+        criminal.career.criminalPath = CriminalPathState()
+        #expect(LawEnforcementSystem.perform(.join, state: &criminal, usesThisYear: 0, roll: 1) == nil)
+        #expect(DomainActionRegistry.action(for: .openDrugCase).id == .openDrugCase)
+        #expect(DomainActionRegistry.action(for: .runBuyBust).id == .runBuyBust)
+    }
+
+    @Test func openDrugCaseSeedsHarborStep() {
+        var sergeant = joined()
+        law(&sergeant, rank: .sergeant, closures: 1)
+        #expect(LawEnforcementSystem.perform(.openDrugCase, state: &sergeant, usesThisYear: 0, roll: 1) != nil)
+        let opened = sergeant.career.lawEnforcement
+        let harbor = opened?.activeCase
+        #expect(harbor?.name == "Harbor Step")
+        #expect(harbor?.kind == .drug)
+        #expect(harbor?.notoriety == 32)
+        #expect(harbor?.heat == 16)
+        #expect(harbor?.organizationTrust == 58)
+        #expect(harbor?.knownFacts.isEmpty == true)
+        #expect(harbor?.members.first { $0.id == "harbor-marisol" }?.loyalty == 44)
+        #expect(harbor?.members.first { $0.id == "harbor-marisol" }?.flipDifficulty == 30)
+        #expect(harbor?.members.first { $0.id == "harbor-marisol" }?.visibility == .suspected)
+        #expect(harbor?.members.first { $0.id == "harbor-helen" }?.flipDifficulty == 52)
+        #expect(harbor?.members.first { $0.id == "harbor-boss" }?.flipDifficulty == 82)
+        #expect(opened?.cases.first { $0.id == "east-yard" }?.status == .frozen)
+        #expect(opened?.workedDrugCase == true)
+        #expect(sergeant.world.drugPressure == 46)
+        #expect(opened?.cases.filter { $0.kind == .drug }.count == 1)
+        #expect(LawEnforcementSystem.perform(.openDrugCase, state: &sergeant, usesThisYear: 0, roll: 1) == nil)
+        #expect(sergeant.career.lawEnforcement?.cases.filter { $0.kind == .drug }.count == 1)
+
+        var detective = joined(credential: 40)
+        law(&detective, rank: .detective, closures: 1)
+        #expect(detective.career.lawEnforcement?.academyBoost == true)
+        #expect(detective.career.lawEnforcement?.specializationUnlockRank == .detective)
+        #expect(LawEnforcementSystem.perform(.openDrugCase, state: &detective, usesThisYear: 0, roll: 1) != nil)
+        #expect(detective.career.lawEnforcement?.activeCase?.id == "harbor-step")
+        #expect(detective.world.drugPressure == 46)
+    }
+
+    @Test func studyRevealsDrugFactsOnlyOnTheDrugFile() {
+        var street = joined()
+        for _ in 0..<7 {
+            _ = LawEnforcementSystem.perform(.gatherStreetEvidence, state: &street, usesThisYear: 0, roll: 1)
+        }
+        let east = street.career.lawEnforcement?.cases.first { $0.id == "east-yard" }
+        #expect(east?.knownFacts.contains("supplier") == false)
+        #expect(east?.knownFacts.contains("stash") == false)
+        #expect(east?.knownFacts.contains("moneyPath") == false)
+
+        var state = joined()
+        law(&state, rank: .sergeant, closures: 1)
+        _ = LawEnforcementSystem.perform(.openDrugCase, state: &state, usesThisYear: 0, roll: 1)
+        for _ in 0..<3 {
+            _ = LawEnforcementSystem.perform(.gatherStreetEvidence, state: &state, usesThisYear: 0, roll: 1)
+        }
+        let afterThree = state.career.lawEnforcement?.activeCase
+        #expect(afterThree?.knownFacts.contains("supplier") == true)
+        #expect(afterThree?.knownFacts.contains("stash") == false)
+        for _ in 0..<2 {
+            _ = LawEnforcementSystem.perform(.gatherStreetEvidence, state: &state, usesThisYear: 0, roll: 1)
+        }
+        let afterFive = state.career.lawEnforcement?.activeCase
+        #expect(afterFive?.knownFacts.contains("stash") == true)
+        #expect(afterFive?.knownFacts.contains("moneyPath") == false)
+        for _ in 0..<2 {
+            _ = LawEnforcementSystem.perform(.gatherStreetEvidence, state: &state, usesThisYear: 0, roll: 1)
+        }
+        #expect(state.career.lawEnforcement?.activeCase?.knownFacts.contains("moneyPath") == true)
+    }
+
+    @Test func buyBustUsesSupplierStashMoneyPathAndPressure() {
+        var blocked = joined()
+        #expect(LawEnforcementSystem.perform(.runBuyBust, state: &blocked, usesThisYear: 0, roll: 1) == nil)
+        #expect(blocked.world.drugPressure == 46)
+
+        var state = joined()
+        law(&state, rank: .sergeant, closures: 1)
+        _ = LawEnforcementSystem.perform(.openDrugCase, state: &state, usesThisYear: 0, roll: 1)
+        state.career.lawEnforcement?.skill = 22
+        state.career.lawEnforcement?.cases[2].caseKnowledge = 30
+        state.career.lawEnforcement?.cases[2].notoriety = 32
+        state.world.drugPressure = 46
+        let before = state
+        #expect(LawEnforcementSystem.perform(.runBuyBust, state: &state, usesThisYear: 0, roll: 1) == nil)
+        #expect(LawEnforcementSystem.perform(.runBuyBust, state: &state, usesThisYear: 0, roll: 1) == nil)
+        #expect(state.world.drugPressure == before.world.drugPressure)
+        #expect(state.career.lawEnforcement?.activeCase?.successfulBuyBusts == 0)
+
+        var bare = state.career.lawEnforcement!
+        bare.skill = 22
+        bare.cases[2].knownFacts = ["supplier"]
+        bare.cases[2].caseKnowledge = 30
+        bare.cases[2].notoriety = 32
+        let file = bare.cases[2]
+        let base = LawEnforcementSystem.buyBustChance(law: bare, file: file, drugPressure: 46)
+        var withStash = file
+        withStash.knownFacts.insert("stash")
+        var withMoney = file
+        withMoney.knownFacts.insert("moneyPath")
+        #expect(LawEnforcementSystem.buyBustChance(law: bare, file: withStash, drugPressure: 46) - base == 8)
+        #expect(LawEnforcementSystem.buyBustChance(law: bare, file: withMoney, drugPressure: 46) - base == 6)
+
+        state.career.lawEnforcement = bare
+        let success = LawEnforcementSystem.perform(.runBuyBust, state: &state, usesThisYear: 0, roll: 1)
+        #expect(success?.detail.contains("Chance") == true)
+        #expect(success?.detail.contains("stash unknown → +0") == true)
+        #expect(success?.detail.contains("pressure 46 → −4") == true)
+        #expect(state.world.drugPressure == 40)
+        #expect(state.career.lawEnforcement?.activeCase?.successfulBuyBusts == 1)
+        #expect(state.career.lawEnforcement?.activeCase?.knownFacts.contains("stash") == true)
+
+        var failed = joined()
+        law(&failed, rank: .sergeant, closures: 1)
+        _ = LawEnforcementSystem.perform(.openDrugCase, state: &failed, usesThisYear: 0, roll: 1)
+        failed.career.lawEnforcement?.skill = 22
+        failed.career.lawEnforcement?.cases[2].caseKnowledge = 30
+        failed.career.lawEnforcement?.cases[2].notoriety = 32
+        failed.career.lawEnforcement?.cases[2].knownFacts = ["supplier"]
+        failed.world.drugPressure = 46
+        let health = failed.stats.health
+        #expect(LawEnforcementSystem.perform(.runBuyBust, state: &failed, usesThisYear: 0, roll: 100) != nil)
+        #expect(failed.world.drugPressure == 50)
+        #expect(failed.stats.health == health - 4)
+        #expect(failed.career.lawEnforcement?.activeCase?.successfulBuyBusts == 0)
+        #expect(failed.career.lawEnforcement?.activeCase?.knownFacts.contains("stash") == false)
+        #expect(LawEnforcementSystem.perform(.runBuyBust, state: &failed, usesThisYear: 1, roll: 1) == nil)
+        #expect(failed.world.drugPressure == 50)
+    }
+
+    @Test func drugCaseCloseLowersPressureAndReturnsToTheStreetFile() {
+        var state = joined()
+        state.career.lawEnforcement?.cases[0].status = .frozen
+        state.career.lawEnforcement?.actedThisYear = true
+        state.career.lawEnforcement?.yearsInRank = 0
+        var drug = LECaseFile(
+            id: "harbor-step",
+            name: "Harbor Step",
+            notoriety: 32,
+            heat: 10,
+            organizationTrust: 58,
+            status: .active,
+            members: [
+                LECaseMember(id: "harbor-helen", name: "Helen Briggs", role: .lieutenant, visibility: .identified, loyalty: 68, flipDifficulty: 52)
+            ],
+            kind: .drug,
+            knownFacts: ["supplier", "stash"],
+            successfulBuyBusts: 1
+        )
+        state.career.lawEnforcement?.cases.append(drug)
+        state.career.lawEnforcement?.activeCaseID = drug.id
+        state.world.drugPressure = 40
+        let before = state.world.drugPressure
+        var pressure = state.world.drugPressure
+        let year = LawEnforcementSystem.resolveYear(career: &state.career, drugPressure: &pressure, roll: 100, age: 32)
+        state.world.drugPressure = pressure
+        #expect(pressure == before - 12)
+        #expect(year.bullets.contains("You worked the drug cases. The street supply got thinner."))
+        #expect(state.career.lawEnforcement?.activeCase?.id == "east-yard")
+        #expect(state.career.lawEnforcement?.cases.filter { $0.kind == .drug }.count == 1)
+        #expect(state.career.lawEnforcement?.cases.first { $0.kind == .drug }?.status == .closed)
+        #expect(state.career.lawEnforcement?.cases.count == 3)
+    }
+
+    @Test func notorietyClampStaysSeparateForStreetAndDrugFiles() {
+        var street = LECaseFile(id: "street", name: "Street", notoriety: 50, heat: 0, organizationTrust: 0, status: .active, members: [])
+        street.clamp()
+        #expect(street.notoriety == 28)
+        var drug = street
+        drug.kind = .drug
+        drug.notoriety = 50
+        drug.clamp()
+        #expect(drug.notoriety == 42)
+        #expect(LawEnforcementSystem.drugPressureHeat(46) == 2)
+    }
+
+    @Test func drugPressureAndDrugFileRoundTripWithoutTouchingRandomStreams() throws {
+        var state = joined()
+        law(&state, rank: .sergeant, closures: 1)
+        _ = LawEnforcementSystem.perform(.openDrugCase, state: &state, usesThisYear: 0, roll: 1)
+        state.world.drugPressure = 40
+        let careerBefore = state.randomStreams.career
+        let worldBefore = state.world.worldRandom
+        let drug = try #require(state.career.lawEnforcement?.cases.first { $0.kind == .drug })
+        let fileData = try JSONEncoder().encode(drug)
+        let file = try JSONDecoder().decode(LECaseFile.self, from: fileData)
+        #expect(file == drug)
+        let lifeData = try JSONEncoder().encode(state)
+        let restored = try JSONDecoder().decode(LifeState.self, from: lifeData)
+        #expect(restored.world.drugPressure == 40)
+        #expect(restored.career.lawEnforcement?.cases.first { $0.kind == .drug } == drug)
+        #expect(restored.randomStreams.career == careerBefore)
+        #expect(restored.world.worldRandom == worldBefore)
+    }
+}
+
+struct LawEnforcementDirtyPathTests {
+    private func joined() -> LifeState {
+        var state = LifeState(name: "Dirty", seed: 64)
+        state.character.age = 30
+        let joined = LawEnforcementSystem.perform(.join, state: &state, usesThisYear: 0, roll: 1)
+        precondition(joined != nil)
+        return state
+    }
+
+    @Test func dirtyActionsUnlockOneTierAtATime() {
+        var state = joined()
+        let stream = state.randomStreams.career
+        #expect(LawEnforcementSystem.perform(.takeTheCut, state: &state, usesThisYear: 0, roll: 1) == nil)
+        #expect(LawEnforcementSystem.perform(.tipTheTarget, state: &state, usesThisYear: 0, roll: 1) == nil)
+        #expect(LawEnforcementSystem.perform(.runProtection, state: &state, usesThisYear: 0, roll: 1) == nil)
+        #expect(state.randomStreams.career == stream)
+        #expect(state.career.lawEnforcement?.dirtyTier == 0)
+
+        state.career.lawEnforcement?.dirtyTier = 1
+        let titles = LawEnforcementSystem.commandOffers(in: state).map(\.title)
+        #expect(titles.contains("Take the cut"))
+        #expect(titles.contains("Tip the target") == false)
+        #expect(LawEnforcementSystem.perform(.tipTheTarget, state: &state, usesThisYear: 0, roll: 1) == nil)
+        #expect(LawEnforcementSystem.perform(.runProtection, state: &state, usesThisYear: 0, roll: 1) == nil)
+        #expect(state.career.lawEnforcement?.dirtyTier == 1)
+
+        state.career.lawEnforcement?.dirtyTier = 2
+        #expect(LawEnforcementSystem.commandOffers(in: state).map(\.title).contains("Tip the target"))
+        #expect(LawEnforcementSystem.commandOffers(in: state).map(\.title).contains("Run protection") == false)
+        #expect(LawEnforcementSystem.perform(.runProtection, state: &state, usesThisYear: 0, roll: 1) == nil)
+
+        state.career.lawEnforcement?.dirtyTier = 3
+        #expect(LawEnforcementSystem.commandOffers(in: state).map(\.title).contains("Run protection"))
+        #expect(DomainActionRegistry.action(for: .takeTheCut).id == .takeTheCut)
+        #expect(DomainActionRegistry.action(for: .tipTheTarget).id == .tipTheTarget)
+        #expect(DomainActionRegistry.action(for: .runProtection).id == .runProtection)
+    }
+
+    @Test func takeTheCutPaysOnSuccessAndStillAdvancesTheTierOnFailure() {
+        var state = joined()
+        state.career.lawEnforcement?.dirtyTier = 1
+        state.career.lawEnforcement?.internalHeat = 8
+        state.career.lawEnforcement?.skill = 22
+        let law = state.career.lawEnforcement!
+        let file = law.activeCase!
+        #expect(LawEnforcementSystem.takeCutChance(law: law, file: file) == 53)
+        let cash = state.cash
+        let pressure = state.world.drugPressure
+        let experience = law.experience
+        let success = LawEnforcementSystem.perform(.takeTheCut, state: &state, usesThisYear: 0, roll: 1)
+        #expect(success?.detail.contains("Chance 53") == true)
+        #expect(state.cash == cash + 800)
+        #expect(state.career.lawEnforcement?.internalHeat == 18)
+        #expect(state.career.lawEnforcement?.dirtyTier == 2)
+        #expect(state.career.lawEnforcement?.dirtyThisYear == true)
+        #expect(state.career.lawEnforcement?.experience == experience)
+        #expect(state.world.drugPressure == pressure)
+
+        var failed = joined()
+        failed.career.lawEnforcement?.dirtyTier = 1
+        failed.career.lawEnforcement?.internalHeat = 8
+        failed.career.lawEnforcement?.skill = 22
+        let failedCash = failed.cash
+        let failedTrauma = failed.career.lawEnforcement?.trauma ?? 0
+        #expect(LawEnforcementSystem.perform(.takeTheCut, state: &failed, usesThisYear: 0, roll: 100) != nil)
+        #expect(failed.cash == failedCash)
+        #expect(failed.career.lawEnforcement?.internalHeat == 22)
+        #expect(failed.career.lawEnforcement?.trauma == failedTrauma + 4)
+        #expect(failed.career.lawEnforcement?.dirtyTier == 2)
+        #expect(failed.world.drugPressure == pressure)
+    }
+
+    @Test func tipHidesTheMostLoyalSuspectedStreetMember() {
+        var state = joined()
+        state.career.lawEnforcement?.dirtyTier = 2
+        state.career.lawEnforcement?.skill = 22
+        state.career.lawEnforcement?.internalHeat = 18
+        state.career.lawEnforcement?.cases[0].organizationTrust = 52
+        state.career.lawEnforcement?.cases[0].caseKnowledge = 10
+        state.career.lawEnforcement?.cases[0].heat = 20
+        state.career.lawEnforcement?.cases[0].members[0].visibility = .suspected
+        state.career.lawEnforcement?.cases[0].members[2].visibility = .suspected
+        let law = state.career.lawEnforcement!
+        #expect(LawEnforcementSystem.tipChance(law: law, file: law.cases[0]) == 43)
+        let pressure = state.world.drugPressure
+        #expect(LawEnforcementSystem.perform(.tipTheTarget, state: &state, usesThisYear: 0, roll: 1) != nil)
+        let file = state.career.lawEnforcement?.cases[0]
+        #expect(file?.members[2].visibility == .hidden)
+        #expect(file?.members[0].visibility == .suspected)
+        #expect(file?.caseKnowledge == 2)
+        #expect(file?.heat == 10)
+        #expect(state.career.lawEnforcement?.dirtyTier == 3)
+        #expect(state.world.drugPressure == pressure)
+
+        var burned = joined()
+        burned.career.lawEnforcement?.dirtyTier = 2
+        burned.career.lawEnforcement?.skill = 22
+        burned.career.lawEnforcement?.internalHeat = 18
+        burned.career.lawEnforcement?.cases[0].organizationTrust = 52
+        burned.career.lawEnforcement?.cases[0].heat = 20
+        burned.career.lawEnforcement?.cases[0].members[2].visibility = .suspected
+        #expect(LawEnforcementSystem.perform(.tipTheTarget, state: &burned, usesThisYear: 0, roll: 100) != nil)
+        #expect(burned.career.lawEnforcement?.cases[0].members[2].visibility == .suspected)
+        #expect(burned.career.lawEnforcement?.cases[0].heat == 26)
+        #expect(burned.career.lawEnforcement?.dirtyTier == 3)
+        #expect(burned.world.drugPressure == pressure)
+    }
+
+    @Test func protectionCapsTheDirtyTierAndADirtyYearDrawsInternalAffairs() {
+        var state = joined()
+        state.career.lawEnforcement?.dirtyTier = 3
+        state.career.lawEnforcement?.skill = 22
+        state.career.lawEnforcement?.internalHeat = 20
+        state.career.lawEnforcement?.cases[0].organizationTrust = 58
+        state.career.lawEnforcement?.cases[0].notoriety = 14
+        let law = state.career.lawEnforcement!
+        #expect(LawEnforcementSystem.protectionChance(law: law, file: law.cases[0]) == 43)
+        let cash = state.cash
+        let pressure = state.world.drugPressure
+        #expect(LawEnforcementSystem.perform(.runProtection, state: &state, usesThisYear: 0, roll: 1) != nil)
+        #expect(state.cash == cash + 500)
+        #expect(state.career.lawEnforcement?.dirtyTier == 4)
+        #expect(state.world.drugPressure == pressure)
+        state.career.lawEnforcement?.dirtyTier = 9
+        state.career.lawEnforcement?.clamp()
+        #expect(state.career.lawEnforcement?.dirtyTier == 4)
+        state.career.lawEnforcement?.cases[0].studyCount = 3
+        #expect(LawEnforcementSystem.perform(.lookTheOtherWay, state: &state, usesThisYear: 0, roll: 1) != nil)
+        #expect(state.career.lawEnforcement?.dirtyTier == 4)
+
+        var failed = joined()
+        failed.career.lawEnforcement?.dirtyTier = 3
+        failed.career.lawEnforcement?.skill = 22
+        failed.career.lawEnforcement?.internalHeat = 20
+        failed.career.lawEnforcement?.cases[0].organizationTrust = 58
+        let health = failed.stats.health
+        #expect(LawEnforcementSystem.perform(.runProtection, state: &failed, usesThisYear: 0, roll: 100) != nil)
+        #expect(failed.stats.health == health - 4)
+        #expect(failed.career.lawEnforcement?.dirtyTier == 4)
+        #expect(failed.cash == cash)
+        #expect(LawEnforcementSystem.perform(.runProtection, state: &failed, usesThisYear: 1, roll: 1) == nil)
+        #expect(failed.career.lawEnforcement?.dirtyTier == 4)
+
+        var year = joined()
+        year.career.lawEnforcement?.internalHeat = 40
+        year.career.lawEnforcement?.dirtyThisYear = true
+        year.career.lawEnforcement?.actedThisYear = true
+        year.career.lawEnforcement?.yearsInRank = 0
+        year.career.level = .entry
+        var yearPressure = year.world.drugPressure
+        let result = LawEnforcementSystem.resolveYear(career: &year.career, drugPressure: &yearPressure, roll: 100, age: 32)
+        #expect(year.career.lawEnforcement?.internalHeat == 40)
+        #expect(result.bullets.contains("Internal affairs has a file"))
+        #expect(year.career.level == .entry)
+        #expect(year.flags.hasJob)
+        #expect(yearPressure == year.world.drugPressure)
+    }
+}
+
+struct LawEnforcementBranchTests {
+    private func joined(credentialProgress: Int = 0) -> LifeState {
+        var state = LifeState(name: "Branch", seed: 77)
+        state.character.age = 30
+        state.career.credentialProgress = credentialProgress
+        let joined = LawEnforcementSystem.perform(.join, state: &state, usesThisYear: 0, roll: 1)
+        precondition(joined != nil)
+        return state
+    }
+
+    private func fileIndex(_ state: LifeState, id: String) -> Int {
+        state.career.lawEnforcement?.cases.firstIndex { $0.id == id } ?? -1
+    }
+
+    @Test func officerRefusesBothBranchesUntilRank() {
+        var officer = joined()
+        let stream = officer.randomStreams.career
+        #expect(LawEnforcementSystem.perform(.openIntelligenceCase, state: &officer, usesThisYear: 0, roll: 1) == nil)
+        #expect(LawEnforcementSystem.perform(.openTacticalCase, state: &officer, usesThisYear: 0, roll: 1) == nil)
+        #expect(officer.randomStreams.career == stream)
+        #expect(officer.career.lawEnforcement?.cases.count == 2)
+        let lines = LawEnforcementSystem.inspectLines(officer.career.lawEnforcement!, drugPressure: 46)
+        #expect(lines.contains("FBI and SWAT open at Sergeant."))
+        #expect(lines.contains("FBI and SWAT stay closed.") == false)
+
+        var detective = joined(credentialProgress: 40)
+        detective.career.lawEnforcement?.rank = .detective
+        let detectiveStream = detective.randomStreams.career
+        #expect(LawEnforcementSystem.perform(.openDrugCase, state: &detective, usesThisYear: 0, roll: 1) == nil)
+        #expect(LawEnforcementSystem.perform(.openIntelligenceCase, state: &detective, usesThisYear: 0, roll: 1) != nil)
+        #expect(detective.randomStreams.career == detectiveStream)
+        #expect(detective.career.lawEnforcement?.activeCase?.id == "meridian-wire")
+        #expect(detective.career.lawEnforcement?.activeCase?.notoriety == 24)
+        #expect(detective.career.lawEnforcement?.cases.first { $0.id == "east-yard" }?.status == .frozen)
+    }
+
+    @Test func branchesSeedAtRankAndShareTheDesk() {
+        var state = joined()
+        state.career.lawEnforcement?.rank = .sergeant
+        state.career.lawEnforcement?.closures = 1
+        let stream = state.randomStreams.career
+        #expect(LawEnforcementSystem.perform(.openIntelligenceCase, state: &state, usesThisYear: 0, roll: 1) != nil)
+        #expect(state.randomStreams.career == stream)
+        let meridian = state.career.lawEnforcement?.activeCase
+        #expect(meridian?.name == "Meridian")
+        #expect(meridian?.kind == .intelligence)
+        #expect(meridian?.notoriety == 24)
+        #expect(meridian?.members.first { $0.id == "meridian-ruth" }?.flipDifficulty == 26)
+        #expect(meridian?.members.first { $0.id == "meridian-boss" }?.flipDifficulty == 80)
+        #expect(state.career.lawEnforcement?.cases.first { $0.id == "east-yard" }?.status == .frozen)
+        #expect(LawEnforcementSystem.perform(.openIntelligenceCase, state: &state, usesThisYear: 0, roll: 1) == nil)
+
+        #expect(LawEnforcementSystem.perform(.openDrugCase, state: &state, usesThisYear: 0, roll: 1) != nil)
+        #expect(LawEnforcementSystem.perform(.openTacticalCase, state: &state, usesThisYear: 0, roll: 1) != nil)
+        #expect(state.randomStreams.career == stream)
+        let tactical = state.career.lawEnforcement?.activeCase
+        #expect(tactical?.name == "North stair")
+        #expect(tactical?.kind == .tactical)
+        #expect(tactical?.notoriety == 26)
+        #expect(tactical?.members.first { $0.id == "north-vic" }?.flipDifficulty == 32)
+        #expect(tactical?.members.first { $0.id == "north-boss" }?.flipDifficulty == 83)
+        #expect(state.career.lawEnforcement?.cases.first { $0.id == "meridian-wire" }?.status == .frozen)
+        #expect(LawEnforcementSystem.perform(.openTacticalCase, state: &state, usesThisYear: 0, roll: 1) == nil)
+        #expect(state.career.lawEnforcement?.cases.count == 5)
+        #expect(Set(state.career.lawEnforcement?.cases.map(\.kind) ?? []).count == 4)
+
+        var full = joined()
+        full.career.lawEnforcement?.rank = .sergeant
+        full.career.lawEnforcement?.closures = 1
+        for index in 0..<4 {
+            full.career.lawEnforcement?.cases.append(
+                LECaseFile(id: "extra-\(index)", name: "Extra", notoriety: 10, heat: 0, organizationTrust: 0, status: .closed, members: [])
+            )
+        }
+        #expect(full.career.lawEnforcement?.cases.count == 6)
+        #expect(LawEnforcementSystem.perform(.openIntelligenceCase, state: &full, usesThisYear: 0, roll: 1) == nil)
+        #expect(LawEnforcementSystem.perform(.openTacticalCase, state: &full, usesThisYear: 0, roll: 1) == nil)
+        #expect(LawEnforcementSystem.perform(.openDrugCase, state: &full, usesThisYear: 0, roll: 1) == nil)
+        #expect(full.career.lawEnforcement?.cases.count == 6)
+        let titles = LawEnforcementSystem.commandOffers(in: full).map(\.title)
+        #expect(titles.contains("Open an intelligence case") == false)
+        #expect(titles.contains("Open a tactical case") == false)
+        full.career.lawEnforcement?.cases.append(
+            LECaseFile(id: "extra-overflow", name: "Overflow", notoriety: 10, heat: 0, organizationTrust: 0, status: .closed, members: [])
+        )
+        full.career.lawEnforcement?.clamp()
+        #expect(full.career.lawEnforcement?.cases.count == 6)
+
+        #expect(DomainActionRegistry.action(for: .openIntelligenceCase).id == .openIntelligenceCase)
+        #expect(DomainActionRegistry.action(for: .openTacticalCase).id == .openTacticalCase)
+        #expect(DomainActionRegistry.action(for: .runSurveillance).id == .runSurveillance)
+        #expect(DomainActionRegistry.action(for: .executeBreach).id == .executeBreach)
+        #expect(ActionCadenceSystem.policy(for: .runSurveillance) == .repeatable(maxPerAge: 2))
+    }
+
+    @Test func surveillanceLearnsTheWireThenThePattern() {
+        var street = joined()
+        street.career.lawEnforcement?.rank = .sergeant
+        let pressure = street.world.drugPressure
+        #expect(LawEnforcementSystem.perform(.runSurveillance, state: &street, usesThisYear: 0, roll: 1) == nil)
+        #expect(street.career.lawEnforcement?.activeCase?.knownFacts.contains("wire") == false)
+        #expect(street.world.drugPressure == pressure)
+
+        #expect(LawEnforcementSystem.perform(.openIntelligenceCase, state: &street, usesThisYear: 0, roll: 1) != nil)
+        let law = street.career.lawEnforcement!
+        let file = law.activeCase!
+        #expect(LawEnforcementSystem.surveillanceChance(law: law, file: file) == 62)
+        let titles = LawEnforcementSystem.commandOffers(in: street).map(\.title)
+        #expect(titles.contains("Run surveillance"))
+        #expect(titles.contains { $0.hasPrefix("Breach with") } == false)
+
+        let first = LawEnforcementSystem.perform(.runSurveillance, state: &street, usesThisYear: 0, roll: 1)
+        #expect(first?.detail.contains("Chance 62") == true)
+        #expect(street.career.lawEnforcement?.activeCase?.knownFacts.contains("wire") == false)
+        #expect(LawEnforcementSystem.perform(.runSurveillance, state: &street, usesThisYear: 0, roll: 1) != nil)
+        #expect(street.career.lawEnforcement?.activeCase?.knownFacts.contains("wire") == true)
+        #expect(street.career.lawEnforcement?.activeCase?.knownFacts.contains("pattern") == false)
+        #expect(street.career.lawEnforcement?.activeCase?.studyCount == 2)
+        #expect(street.career.lawEnforcement?.activeCase?.caseKnowledge == 20)
+        #expect(LawEnforcementSystem.perform(.runSurveillance, state: &street, usesThisYear: 0, roll: 1) != nil)
+        #expect(street.career.lawEnforcement?.activeCase?.knownFacts.contains("pattern") == false)
+        #expect(LawEnforcementSystem.perform(.runSurveillance, state: &street, usesThisYear: 0, roll: 1) != nil)
+        #expect(street.career.lawEnforcement?.activeCase?.knownFacts.contains("pattern") == true)
+        #expect(street.career.lawEnforcement?.activeCase?.studyCount == 4)
+        #expect(street.career.lawEnforcement?.skill == 26)
+        #expect(street.career.lawEnforcement?.experience == 4)
+        #expect(street.world.drugPressure == pressure)
+        let watched = LawEnforcementSystem.inspectLines(street.career.lawEnforcement!, drugPressure: pressure)
+        #expect(watched.contains("Intelligence case"))
+        #expect(watched.contains("Wire known"))
+        #expect(watched.contains("Pattern known"))
+        #expect(watched.contains { $0.contains("FBI and SWAT") } == false)
+        #expect(LawEnforcementSystem.perform(.runSurveillance, state: &street, usesThisYear: 2, roll: 1) == nil)
+        #expect(street.career.lawEnforcement?.activeCase?.studyCount == 4)
+
+        var missed = joined()
+        missed.career.lawEnforcement?.rank = .sergeant
+        _ = LawEnforcementSystem.perform(.openIntelligenceCase, state: &missed, usesThisYear: 0, roll: 1)
+        let heat = missed.career.lawEnforcement?.internalHeat ?? 0
+        #expect(LawEnforcementSystem.perform(.runSurveillance, state: &missed, usesThisYear: 0, roll: 100) != nil)
+        #expect(missed.career.lawEnforcement?.activeCase?.caseKnowledge == 3)
+        #expect(missed.career.lawEnforcement?.internalHeat == heat + 4)
+        #expect(missed.career.lawEnforcement?.experience == 0)
+        #expect(missed.world.drugPressure == pressure)
+    }
+
+    @Test func breachPaysTheRaidCoworkerAndCostsMoreWhenItFails() {
+        var state = joined()
+        state.career.lawEnforcement?.rank = .sergeant
+        #expect(LawEnforcementSystem.perform(.openTacticalCase, state: &state, usesThisYear: 0, roll: 1) != nil)
+        #expect(LawEnforcementSystem.commandOffers(in: state).contains { $0.title.hasPrefix("Breach with") } == false)
+        let index = fileIndex(state, id: "north-stair")
+        state.career.lawEnforcement?.rank = .detective
+        state.career.lawEnforcement?.skill = 22
+        state.career.lawEnforcement?.cases[index].caseKnowledge = 15
+        state.career.lawEnforcement?.cases[index].members[3].visibility = .identified
+        let law = state.career.lawEnforcement!
+        let file = law.cases[index]
+        let reyes = law.coworkers[0]
+        let pell = law.coworkers[2]
+        #expect(LawEnforcementSystem.breachChance(law: law, file: file, coworker: reyes) == 50)
+        #expect(LawEnforcementSystem.breachChance(law: law, file: file, coworker: reyes) - LawEnforcementSystem.breachChance(law: law, file: file, coworker: pell) == 12)
+        state.career.lawEnforcement?.rank = .sergeant
+        let sergeant = state.career.lawEnforcement!
+        #expect(LawEnforcementSystem.breachChance(law: sergeant, file: file, coworker: reyes) - LawEnforcementSystem.breachChance(law: sergeant, file: file, coworker: pell) == 12)
+        state.career.lawEnforcement?.rank = .detective
+
+        let health = state.stats.health
+        let pressure = state.world.drugPressure
+        let success = LawEnforcementSystem.perform(.executeBreach("reyes"), state: &state, usesThisYear: 0, roll: 1)
+        #expect(success?.detail.contains("Chance 50") == true)
+        #expect(success?.detail.contains("support +16") == true)
+        #expect(state.stats.health == health - 8)
+        #expect(state.career.lawEnforcement?.trauma == 14)
+        #expect(state.career.lawEnforcement?.publicTrust == 68)
+        #expect(state.career.lawEnforcement?.experience == 1)
+        #expect(state.career.lawEnforcement?.coworkers[0].favorOwed == 10)
+        #expect(state.career.lawEnforcement?.coworkers[2].favorOwed == 0)
+        let breached = state.career.lawEnforcement?.cases[index]
+        #expect(breached?.successfulBreaches == 1)
+        #expect(breached?.caseKnowledge == 23)
+        #expect(breached?.members[0].arrested == true)
+        #expect(breached?.members[1].arrested == false)
+        #expect(breached?.members[2].arrested == false)
+        #expect(breached?.members[3].arrested == true)
+        #expect(breached?.members[4].arrested == false)
+        #expect(state.world.drugPressure == pressure)
+        let tacticalLines = LawEnforcementSystem.inspectLines(state.career.lawEnforcement!, drugPressure: pressure)
+        #expect(tacticalLines.contains("Tactical case"))
+        #expect(LawEnforcementSystem.perform(.executeBreach("reyes"), state: &state, usesThisYear: 1, roll: 1) == nil)
+        #expect(state.career.lawEnforcement?.cases[index].successfulBreaches == 1)
+
+        var failed = joined()
+        failed.career.lawEnforcement?.rank = .sergeant
+        _ = LawEnforcementSystem.perform(.openTacticalCase, state: &failed, usesThisYear: 0, roll: 1)
+        let failedIndex = fileIndex(failed, id: "north-stair")
+        failed.career.lawEnforcement?.rank = .detective
+        failed.career.lawEnforcement?.skill = 22
+        failed.career.lawEnforcement?.cases[failedIndex].caseKnowledge = 15
+        let failedHealth = failed.stats.health
+        #expect(LawEnforcementSystem.perform(.executeBreach("reyes"), state: &failed, usesThisYear: 0, roll: 100) != nil)
+        #expect(failed.stats.health == failedHealth - 12)
+        #expect(failed.career.lawEnforcement?.trauma == 20)
+        #expect(failed.career.lawEnforcement?.publicTrust == 50)
+        #expect(failed.career.lawEnforcement?.internalHeat == 6)
+        #expect(failed.career.lawEnforcement?.cases[failedIndex].heat == 28)
+        #expect(failed.career.lawEnforcement?.cases[failedIndex].successfulBreaches == 0)
+        #expect(failed.career.lawEnforcement?.cases[failedIndex].members[0].arrested == false)
+        #expect(failed.career.lawEnforcement?.coworkers[0].favorOwed == 0)
+        #expect(failed.world.drugPressure == pressure)
+        #expect(LawEnforcementSystem.perform(.executeBreach("pell"), state: &failed, usesThisYear: 1, roll: 1) == nil)
+        #expect(failed.career.lawEnforcement?.cases[failedIndex].successfulBreaches == 0)
+    }
+
+    @Test func intelligenceClosesAfterTwoYearsAndTacticalClosesOnABreach() {
+        var early = joined()
+        early.career.lawEnforcement?.rank = .sergeant
+        _ = LawEnforcementSystem.perform(.openIntelligenceCase, state: &early, usesThisYear: 0, roll: 1)
+        prepareClose(&early, id: "meridian-wire", yearsOpen: 1, knowledge: 50, facts: ["wire", "pattern"])
+        var earlyPressure = early.world.drugPressure
+        let earlyYear = LawEnforcementSystem.resolveYear(career: &early.career, drugPressure: &earlyPressure, roll: 100, age: 32)
+        #expect(early.career.lawEnforcement?.activeCase?.id == "meridian-wire")
+        #expect(early.career.lawEnforcement?.closures == 0)
+        #expect(earlyYear.bullets.contains("The wire held. Meridian is in the file.") == false)
+        #expect(earlyPressure == early.world.drugPressure)
+
+        var intel = joined()
+        intel.career.lawEnforcement?.rank = .sergeant
+        _ = LawEnforcementSystem.perform(.openIntelligenceCase, state: &intel, usesThisYear: 0, roll: 1)
+        prepareClose(&intel, id: "meridian-wire", yearsOpen: 2, knowledge: 50, facts: ["wire", "pattern"])
+        let reputation = intel.career.careerReputation
+        let momentum = intel.career.specialMomentum
+        var intelPressure = intel.world.drugPressure
+        let intelYear = LawEnforcementSystem.resolveYear(career: &intel.career, drugPressure: &intelPressure, roll: 100, age: 32)
+        #expect(intelYear.bullets.contains("The wire held. Meridian is in the file."))
+        #expect(intel.career.lawEnforcement?.publicTrust == 62)
+        #expect(intel.career.lawEnforcement?.trauma == 7)
+        #expect(intel.career.lawEnforcement?.closures == 1)
+        #expect(intel.career.careerReputation == reputation + 6)
+        #expect(intel.career.specialMomentum == momentum + 4)
+        #expect(intel.career.lawEnforcement?.activeCase?.id == "east-yard")
+        #expect(intel.career.lawEnforcement?.cases.filter { $0.kind == .intelligence }.count == 1)
+        #expect(intel.career.lawEnforcement?.cases.first { $0.kind == .intelligence }?.status == .closed)
+        #expect(intel.career.lawEnforcement?.cases.contains { $0.id.hasPrefix("replacement-") } == false)
+        #expect(intel.career.lawEnforcement?.cases.count == 3)
+        #expect(intelPressure == intel.world.drugPressure)
+
+        var arrests = joined()
+        arrests.career.lawEnforcement?.rank = .sergeant
+        _ = LawEnforcementSystem.perform(.openIntelligenceCase, state: &arrests, usesThisYear: 0, roll: 1)
+        let arrestIndex = fileIndex(arrests, id: "meridian-wire")
+        arrests.career.lawEnforcement?.cases[arrestIndex].members[0].arrested = true
+        arrests.career.lawEnforcement?.cases[arrestIndex].members[1].visibility = .identified
+        arrests.career.lawEnforcement?.cases[arrestIndex].members[1].arrested = true
+        arrests.career.lawEnforcement?.cases[arrestIndex].members[3].visibility = .identified
+        prepareClose(&arrests, id: "meridian-wire", yearsOpen: 2, knowledge: 80, facts: [])
+        arrests.career.lawEnforcement?.cases[arrestIndex].studyCount = 3
+        var arrestPressure = arrests.world.drugPressure
+        let arrestYear = LawEnforcementSystem.resolveYear(career: &arrests.career, drugPressure: &arrestPressure, roll: 100, age: 32)
+        #expect(arrests.career.lawEnforcement?.activeCase?.id == "meridian-wire")
+        #expect(arrests.career.lawEnforcement?.activeCase?.status == .active)
+        #expect(arrests.career.lawEnforcement?.closures == 0)
+        #expect(arrestYear.bullets.contains { $0.contains("case closed") } == false)
+        #expect(arrestYear.bullets.contains("The wire held. Meridian is in the file.") == false)
+        #expect(arrestPressure == arrests.world.drugPressure)
+
+        var stair = joined()
+        stair.career.lawEnforcement?.rank = .sergeant
+        _ = LawEnforcementSystem.perform(.openTacticalCase, state: &stair, usesThisYear: 0, roll: 1)
+        prepareClose(&stair, id: "north-stair", yearsOpen: 0, knowledge: 15, facts: [])
+        let stairIndex = fileIndex(stair, id: "north-stair")
+        stair.career.lawEnforcement?.cases[stairIndex].successfulBreaches = 1
+        var stairPressure = stair.world.drugPressure
+        let stairYear = LawEnforcementSystem.resolveYear(career: &stair.career, drugPressure: &stairPressure, roll: 100, age: 32)
+        #expect(stairYear.bullets.contains("North stair is clear."))
+        #expect(stair.career.lawEnforcement?.publicTrust == 64)
+        #expect(stair.career.lawEnforcement?.trauma == 10)
+        #expect(stair.career.lawEnforcement?.closures == 1)
+        #expect(stair.career.lawEnforcement?.activeCase?.id == "east-yard")
+        #expect(stair.career.lawEnforcement?.cases.first { $0.kind == .tactical }?.status == .closed)
+        #expect(stair.career.lawEnforcement?.cases.filter { $0.kind == .tactical }.count == 1)
+        #expect(stair.career.lawEnforcement?.cases.contains { $0.id.hasPrefix("replacement-") } == false)
+        #expect(stairPressure == stair.world.drugPressure)
+    }
+
+    @Test func branchNotorietyClampsAndTheBreachCountRoundTrips() throws {
+        var intelligence = LECaseFile(id: "intel", name: "Intel", notoriety: 50, heat: 0, organizationTrust: 0, status: .active, members: [], kind: .intelligence)
+        intelligence.clamp()
+        #expect(intelligence.notoriety == 36)
+        var tactical = intelligence
+        tactical.kind = .tactical
+        tactical.notoriety = 50
+        tactical.clamp()
+        #expect(tactical.notoriety == 36)
+        var street = intelligence
+        street.kind = .street
+        street.notoriety = 50
+        street.clamp()
+        #expect(street.notoriety == 28)
+        var drug = intelligence
+        drug.kind = .drug
+        drug.notoriety = 50
+        drug.clamp()
+        #expect(drug.notoriety == 42)
+
+        var state = joined()
+        state.career.lawEnforcement?.rank = .sergeant
+        _ = LawEnforcementSystem.perform(.openIntelligenceCase, state: &state, usesThisYear: 0, roll: 1)
+        _ = LawEnforcementSystem.perform(.openTacticalCase, state: &state, usesThisYear: 0, roll: 1)
+        let index = fileIndex(state, id: "north-stair")
+        state.career.lawEnforcement?.cases[index].successfulBreaches = 2
+        let careerBefore = state.randomStreams.career
+        let worldBefore = state.world.worldRandom
+        let tacticalFile = try #require(state.career.lawEnforcement?.cases[index])
+        let fileData = try JSONEncoder().encode(tacticalFile)
+        let restoredFile = try JSONDecoder().decode(LECaseFile.self, from: fileData)
+        #expect(restoredFile == tacticalFile)
+        #expect(restoredFile.kind == .tactical)
+        #expect(restoredFile.successfulBreaches == 2)
+        var object = try #require(JSONSerialization.jsonObject(with: fileData) as? [String: Any])
+        object.removeValue(forKey: "successfulBreaches")
+        let stripped = try JSONSerialization.data(withJSONObject: object)
+        let legacy = try JSONDecoder().decode(LECaseFile.self, from: stripped)
+        #expect(legacy.successfulBreaches == 0)
+        #expect(legacy.kind == .tactical)
+        let lifeData = try JSONEncoder().encode(state)
+        let restored = try JSONDecoder().decode(LifeState.self, from: lifeData)
+        #expect(restored.career.lawEnforcement?.cases[index].successfulBreaches == 2)
+        #expect(restored.career.lawEnforcement?.cases[index].kind == .tactical)
+        #expect(restored.career.lawEnforcement?.cases.contains { $0.kind == .intelligence } == true)
+        #expect(restored.randomStreams.career == careerBefore)
+        #expect(restored.world.worldRandom == worldBefore)
+    }
+
+    private func prepareClose(_ state: inout LifeState, id: String, yearsOpen: Int, knowledge: Int, facts: Set<String>) {
+        let index = fileIndex(state, id: id)
+        state.career.lawEnforcement?.cases[index].yearsOpen = yearsOpen
+        state.career.lawEnforcement?.cases[index].caseKnowledge = knowledge
+        state.career.lawEnforcement?.cases[index].knownFacts = facts
+        state.career.lawEnforcement?.trauma = 10
+        state.career.lawEnforcement?.actedThisYear = true
+        state.career.lawEnforcement?.yearsInRank = 0
+        state.career.lawEnforcement?.pressureThisYear = false
+    }
+}
+
+struct DiamondFounderTests {
+    private func founder(cash: Int, skill: Int = 45) -> LifeState {
+        var state = LifeState(name: "Founder", seed: 91, startingAge: 34)
+        state.career.careerClass = .special
+        state.career.specialCareerID = .entrepreneurship
+        state.career.level = .senior
+        state.career.skill = skill
+        state.cash = cash
+        return state
+    }
+
+    @Test func eitherGateOpensASectorAndASmallExitStopsAtGames() {
+        var broke = LifeState(name: "Short", seed: 3, startingAge: 40)
+        broke.career.level = .senior
+        broke.career.skill = 40
+        broke.cash = DiamondFounderSystem.runwayBaseline(for: .videoGames, in: broke, acquired: false) - 1
+        #expect(CareerOpportunitySystem.diamondEligibilityIssue(in: broke) == "Requires a lean runway or a special-career record")
+
+        var games = LifeState(name: "Cash", seed: 4, startingAge: 40)
+        games.cash = DiamondFounderSystem.runwayBaseline(for: .videoGames, in: games, acquired: false)
+        #expect(CareerOpportunitySystem.diamondEligibilityIssue(in: games, sector: .videoGames) == nil)
+        #expect(CareerOpportunitySystem.diamondEligibilityIssue(in: games, sector: .consumerElectronics) != nil)
+        #expect(CareerOpportunitySystem.diamondEligibilityIssue(in: games, sector: .carManufacturing) != nil)
+        _ = CareerSystem.resolve(.enterVideoGameHouse, state: &games)
+        #expect(games.career.diamondSector == .videoGames)
+        #expect(games.career.diamondUndercapitalized == false)
+        #expect(games.cash == 0)
+        #expect(games.career.diamondRunway == 4)
+        #expect(games.career.legacyLeverage == 10)
+
+        var sold = LifeState(name: "Exit", seed: 5, startingAge: 40)
+        sold.cash = 0
+        sold.career.venture = VentureState(seed: 5)
+        sold.career.venture?.stage = .exited
+        let gamesBaseline = DiamondFounderSystem.runwayBaseline(for: .videoGames, in: sold, acquired: false)
+        sold.career.venture?.companyCash = gamesBaseline
+        #expect(DiamondFounderSystem.terms(for: .videoGames, in: sold, acquired: false)?.undercapitalized == false)
+        #expect(DiamondFounderSystem.terms(for: .carManufacturing, in: sold, acquired: false) == nil)
+        #expect(CareerOpportunitySystem.diamondAcquireIssue(in: sold) != nil)
+
+        var soft = founder(cash: 0, skill: 60)
+        let terms = DiamondFounderSystem.terms(for: .carManufacturing, in: soft, acquired: false)
+        #expect(terms?.undercapitalized == true)
+        #expect(terms?.runway == 2)
+        #expect(terms?.heat == 42)
+        #expect(terms?.recordStrength == .solid)
+        #expect(CareerOpportunitySystem.diamondAcquireIssue(in: soft) != nil)
+        _ = CareerSystem.resolve(.enterCarMaker, state: &soft)
+        #expect(soft.career.diamondSector == .carManufacturing)
+        #expect(soft.career.diamondUndercapitalized == true)
+        #expect(soft.cash == 0)
+        #expect(DiamondFounderSystem.terms(for: .consumerElectronics, in: soft, acquired: false) == nil)
+
+        var stake = LifeState(name: "Skill", seed: 6, startingAge: 36)
+        stake.career.skill = 75
+        stake.cash = 5_000
+        #expect(DiamondFounderSystem.terms(for: .videoGames, in: stake, acquired: false)?.undercapitalized == true)
+        #expect(DiamondFounderSystem.terms(for: .consumerElectronics, in: stake, acquired: false) == nil)
+    }
+
+    @Test func inheritanceIsUnprovenAndTemperChangesTheThinStart() {
+        var inherited = LifeState(name: "Heir", seed: 7, startingAge: 40)
+        let inheritedBar = DiamondFounderSystem.runwayBaseline(for: .consumerElectronics, in: inherited, acquired: false)
+        inherited.cash = inheritedBar
+        inherited.aggregates.recordIncome(inheritedBar, source: .inheritance)
+        let terms = DiamondFounderSystem.terms(for: .consumerElectronics, in: inherited, acquired: false)
+        #expect(terms?.unprovenCapital == true)
+        #expect(terms?.undercapitalized == false)
+        #expect(terms?.heat == 34)
+        _ = CareerSystem.resolve(.enterElectronicsHouse, state: &inherited)
+        #expect(inherited.career.diamondUnprovenCapital == true)
+        #expect(inherited.career.diamondHeat == 34)
+        #expect(inherited.cash == 0)
+
+        var careful = founder(cash: 0, skill: 60)
+        careful.momentum.shape = .careful
+        #expect(DiamondFounderSystem.terms(for: .videoGames, in: careful, acquired: false)?.runway == 1)
+        #expect(DiamondFounderSystem.terms(for: .videoGames, in: careful, acquired: false)?.heat == 56)
+
+        var driven = founder(cash: 0, skill: 60)
+        driven.momentum.shape = .driven
+        #expect(DiamondFounderSystem.terms(for: .videoGames, in: driven, acquired: false)?.heat == 30)
+        #expect(DiamondFounderSystem.terms(for: .videoGames, in: driven, acquired: false)?.runway == 2)
+    }
+
+    @Test func firstYearIsHarsherWhenUndercapitalizedAndEndsAOneYearRunway() {
+        var thin = founder(cash: 0, skill: 60)
+        _ = CareerSystem.resolve(.enterVideoGameHouse, state: &thin)
+        #expect(DiamondFounderSystem.firstYearChance(career: thin.career, temper: .neutral) == 43)
+        var success = thin
+        let good = DiamondFounderSystem.resolveFirstYear(state: &success, roll: 1)
+        #expect(good.bullet == "The thin start still found a market.")
+        #expect(success.career.diamondTraction == 24)
+        #expect(success.career.diamondHeat == 36)
+        #expect(success.career.diamondRunway == 2)
+        #expect(success.career.legacyLeverage == 10)
+        #expect(success.career.diamondYears == 1)
+        var wired = thin
+        wired.career.tenure = 0
+        let year = CareerSystem.resolveYear(state: &wired)
+        #expect(wired.career.diamondYears == 1)
+        #expect(year.bullets.contains { $0.contains("first year") || $0.contains("thin start") })
+
+        var missed = thin
+        missed.randomStreams.career = SeededRandom(seed: 1)
+        // Force the failure path by calling the founder resolver directly.
+        let failed = DiamondFounderSystem.resolveFirstYear(state: &missed, roll: 100)
+        #expect(failed.bullet == "The first year burned more than it built.")
+        #expect(missed.career.diamondTraction == 0)
+        #expect(missed.career.diamondHeat == 56)
+        #expect(missed.career.diamondRunway == 1)
+        #expect(missed.career.legacyLeverage == 0)
+
+        var grounded = founder(cash: 0, skill: 60)
+        grounded.momentum.shape = .careful
+        _ = CareerSystem.resolve(.enterVideoGameHouse, state: &grounded)
+        let ended = DiamondFounderSystem.resolveFirstYear(state: &grounded, roll: 100)
+        #expect(ended.bullet == "The runway ended in the first year.")
+        #expect(grounded.career.diamondRunway == 0)
+        #expect(grounded.career.diamondHeat == 80)
+
+        var funded = LifeState(name: "Funded", seed: 8, startingAge: 34)
+        funded.career.skill = 45
+        funded.cash = DiamondFounderSystem.runwayBaseline(for: .consumerElectronics, in: funded, acquired: false)
+        _ = CareerSystem.resolve(.enterElectronicsHouse, state: &funded)
+        #expect(DiamondFounderSystem.firstYearChance(career: funded.career, temper: .neutral) == 55)
+        let market = DiamondFounderSystem.resolveFirstYear(state: &funded, roll: 1)
+        #expect(market.bullet == "The first year found a market.")
+        #expect(funded.career.diamondTraction == 28)
+        #expect(funded.career.diamondHeat == 12)
+        #expect(funded.career.diamondRunway == 5)
+        #expect(funded.career.legacyLeverage == 14)
+
+        var heir = LifeState(name: "Heir Year", seed: 9, startingAge: 34)
+        heir.career.skill = 45
+        let heirBar = DiamondFounderSystem.runwayBaseline(for: .consumerElectronics, in: heir, acquired: false)
+        heir.cash = heirBar
+        heir.aggregates.recordIncome(heirBar, source: .inheritance)
+        _ = CareerSystem.resolve(.enterElectronicsHouse, state: &heir)
+        let scrutiny = DiamondFounderSystem.resolveFirstYear(state: &heir, roll: 100)
+        #expect(scrutiny.note == "Investors treated the money as unproven.")
+        #expect(heir.career.diamondHeat == 34 + 6 + 6)
+    }
+
+    @Test func acquisitionNeedsCapitalAndTheLightVentureSleeps() {
+        var buyer = LifeState(name: "Buyer", seed: 10, startingAge: 42)
+        buyer.cash = DiamondFounderSystem.runwayBaseline(for: .consumerElectronics, in: buyer, acquired: true)
+        #expect(DiamondFounderSystem.preferredAcquisition(in: buyer) == .consumerElectronics)
+        _ = CareerSystem.resolve(.acquireDiamondCompany, state: &buyer)
+        #expect(buyer.career.diamondAcquired == true)
+        #expect(buyer.career.diamondSector == .consumerElectronics)
+        #expect(buyer.career.diamondTraction == 45)
+        #expect(buyer.career.diamondRunway == 5)
+        #expect(buyer.career.diamondUndercapitalized == false)
+        #expect(buyer.cash == 0)
+        #expect(DomainActionRegistry.action(for: .foundVideoGameHouse).id == .foundVideoGameHouse)
+        #expect(DomainActionRegistry.action(for: .foundElectronicsHouse).id == .foundElectronicsHouse)
+        #expect(DomainActionRegistry.action(for: .foundCarMaker).id == .foundCarMaker)
+        #expect(DomainActionRegistry.action(for: .acquireDiamondCompany).id == .acquireDiamondCompany)
+
+        var paused = founder(cash: 0, skill: 60)
+        paused.career.venture = VentureState(seed: 11)
+        paused.career.venture?.companyCash = 10_000
+        _ = CareerSystem.resolve(.enterVideoGameHouse, state: &paused)
+        #expect(VentureSystem.advanceIfActive(in: &paused, policy: WorldModifierSnapshot()) == nil)
+        #expect(paused.career.venture?.companyCash == 10_000)
+        paused.career.careerClass = .special
+        #expect(VentureSystem.advanceIfActive(in: &paused, policy: WorldModifierSnapshot()) != nil)
+        #expect(paused.career.venture?.companyCash == 7_000)
+
+        let data = try? JSONEncoder().encode(buyer)
+        let restored = try? JSONDecoder().decode(LifeState.self, from: data ?? Data())
+        #expect(restored?.career.diamondSector == .consumerElectronics)
+        #expect(restored?.career.diamondAcquired == true)
+        #expect(restored?.career.diamondTraction == 45)
+        #expect(restored?.randomStreams.career == buyer.randomStreams.career)
+    }
+}
+
+struct DomainPillTests {
+    @Test func careersOpenOnNormalAndDiamondStaysEmptyUntilTheLifeQualifies() {
+        let young = LifeState(name: "Young", seed: 3, startingAge: 16)
+        let normal = DomainPillCatalog.careerPage(in: young, selected: .normal)
+        #expect(normal.tabs.map(\.title) == ["Normal", "Special", "Diamond"])
+        #expect(normal.selectedID == "normal")
+        #expect(normal.entries.contains { $0.id == "post" })
+        #expect(normal.entries.contains { $0.actionID == .pursueSpecialCareer } == false)
+        #expect(normal.entries.contains { $0.actionID == .foundVideoGameHouse } == false)
+
+        let diamond = DomainPillCatalog.careerPage(in: young, selected: .diamond)
+        #expect(diamond.entries.isEmpty)
+        #expect(diamond.emptyState == DomainPillCatalog.careerEmptyState)
+        #expect(diamond.emptyState?.contains("$") == false)
+
+        var fundedLife = young
+        fundedLife.character.age = 40
+        fundedLife.cash = DiamondFounderSystem.runwayBaseline(for: .videoGames, in: fundedLife, acquired: false)
+        let funded = DomainPillCatalog.careerPage(in: fundedLife, selected: .diamond)
+        #expect(funded.entries.map(\.id) == ["founder", DiamondSector.videoGames.rawValue])
+        #expect(funded.entries.allSatisfy { $0.detail.contains("$") == false })
+        #expect(funded.emptyState == nil)
+    }
+
+    @Test func softGateShowsUndercapitalizedSectorsAndTheSessionResets() {
+        var state = LifeState(name: "Founder", seed: 91, startingAge: 34)
+        state.career.careerClass = .special
+        state.career.specialCareerID = .entrepreneurship
+        state.career.level = .senior
+        state.career.skill = 60
+        let page = DomainPillCatalog.careerPage(in: state, selected: .diamond)
+        #expect(page.entries.map(\.actionID) == [.buildDiamondCareer, .foundVideoGameHouse, .foundElectronicsHouse, .foundCarMaker])
+        #expect(page.entries.allSatisfy { $0.detail == "Undercapitalized" })
+
+        let special = DomainPillCatalog.careerPage(in: state, selected: .special)
+        #expect(special.entries.contains { $0.id == "special-current" })
+        #expect(special.entries.contains { $0.title == "Crime" })
+
+        var session = DomainPillSession()
+        let shown = DomainPillCatalog.respond(to: ["careers", "diamond"], session: &session, state: state)
+        #expect(session.career == .diamond)
+        #expect(shown.contains("Video-game manufacturer"))
+        let reset = DomainPillCatalog.respond(to: ["reset"], session: &session, state: state)
+        #expect(session.career == .normal)
+        #expect(session.asset == .overview)
+        #expect(reset.contains("careers=normal"))
+    }
+
+    @Test func assetsOverviewIsFirstAndOtherIsWeapons() {
+        let state = LifeState(name: "Owner", seed: 4, startingAge: 30)
+        let overview = DomainPillCatalog.assetPage(in: state, selected: .overview)
+        #expect(overview.tabs.map(\.id) == ["overview", "vehicles", "property", "jewelry", "other"])
+        #expect(overview.entries.map(\.id) == ["net-worth", "owned", "cash"])
+        let vehicles = DomainPillCatalog.assetPage(in: state, selected: .vehicles)
+        #expect(vehicles.emptyState == DomainPillCatalog.assetEmptyState)
+        #expect(AssetDomainPill.other.assetCategory == .guns)
+
+        var session = DomainPillSession()
+        #expect(DomainPillCatalog.respond(to: ["assets", "boats"], session: &session, state: state) == "Unknown pill")
+        #expect(session.asset == .overview)
+        let other = DomainPillCatalog.respond(to: ["assets", "other"], session: &session, state: state)
+        #expect(session.asset == .other)
+        #expect(other.contains("empty: \(DomainPillCatalog.assetEmptyState)"))
+    }
+}
+
+struct PostSpecialDiamondTests {
+    private func meaningfulAthlete(skill: Int = 60) -> LifeState {
+        var state = LifeState(name: "Athlete", seed: 44, startingAge: 34)
+        state.career.level = .senior
+        state.career.skill = skill
+        state.athlete.phase = .graduated
+        state.athlete.sport = .basketball
+        state.athlete.teamRole = .starter
+        state.athlete.seasonsPlayed = 3
+        state.athlete.collegeInterest = .local
+        return state
+    }
+
+    @Test func cashAloneDoesNotOpenATeamOrAStudio() {
+        var rich = LifeState(name: "Rich", seed: 45, startingAge: 40)
+        rich.cash = DiamondFounderSystem.runwayBaseline(for: .teamOwnership, in: rich, acquired: true)
+        rich.personality.talent = .athletic
+        rich.athlete.phase = .graduated
+        rich.athlete.sport = .football
+        rich.athlete.teamRole = .bench
+        rich.athlete.seasonsPlayed = 1
+        #expect(DiamondFounderSystem.livedPathMatches(.athlete, in: rich) == false)
+        #expect(DiamondFounderSystem.terms(for: .teamOwnership, in: rich, acquired: false) == nil)
+        #expect(DiamondFounderSystem.terms(for: .productionCompany, in: rich, acquired: false) == nil)
+        #expect(CareerOpportunitySystem.diamondEligibilityIssue(in: rich, sector: .teamOwnership) == "Requires an athlete career")
+        #expect(CareerOpportunitySystem.diamondEligibilityIssue(in: rich, sector: .productionCompany) == "Requires a performance career")
+        let page = DomainPillCatalog.careerPage(in: rich, selected: .diamond)
+        #expect(page.entries.contains { $0.actionID == .foundSportsTeam } == false)
+        #expect(page.entries.contains { $0.actionID == .foundProductionCompany } == false)
+        #expect(page.entries.allSatisfy { $0.detail.contains("$") == false })
+    }
+
+    @Test func athleteRecordOpensATeamAndPerformanceOpensAStudio() {
+        var stillInSchool = meaningfulAthlete()
+        stillInSchool.athlete.phase = .highSchool
+        #expect(DiamondFounderSystem.terms(for: .teamOwnership, in: stillInSchool, acquired: false) == nil)
+
+        var athlete = meaningfulAthlete()
+        let thin = DiamondFounderSystem.terms(for: .teamOwnership, in: athlete, acquired: false)
+        #expect(thin?.undercapitalized == true)
+        #expect(thin?.runway == 2)
+        #expect(thin?.heat == 42)
+        #expect(thin?.recordStrength == .solid)
+        #expect(DiamondFounderSystem.terms(for: .carManufacturing, in: athlete, acquired: false) == nil)
+        #expect(DiamondFounderSystem.terms(for: .productionCompany, in: athlete, acquired: false) == nil)
+        #expect(CareerOpportunitySystem.diamondAcquireIssue(in: athlete) != nil)
+        #expect(CareerOpportunitySystem.diamondEligibilityIssue(in: athlete, sector: .teamOwnership) == nil)
+        let thinPage = DomainPillCatalog.careerPage(in: athlete, selected: .diamond)
+        #expect(thinPage.entries.map(\.actionID) == [.buildDiamondCareer, .foundSportsTeam])
+        #expect(thinPage.entries.allSatisfy { $0.detail == "Undercapitalized" })
+
+        athlete.cash = DiamondFounderSystem.runwayBaseline(for: .teamOwnership, in: athlete, acquired: false)
+        #expect(DiamondFounderSystem.preferredStart(in: athlete) == .teamOwnership)
+        #expect(DiamondFounderSystem.terms(for: .teamOwnership, in: athlete, acquired: true) == nil)
+        #expect(DiamondFounderSystem.preferredAcquisition(in: athlete) == .consumerElectronics)
+        _ = CareerSystem.resolve(.enterSportsTeam, state: &athlete)
+        #expect(athlete.career.diamondSector == .teamOwnership)
+        #expect(athlete.career.diamondUndercapitalized == false)
+        #expect(athlete.career.diamondAcquired == false)
+        #expect(athlete.career.diamondRunway == 4)
+        #expect(athlete.cash == 0)
+        var buyer = meaningfulAthlete()
+        buyer.cash = DiamondFounderSystem.runwayBaseline(for: .teamOwnership, in: buyer, acquired: true)
+        #expect(DiamondFounderSystem.preferredAcquisition(in: buyer) == .teamOwnership)
+        _ = CareerSystem.resolve(.acquireDiamondCompany, state: &buyer)
+        #expect(buyer.career.diamondSector == .teamOwnership)
+        #expect(buyer.career.diamondAcquired == true)
+        #expect(buyer.cash == 0)
+        let data = try? JSONEncoder().encode(athlete)
+        let restored = try? JSONDecoder().decode(LifeState.self, from: data ?? Data())
+        #expect(restored?.career.diamondSector == .teamOwnership)
+        #expect(restored?.athlete.phase == .graduated)
+        #expect(restored?.athlete.sport == .basketball)
+
+        var performer = LifeState(name: "Performer", seed: 48, startingAge: 34)
+        performer.career.careerClass = .special
+        performer.career.specialCareerID = .performance
+        performer.career.level = .senior
+        performer.career.skill = 60
+        performer.education.activity = .arts
+        #expect(DiamondFounderSystem.terms(for: .productionCompany, in: performer, acquired: false)?.undercapitalized == true)
+        #expect(DiamondFounderSystem.terms(for: .teamOwnership, in: performer, acquired: false) == nil)
+        performer.cash = DiamondFounderSystem.runwayBaseline(for: .productionCompany, in: performer, acquired: false)
+        #expect(DiamondFounderSystem.preferredStart(in: performer) == .productionCompany)
+        _ = CareerSystem.resolve(.enterProductionCompany, state: &performer)
+        #expect(performer.career.diamondSector == .productionCompany)
+        #expect(performer.career.diamondUndercapitalized == false)
+        #expect(performer.cash == 0)
+
+        var skilled = LifeState(name: "Skilled", seed: 47, startingAge: 36)
+        skilled.career.skill = 75
+        #expect(DiamondFounderSystem.terms(for: .videoGames, in: skilled, acquired: false)?.undercapitalized == true)
+        #expect(DiamondFounderSystem.terms(for: .teamOwnership, in: skilled, acquired: false) == nil)
+        #expect(DiamondFounderSystem.terms(for: .productionCompany, in: skilled, acquired: false) == nil)
     }
 }

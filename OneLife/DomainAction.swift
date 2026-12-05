@@ -42,6 +42,7 @@ enum Domain: String, Codable, CaseIterable, Identifiable {
 enum ActionID: String, Codable, CaseIterable, Identifiable {
     case study, attendClass, joinClub
     case focusGrades, findYourPeople, commitActivity, helpAtHome
+    case chooseSchoolSport, extraPractice, filmStudy, strengthWork, playForCoach, protectAthleteBody, balanceSportsAndSchool
     /// Post-school skills track (same domain tab, different chapter).
     case networkContacts, sideHustle, skillCourse, applyToCollege, returnToEducation
     case workShift, budget, applyForBetterWork
@@ -60,13 +61,31 @@ enum ActionID: String, Codable, CaseIterable, Identifiable {
     case changeEmployer, buildWorkplaceRelationship, requestFlexibleSchedule
     case buildCareerPortfolio, requestReference, testJobMarket
     case specializeTechnical, specializeLeadership, specializeClientTrust, negotiateBenefits, usePaidLeave, mentorCoworker, prepareRetirement
-    case takePartTimeWork, pursueSpecialCareer, buildDiamondCareer
+    case takePartTimeWork, pursueSpecialCareer, pursuePerformanceCareer, pursuePoliticalCareer, buildDiamondCareer
+    case foundVideoGameHouse, foundElectronicsHouse, foundCarMaker, foundSportsTeam, foundProductionCompany, acquireDiamondCompany
+    case closeMajorDeal, aggressiveExpansion, keyHire, cultureReset, mediaSpotlight, pivotBusiness
+    case recoverFounderCompany, exitFounderCompany
+    case launchPhoneProduct, launchComputerProduct, launchTabletProduct, launchConsoleProduct
+    case launchWatchProduct, launchHeadsetProduct, launchAudioProduct
+    case startMovieProject, startTVSeasonProject, startSongProject, startAlbumProject, startGameProject
+    case releaseMovieProject, releaseTVSeasonProject, releaseSongProject, releaseAlbumProject, releaseGameProject
     // Household finance and housing (v8)
     case payDebt, adjustRetirement, buyHome, sellOrDownsize, negotiateDebt
     // Partner and family lifecycle (v9)
     case deepenCommitment, marry, separate, chooseChildfree, familyPlanning, parentingPresence, caregiving
     // Canonical health and conditions (v10)
     case therapySupport, manageCondition, preventiveCare, cutBack
+    case buildHealthyRoutine, trainHard, skipSleepForWork, mentalHealthDay, bingeDrink
+    case protectSleepTonight, delegateOneThing, takeSickDay, negotiateOnePayment
+    case manageTheFlare, fightBackWithCare, pushThroughFaster
+    case planLowPressureNight, askPartnerForHelp, addressJealousy, askFamilyQuietly
+    case callChildWithoutAdvice, sendMoneyQuietly
+    // Law enforcement foundation
+    case joinPoliceForce, switchStreetCase, gatherStreetEvidence, setStreetSting
+    case makeStreetArrest, attemptStreetFlip, requestRaidSupport, lookTheOtherWay
+    case openDrugCase, runBuyBust
+    case takeTheCut, tipTheTarget, runProtection
+    case openIntelligenceCase, openTacticalCase, runSurveillance, executeBreach
 
     var id: String { rawValue }
 }
@@ -96,7 +115,16 @@ indirect enum ActionRequirement: Codable, Equatable {
     case careerLevels([CareerLevel])
     case careerPaidLeave(Int)
     case specialCareerEligible
+    case politicalCareerEligible
+    case performanceCareerEligible
     case diamondCareerEligible
+    case diamondSectorEligible(DiamondSector)
+    case diamondAcquireEligible
+    case founderActive
+    case founderDecisionAvailable
+    case founderCrisis, founderCanExit
+    case electronicsProductEligible(ElectronicsProductKind)
+    case lawEnforcementCaseFile
     case relationshipStages([RelationshipStage])
     case familyIntention([FamilyIntention])
     case noChildren
@@ -109,6 +137,8 @@ indirect enum ActionRequirement: Codable, Equatable {
     case schoolActivityOpen
     case collegeApplicationEligible
     case educationRecoveryEligible
+    case athleteParticipation(Bool)
+    case pressureAtLeast(Domain, String, DomainPressure.PressureLevel)
     case stages([LifeStage])
     case all([ActionRequirement])
     case any([ActionRequirement])
@@ -180,23 +210,36 @@ struct Requirement: Codable, Equatable {
 
 enum RequirementEvaluator {
     static func isRelevant(_ requirement: ActionRequirement, in state: LifeState) -> Bool {
-        switch requirement {
+        return switch requirement {
         case .debtWorkoutEligible: FinanceSystem.workoutEligible(state)
+        case .pressureAtLeast(let domain, let id, let minimum):
+            PressureResolver.pressures(for: domain, in: state).first(where: { $0.id == id }).map { $0.level >= minimum } ?? false
         case .schoolEnrollment(let enrolled): state.flags.attendsSchool == enrolled
         case .stages(let stages): stages.contains(state.lifeStage)
         case .all(let values): values.allSatisfy { isRelevant($0, in: state) }
         case .any(let values): values.contains { isRelevant($0, in: state) }
         case .collegeApplicationEligible: collegeApplicationReason(in: state) == nil
         case .educationRecoveryEligible: educationRecoveryReason(in: state) == nil
+        case .athleteParticipation(let active): state.athlete.isActive == active
         case .specialCareerEligible: CareerOpportunitySystem.specialEligibilityIssue(in: state) == nil
+        case .politicalCareerEligible: PoliticsSystem.entryIssue(in: state) == nil
+        case .performanceCareerEligible: CareerOpportunitySystem.performanceEligibilityIssue(in: state) == nil
         case .diamondCareerEligible: CareerOpportunitySystem.diamondEligibilityIssue(in: state) == nil
+        case .diamondSectorEligible(let sector): CareerOpportunitySystem.diamondEligibilityIssue(in: state, sector: sector) == nil
+        case .diamondAcquireEligible: CareerOpportunitySystem.diamondAcquireIssue(in: state) == nil
+        case .founderActive: FounderSystem.isActive(state.career.founder)
+        case .founderDecisionAvailable: FounderSystem.canDecide(state.career.founder, age: state.character.age)
+        case .founderCrisis: state.career.founder?.crisisAge != nil && state.career.founder?.stage == .failed
+        case .founderCanExit: FounderSystem.isActive(state.career.founder)
+        case .electronicsProductEligible(let product): ConsumerElectronicsSystem.canLaunch(product, in: state)
+        case .lawEnforcementCaseFile: false
         case .careerOccupationNotChosen: state.career.track != .undecided && state.career.occupation == nil
         default: true
         }
     }
 
     static func unmetReason(_ requirement: ActionRequirement, in state: LifeState) -> String? {
-        switch requirement {
+        return switch requirement {
         case .minimumAge(let age): state.character.age < age ? "Available at age \(age)" : nil
         case .minimumCash(let cash): state.cash < cash ? "Requires $\(cash)" : nil
         case .minimumStat(let domain, let value): state.stats[domain] < value ? "Requires \(domain.title) \(value)" : nil
@@ -212,23 +255,44 @@ enum RequirementEvaluator {
         case .careerLevels(let levels): levels.contains(state.career.level) ? nil : "Requires a different career level"
         case .careerPaidLeave(let days): state.career.paidLeaveDays >= days ? nil : "Requires \(days) paid leave days"
         case .specialCareerEligible: CareerOpportunitySystem.specialEligibilityIssue(in: state)
+        case .politicalCareerEligible: PoliticsSystem.entryIssue(in: state)
+        case .performanceCareerEligible: CareerOpportunitySystem.performanceEligibilityIssue(in: state)
         case .diamondCareerEligible: CareerOpportunitySystem.diamondEligibilityIssue(in: state)
+        case .diamondSectorEligible(let sector): CareerOpportunitySystem.diamondEligibilityIssue(in: state, sector: sector)
+        case .diamondAcquireEligible: CareerOpportunitySystem.diamondAcquireIssue(in: state)
+        case .founderActive: FounderSystem.isActive(state.career.founder) ? nil : "Requires an active founder company"
+        case .founderDecisionAvailable: FounderSystem.canDecide(state.career.founder, age: state.character.age) ? nil : "Two company decisions already used this year"
+        case .founderCrisis: state.career.founder?.crisisAge != nil && state.career.founder?.stage == .failed ? nil : "No company crisis needs recovery"
+        case .founderCanExit: FounderSystem.isActive(state.career.founder) ? nil : "Requires an active founder company"
+        case .electronicsProductEligible(let product):
+            ConsumerElectronicsSystem.canLaunch(product, in: state) ? nil : "Requires an available product and enough company capital"
+        case .lawEnforcementCaseFile: "Open the case file under Work"
         case .relationshipStages(let stages): state.partner.map { stages.contains($0.stage) } == true ? nil : "Requires a different relationship stage"
         case .familyIntention(let intentions): intentions.contains(state.family.intention) ? nil : "Change your family intention first"
         case .noChildren: state.family.children.isEmpty ? nil : "This choice is only available before parenthood"
         case .hasDependents: state.family.dependentLoad > 0 ? nil : "Requires a dependent child"
         case .housing(let kinds): kinds.contains(state.housingKind) ? nil : "Requires a different housing situation"
         case .debtWorkoutEligible: FinanceSystem.workoutEligible(state) ? nil : "Requires two shortfall years and unmanageable unsecured debt"
+        case .pressureAtLeast(let domain, let id, let minimum):
+            (PressureResolver.pressures(for: domain, in: state).first(where: { $0.id == id })?.level ?? .low) >= minimum
+                ? nil : "Requires at least \(minimum.title.lowercased()) \(id) pressure"
         case .hasDebt: state.finance.totalDebt > 0 ? nil : "No unsecured debt to pay"
         case .hasCondition: state.health.conditions.isEmpty ? "No active condition to manage" : nil
         case .schoolCommitmentOpen: state.education.commitment == nil ? nil : "This school year's focus is already set"
         case .schoolActivityOpen: state.education.activityStage == .ended ? "That school activity chapter has ended" : nil
         case .collegeApplicationEligible: collegeApplicationReason(in: state)
         case .educationRecoveryEligible: educationRecoveryReason(in: state)
+        case .athleteParticipation(let active): athleteParticipationReason(active, in: state)
         case .stages(let stages): stages.contains(state.lifeStage) ? nil : "Not available during \(state.lifeStage.title.lowercased())"
         case .all(let values): values.compactMap { unmetReason($0, in: state) }.first
         case .any(let values): values.allSatisfy { unmetReason($0, in: state) != nil } ? "Requirements not met" : nil
         }
+    }
+
+    private static func athleteParticipationReason(_ active: Bool, in state: LifeState) -> String? {
+        if active && !state.athlete.isActive { return "Choose a sport first" }
+        if !active && state.athlete.isActive { return "You already chose a sport" }
+        return nil
     }
 
     private static func collegeApplicationReason(in state: LifeState) -> String? {
@@ -591,6 +655,7 @@ enum DomainCommandRequest {
     case installAmenity(UInt64, PropertyAmenityID), rentProperty(UInt64, RentalStrategy)
     case changeRentalStrategy(UInt64, RentalStrategy), withdrawRental(UInt64)
     case repairProperty(UInt64, PropertyRepairKind), investigateAssetLoss(UInt64), liquidateAssets([UInt64])
+    case payDownMortgage(UInt64), inspectTenant(UInt64), hostHouseEvent(UInt64), flauntPropertyWealth(UInt64)
     case soloCrime(CrimeOperationType), joinGang, workGangSpecialty, startDrugEnterprise
     case improveDrugFormula, manageDrugEnterprise, recruitDrugEnterpriseRole(DrugEnterpriseRole)
     case startOrganization, promoteCriminalLeader
@@ -614,6 +679,7 @@ enum DomainCommandRequest {
     case chooseGangSpecialty(CriminalSpecialty)
     case assignDefenseLawyer(String, String)
     case prisonInformant(Bool)
+    case lawEnforcement(LawEnforcementCommand)
     case acquireCriminalSafehouse, acquireCriminalFrontBusiness, investCriminalEquipment
     case renameVehicle(UInt64, String), clearVehicleName(UInt64)
 }
@@ -622,6 +688,7 @@ enum PersonReference: Codable, Equatable, Hashable {
     case partner
     case cast(String)
     case family(String)
+    case child(String)
 }
 
 enum ContextActionID: String, Codable, CaseIterable, Identifiable {
@@ -669,6 +736,7 @@ struct DomainAction: Codable, Equatable, Identifiable {
     let narrative: String
     /// Static BitLife-style core actions always shown in the domain grid.
     var isStaticCore: Bool = true
+    var isContextualOnly: Bool = false
     var previewTags: [String] = []
     var microBeat: String = ""
     var personalityBranches: [PersonalityBranch] = []
@@ -677,6 +745,8 @@ struct DomainAction: Codable, Equatable, Identifiable {
     var personalityImpulse: PersonalityImpulse? = nil
     var reactionRules: [ReactionRule] = []
     var domainEffects: DomainActionEffects? = nil
+    /// Explicit effort cost for the current year's burnout resolution.
+    var decisionEffort: BurnoutDecisionEffort? = nil
 
     var resolvedPersonalityImpulse: PersonalityImpulse {
         if let personalityImpulse { return personalityImpulse }
@@ -704,6 +774,7 @@ struct DomainAction: Codable, Equatable, Identifiable {
         if !effects.previewLines.isEmpty { return effects.previewLines }
         guard let domainEffects else { return [] }
         if domainEffects.career != nil { return ["Changes career state"] }
+        if domainEffects.athlete != nil { return ["Changes athlete development"] }
         if domainEffects.finance != nil { return ["Changes household ledger"] }
         if domainEffects.family != nil { return ["Changes partner or family"] }
         if domainEffects.health != nil { return ["Changes health management"] }
@@ -726,7 +797,7 @@ struct DomainPressure: Identifiable, Equatable {
     let level: PressureLevel
     let detail: String
 
-    enum PressureLevel: String, Equatable {
+    enum PressureLevel: String, Codable, Equatable, Comparable {
         case low, medium, high
 
         var title: String {
@@ -736,6 +807,11 @@ struct DomainPressure: Identifiable, Equatable {
             case .high: "High"
             }
         }
+
+        private var rank: Int {
+            switch self { case .low: 0; case .medium: 1; case .high: 2 }
+        }
+        static func < (lhs: Self, rhs: Self) -> Bool { lhs.rank < rhs.rank }
     }
 }
 
@@ -765,6 +841,8 @@ enum PressureResolver {
             return compact([
                 pressure("runway", "Runway", "banknote", cashLevel(state.cash),
                          detail: "Cash \(MoneyText.exact(state.cash)) · debt \(MoneyText.exact(state.totalDebt))."),
+                pressure("workload", "Workload", "calendar.badge.clock", workloadLevel(state.career.workload, burnout: state.career.burnout),
+                         detail: "Workload \(state.career.workload) · burnout \(state.career.burnout)."),
                 pressure("job", "Work", "briefcase.fill", state.job.tier == .skilled ? .low : (state.job.tier.isEmployed ? .medium : .high),
                          detail: "\(state.career.level.rawValue.capitalized) work · expected \(MoneyText.exact(EconomyCalculator.forecast(state).detail.expectedNet))/yr"),
                 pressure("burn", "Burn", "flame.fill", state.finance.economy.shortfallYears > 0 ? .high : .low,
@@ -838,6 +916,13 @@ enum PressureResolver {
     private static func cashLevel(_ cash: Int) -> DomainPressure.PressureLevel {
         if cash < 1_000 { return .high }
         if cash < 8_000 { return .medium }
+        return .low
+    }
+
+    private static func workloadLevel(_ workload: Int, burnout: Int) -> DomainPressure.PressureLevel {
+        let pressure = max(workload, burnout)
+        if pressure >= 65 { return .high }
+        if pressure >= 45 { return .medium }
         return .low
     }
 }

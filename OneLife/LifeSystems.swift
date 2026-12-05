@@ -2,6 +2,364 @@ import Foundation
 
 // MARK: - Shared year-tick result pieces
 
+enum BurnoutDomain: String, Codable, CaseIterable, Identifiable {
+    case career, school, relationships, finance, assets, health
+    var id: String { rawValue }
+    var title: String { rawValue.capitalized }
+}
+
+struct BurnoutContribution: Codable, Equatable, Identifiable {
+    var domain: BurnoutDomain
+    var source: String
+    var points: Int
+    var detail: String
+    var id: String { "\(domain.rawValue)-\(source)" }
+}
+
+struct BurnoutEffortEntry: Codable, Equatable, Identifiable {
+    var age: Int
+    var domain: BurnoutDomain
+    var points: Int
+    var label: String
+    var id: String { "\(age)-\(domain.rawValue)-\(label)" }
+}
+
+/// Authored effort metadata. Positive points are amplified by context;
+/// restorative points always apply at face value.
+struct BurnoutDecisionEffort: Codable, Equatable {
+    var domain: BurnoutDomain
+    var points: Int
+    static func stress(_ points: Int, in domain: BurnoutDomain) -> Self { .init(domain: domain, points: abs(points)) }
+    static func restore(_ points: Int, in domain: BurnoutDomain) -> Self { .init(domain: domain, points: -abs(points)) }
+}
+
+struct BurnoutResolution: Codable, Equatable {
+    var age: Int
+    var contributions: [BurnoutContribution]
+    var effortMultiplier: Double
+    var effortPoints: Int
+    var tolerance: Int
+    var annualChange: Int
+    var resultingBurnout: Int
+    var leadingDomain: BurnoutDomain?
+    var projectedChange: Int { annualChange }
+}
+
+struct BurnoutCrisisState: Codable, Equatable {
+    var age: Int
+    var source: BurnoutDomain
+}
+
+struct BurnoutState: Codable, Equatable {
+    var effortAge: Int = -1
+    var effortLedger: [BurnoutEffortEntry] = []
+    var lastResolution: BurnoutResolution?
+    var pendingCrisis: BurnoutCrisisState?
+    var criticalBandResolved = false
+    var recognitionAge: Int?
+    // Optional snapshots preserve decode compatibility and make yearly
+    // improvement/decline visible without adding a second persistent meter.
+    var previousCareerPerformance: Int?
+    var previousSchoolProgress: Int?
+
+    mutating func clamp(currentAge: Int) {
+        effortLedger = Array(effortLedger.filter { $0.age == currentAge }.prefix(24))
+        if effortAge != currentAge, effortLedger.isEmpty { effortAge = currentAge }
+    }
+}
+
+enum BurnoutCrisisMode: String, Codable { case recover, push }
+struct BurnoutCrisisEffect: Codable, Equatable {
+    var mode: BurnoutCrisisMode
+    var source: BurnoutDomain
+}
+
+enum BurnoutSystem {
+    static func recordDecision(_ points: Int, domain: BurnoutDomain, label: String, state: inout LifeState) {
+        guard points != 0 else { return }
+        if state.burnout.effortAge != state.character.age {
+            state.burnout.effortAge = state.character.age
+            state.burnout.effortLedger.removeAll()
+        }
+        state.burnout.effortLedger.append(.init(age: state.character.age, domain: domain, points: points, label: label))
+        if state.burnout.effortLedger.count > 24 { state.burnout.effortLedger.removeFirst() }
+    }
+
+    static func effortMultiplier(for state: LifeState) -> Double {
+        var value = 1.0
+        if let partner = state.partner, partner.stage != .separated, partner.stage != .former {
+            switch partner.mood { case .close: value -= 0.25; case .steady: break; case .uneasy: value += 0.25; case .fractured: value += 0.5 }
+        }
+        if state.family.contacts.contains(where: { $0.stance == .strained }) { value += 0.2 }
+        if state.assets.movableAssets.contains(where: { $0.vehicle.map { $0.repairState != .healthy } ?? false }) { value += 0.25 }
+        if state.assets.properties.contains(where: { $0.use == .primaryResidence && $0.condition < 60 }) { value += 0.25 }
+        if state.career.burnout >= 70 { value += 0.25 }
+        if state.career.burnout >= 85 { value += 0.25 }
+        if state.burnout.recognitionAge == state.character.age { value -= 0.25 }
+        return min(2, max(0.5, value))
+    }
+
+    static func contributions(state: LifeState, venture: VentureYearOutcome? = nil, activeSystems: Set<SimulationSystemID>? = nil) -> [BurnoutContribution] {
+        let active = activeSystems ?? SystemRegistry.activeSystems(in: state)
+        return CareerSystem.burnoutContributions(state: state, venture: venture, isActive: active.contains(.career))
+            + EducationSystem.burnoutContributions(state: state)
+            + RelationshipSystem.burnoutContributions(state: state)
+            + FinanceSystem.burnoutContributions(state: state, isActive: active.contains(.finance))
+            + AssetSystem.burnoutContributions(state: state, isActive: active.contains(.assets))
+            + HealthSystem.burnoutContributions(state: state)
+    }
+
+    static func projectedChange(state: LifeState, activeSystems: Set<SimulationSystemID>? = nil) -> Int {
+        let rows = contributions(state: state, activeSystems: activeSystems)
+        let multiplier = effortMultiplier(for: state)
+        let effort = state.burnout.effortLedger.reduce(0) { partial, entry in
+            partial + (entry.points > 0 ? Int((Double(entry.points) * multiplier).rounded()) : entry.points)
+        }
+        var tolerance = 6 + state.personality.current.adaptability / 25 + state.health.mentalWellbeing / 25
+        if state.career.burnout >= 70 { tolerance -= 2 }
+        if state.career.burnout >= 85 { tolerance -= 2 }
+        return min(12, max(-20, rows.reduce(0) { $0 + $1.points } + effort - tolerance))
+    }
+
+    static func resolveYear(state: inout LifeState, venture: VentureYearOutcome? = nil, activeSystems: Set<SimulationSystemID>? = nil) -> BurnoutResolution {
+        let rows = contributions(state: state, venture: venture, activeSystems: activeSystems)
+        let multiplier = effortMultiplier(for: state)
+        let effort = state.burnout.effortLedger.reduce(0) { partial, entry in
+            partial + (entry.points > 0 ? Int((Double(entry.points) * multiplier).rounded()) : entry.points)
+        }
+        var tolerance = 6 + state.personality.current.adaptability / 25 + state.health.mentalWellbeing / 25
+        if state.career.burnout >= 70 { tolerance -= 2 }
+        if state.career.burnout >= 85 { tolerance -= 2 }
+        let raw = rows.reduce(0) { $0 + $1.points } + effort - tolerance
+        let change = min(12, max(-20, raw))
+        state.career.burnout = min(100, max(0, state.career.burnout + change))
+        let leading = rows.filter { $0.points > 0 }.sorted { $0.points > $1.points }
+            .first(where: { recoveryAvailable(for: $0.domain, state: state) })?.domain ?? .health
+        let result = BurnoutResolution(age: state.character.age, contributions: rows, effortMultiplier: multiplier, effortPoints: effort, tolerance: tolerance, annualChange: change, resultingBurnout: state.career.burnout, leadingDomain: leading)
+        state.burnout.lastResolution = result
+        state.burnout.previousCareerPerformance = state.career.performance
+        state.burnout.previousSchoolProgress = state.education.progress
+        state.burnout.effortLedger.removeAll()
+        state.burnout.effortAge = state.character.age
+        if state.career.burnout < 80 { state.burnout.criticalBandResolved = false }
+        if state.career.burnout >= 90 && !state.burnout.criticalBandResolved {
+            state.burnout.pendingCrisis = BurnoutCrisisState(age: state.character.age, source: leading)
+            state.burnout.criticalBandResolved = true
+        }
+        if state.career.burnout >= 55 && change > 0 { state.health.mentalWellbeing = max(0, state.health.mentalWellbeing - 1) }
+        return result
+    }
+
+    private static func recoveryAvailable(for domain: BurnoutDomain, state: LifeState) -> Bool {
+        switch domain {
+        case .career: CareerSystem.canRecoverBurnoutPressure(state: state)
+        case .school: EducationSystem.canRecoverBurnoutPressure(state: state)
+        case .relationships: RelationshipSystem.canRecoverBurnoutPressure(state: state)
+        case .finance: FinanceSystem.canRecoverBurnoutPressure(state: state)
+        case .assets: AssetSystem.canRecoverBurnoutPressure(state: state)
+        case .health: HealthSystem.canRecoverBurnoutPressure(state: state)
+        }
+    }
+
+    static func crisisEvent(_ crisis: BurnoutCrisisState) -> LifeEvent {
+        let label: String = switch crisis.source { case .career: "work is closing in"; case .school: "school is taking everything"; case .relationships: "conflict follows you home"; case .finance: "money pressure is constant"; case .assets: "repairs keep piling up"; case .health: "your health needs attention" }
+        return LifeEvent(
+            id: "burnout-critical-\(crisis.age)-\(crisis.source.rawValue)",
+            headline: "Burnout Reaches A Breaking Point",
+            detail: "\(label.capitalized). Recover in the domain driving the pressure, or push through for a short-term gain.",
+            weight: { _ in 1 },
+            choices: [
+                EventChoice(id: .recover, title: "Recover", detail: "Address the leading pressure and step back.", effects: EffectRange(), partnerEffect: PartnerEffect(), narrative: "You protected some room to recover.", burnoutCrisisEffect: .init(mode: .recover, source: crisis.source)),
+                EventChoice(id: .focus, title: "Push through", detail: "Gain ground now and accept a higher personal cost.", effects: EffectRange(), partnerEffect: PartnerEffect(), narrative: "You pushed through the warning signs.", burnoutCrisisEffect: .init(mode: .push, source: crisis.source))
+            ]
+        )
+    }
+
+    @discardableResult
+    static func resolveCrisis(_ effect: BurnoutCrisisEffect, state: inout LifeState) -> BurnoutDomain {
+        switch effect.mode {
+        case .recover:
+            let source = feasibleRecoverySource(preferred: effect.source, state: state)
+            state.career.burnout = max(0, state.career.burnout - 10)
+            switch source {
+            case .career: CareerSystem.recoverBurnoutPressure(state: &state)
+            case .school: EducationSystem.recoverBurnoutPressure(state: &state)
+            case .relationships: RelationshipSystem.recoverBurnoutPressure(state: &state)
+            case .finance: FinanceSystem.recoverBurnoutPressure(state: &state)
+            case .assets: AssetSystem.recoverBurnoutPressure(state: &state)
+            case .health: HealthSystem.recoverBurnoutPressure(state: &state)
+            }
+        case .push:
+            state.career.burnout = min(100, state.career.burnout + 5)
+            state.health.mentalWellbeing = max(0, state.health.mentalWellbeing - 4)
+            if var partner = state.partner { partner.bond -= 3; partner.resentment += 3; partner.clamp(); state.partner = partner }
+            switch effect.source {
+            case .career: CareerSystem.pushThroughBurnoutPressure(state: &state)
+            case .school: EducationSystem.pushThroughBurnoutPressure(state: &state)
+            case .relationships: RelationshipSystem.pushThroughBurnoutPressure(state: &state)
+            case .finance: FinanceSystem.pushThroughBurnoutPressure(state: &state)
+            case .assets: AssetSystem.pushThroughBurnoutPressure(state: &state)
+            case .health: HealthSystem.pushThroughBurnoutPressure(state: &state)
+            }
+        }
+        state.burnout.pendingCrisis = nil
+        return effect.mode == .recover ? feasibleRecoverySource(preferred: effect.source, state: state) : effect.source
+    }
+
+    private static func feasibleRecoverySource(preferred: BurnoutDomain, state: LifeState) -> BurnoutDomain {
+        let ordered = [preferred] + (state.burnout.lastResolution?.contributions ?? [])
+            .filter { $0.domain != preferred && $0.points > 0 }
+            .sorted { $0.points > $1.points }.map(\.domain)
+        return ordered.first(where: { recoveryAvailable(for: $0, state: state) }) ?? preferred
+    }
+}
+
+// Domain systems own their pressure inputs; BurnoutSystem only combines the
+// typed contributions and resolves them against the shared tolerance model.
+extension CareerSystem {
+    static func burnoutContributions(state: LifeState, venture: VentureYearOutcome?, isActive: Bool) -> [BurnoutContribution] {
+        guard isActive else { return [] }
+        var rows: [BurnoutContribution] = []
+        let career = state.career
+        if career.level.isEmployed {
+            let role = career.occupation.map { CareerCatalog.definition(for: $0).burnoutPressure } ?? 2
+            let performance = career.performance < 40 ? 3 : (career.performance < 55 ? 1 : (career.performance >= 80 ? -2 : 0))
+            let workload = career.workload >= 85 ? 4 : (career.workload >= 70 ? 2 : (career.workload <= 25 ? -1 : 0))
+            let security = career.security < 25 ? 2 : 0
+            let recognition = state.burnout.recognitionAge == state.character.age ? -2 : (career.careerReputation >= 75 ? -1 : 0)
+            let performanceTrend = state.burnout.previousCareerPerformance.map { career.performance <= $0 - 5 ? 2 : (career.performance >= $0 + 5 ? -1 : 0) } ?? 0
+            let points = role + performance + workload + security + recognition + performanceTrend
+            if points != 0 { rows.append(.init(domain: .career, source: "role and performance", points: points, detail: "Role pressure, workload, and performance gap.")) }
+        }
+        if let company = career.venture {
+            let runway = company.runwayMonths < 6 ? 4 : (company.runwayMonths < 12 ? 2 : 0)
+            let decline = venture?.burnoutPressure ?? 0
+            let points = max(decline, runway)
+            if points != 0 { rows.append(.init(domain: .career, source: "venture pressure", points: points, detail: "Company decline or short runway.")) }
+        }
+        return rows
+    }
+
+    static func recoverBurnoutPressure(state: inout LifeState) {
+        let burnout = state.career.burnout
+        _ = CareerSystem.resolve(.usePaidLeave, state: &state)
+        // The crisis response's common burnout relief is applied centrally.
+        state.career.burnout = burnout
+    }
+    static func pushThroughBurnoutPressure(state: inout LifeState) { state.career.performance = min(100, state.career.performance + 3); state.career.venture?.traction += 2 }
+    static func canRecoverBurnoutPressure(state: LifeState) -> Bool { (state.career.level.isEmployed && state.career.paidLeaveDays >= 5) || state.career.venture != nil }
+}
+
+extension EducationSystem {
+    static func burnoutContributions(state: LifeState) -> [BurnoutContribution] {
+        guard state.education.phase == .highSchool || state.education.college.isEnrolled else { return [] }
+        let standing = state.education.college.isEnrolled ? state.education.college.academicStanding : state.education.academicStanding
+        let belonging = state.education.college.isEnrolled ? state.education.college.campusBelonging : state.education.schoolBelonging
+        let commitmentLoad = state.education.commitment == .academics ? 2 : (state.education.activity != .none ? 1 : 0)
+        let progressTrend = state.burnout.previousSchoolProgress.map { state.education.progress <= $0 ? 1 : -1 } ?? 0
+        let points = (standing < 40 ? 3 : (standing < 55 ? 1 : (standing >= 80 ? -2 : 0)))
+            + commitmentLoad + (belonging < 25 ? 1 : (belonging >= 80 ? -1 : 0)) + progressTrend
+        return points == 0 ? [] : [.init(domain: .school, source: "academic pressure", points: points, detail: "Academic standing and active study load.")]
+    }
+    static func recoverBurnoutPressure(state: inout LifeState) {
+        state.education.academicStanding = min(100, state.education.academicStanding + 2)
+        if state.education.college.isEnrolled { state.education.college.academicStanding = min(100, state.education.college.academicStanding + 2) }
+        state.education.progress = max(0, state.education.progress - 1)
+    }
+    static func pushThroughBurnoutPressure(state: inout LifeState) { state.education.academicStanding = min(100, state.education.academicStanding + 4) }
+    static func canRecoverBurnoutPressure(state: LifeState) -> Bool { state.education.phase == .highSchool || state.education.college.isEnrolled }
+}
+
+extension RelationshipSystem {
+    static func burnoutContributions(state: LifeState) -> [BurnoutContribution] {
+        var rows: [BurnoutContribution] = []
+        if let partner = state.partner, partner.stage != .separated, partner.stage != .former {
+            let points: Int = switch partner.mood { case .close: -4; case .steady: 0; case .uneasy: 2; case .fractured: 5 }
+            if points != 0 { rows.append(.init(domain: .relationships, source: "partner relationship", points: points, detail: "Partner relationship is \(partner.mood.title.lowercased()).")) }
+        }
+        let familyStrain = min(3, state.family.contacts.filter { $0.stance == .strained }.count)
+        if familyStrain > 0 { rows.append(.init(domain: .relationships, source: "family strain", points: familyStrain, detail: "Strained family relationships need attention.")) }
+        if state.family.caregivingLoad >= 70 { rows.append(.init(domain: .relationships, source: "caregiving load", points: 2, detail: "Care responsibilities are consuming time.")) }
+        let activeFamilySupport: Int = min(2, state.family.contacts.filter { $0.stance == .warm && $0.bond >= 70 }.count)
+        if activeFamilySupport > 0 { rows.append(.init(domain: .relationships, source: "family support", points: -activeFamilySupport, detail: "Supportive family relationships provide some breathing room.")) }
+        return rows
+    }
+    static func recoverBurnoutPressure(state: inout LifeState) {
+        if var partner = state.partner, partner.stage != .separated && partner.stage != .former {
+            partner.bond += 4; partner.resentment -= 5; partner.repairPromise = true; partner.clamp(); state.partner = partner
+            _ = EffectResolutionSystem.apply(DeltaSummary(love: 5, health: -1), state: &state)
+        }
+        else if let index = state.family.contacts.firstIndex(where: { $0.stance == .strained }) { state.family.contacts[index].stance = .neutral; state.family.contacts[index].bond += 4 }
+    }
+    static func pushThroughBurnoutPressure(state: inout LifeState) { if var partner = state.partner { partner.resentment += 3; partner.clamp(); state.partner = partner } }
+    static func canRecoverBurnoutPressure(state: LifeState) -> Bool { state.partner.map { $0.stage != .separated && $0.stage != .former } == true || state.family.contacts.contains { $0.stance == .strained } }
+}
+
+extension FinanceSystem {
+    static func burnoutContributions(state: LifeState, isActive: Bool) -> [BurnoutContribution] {
+        guard isActive else { return [] }
+        let shortfall = state.finance.annualLedger.net < -5_000 ? 2 : (state.finance.annualLedger.net < 0 ? 1 : 0)
+        let debtPressure = state.finance.totalDebt >= max(10_000, state.career.annualIncome * 2) ? 2 : (state.finance.totalDebt > 0 ? 1 : 0)
+        let stress = state.finance.financialStress >= 85 ? 4 : (state.finance.financialStress >= 70 ? 2 : 0)
+        let stableMargin = state.finance.annualLedger.net >= 8_000 && state.finance.financialStress < 50 ? -2 : (state.finance.annualLedger.net >= 0 ? -1 : 0)
+        let points = stress + shortfall + debtPressure + stableMargin
+        return points == 0 ? [] : [.init(domain: .finance, source: "financial instability", points: points, detail: "Financial pressure.")]
+    }
+    static func recoverBurnoutPressure(state: inout LifeState) {
+        if state.finance.totalDebt > 0 {
+            _ = HouseholdFinanceSystem.resolve(.payDebt, state: &state)
+        } else {
+            _ = HouseholdFinanceSystem.resolve(.budget, state: &state)
+        }
+    }
+    static func pushThroughBurnoutPressure(state: inout LifeState) { _ = transact(.init(amount: 1_000, purpose: .workEarnings), state: &state) }
+    static func canRecoverBurnoutPressure(state: LifeState) -> Bool { state.finance.financialStress >= 70 && (state.cash >= 1_000 || state.finance.totalDebt == 0) }
+}
+
+extension AssetSystem {
+    static func burnoutContributions(state: LifeState, isActive: Bool) -> [BurnoutContribution] {
+        guard isActive else { return [] }
+        var rows: [BurnoutContribution] = []
+        if let home = state.assets.properties.first(where: { $0.use == .primaryResidence }) {
+            let points = home.condition < 40 ? 4 : (home.condition < 60 ? 2 : (home.condition >= 90 ? -1 : 0))
+            if points > 0 { rows.append(.init(domain: .assets, source: "home repairs", points: points, detail: "The home needs repairs.")) }
+        }
+        let repairs = min(5, state.assets.movableAssets.filter { $0.vehicle.map { $0.repairState != .healthy } ?? false }.count * 3)
+        if repairs > 0 { rows.append(.init(domain: .assets, source: "vehicle repairs", points: repairs, detail: "One or more vehicles need repairs.")) }
+        return rows
+    }
+    static func recoverBurnoutPressure(state: inout LifeState) {
+        if let vehicle = state.assets.movableAssets.first(where: { $0.vehicle?.repairState == .needsRepair && vehicleMaintenanceAvailability(.breakdown, ownershipID: $0.id, state: state) == .available }) {
+            _ = maintainVehicle(ownershipID: vehicle.id, kind: .breakdown, state: &state)
+        } else if let property = state.assets.properties.first(where: { $0.use == .primaryResidence && $0.condition < 60 && repairAvailability(.routine, propertyID: $0.id, state: state) == .available }) {
+            _ = performPropertyRepair(propertyID: property.id, kind: .routine, state: &state)
+        }
+    }
+    static func pushThroughBurnoutPressure(state: inout LifeState) { state.cash += 500 }
+    static func canRecoverBurnoutPressure(state: LifeState) -> Bool {
+        let vehicle = state.assets.movableAssets.contains { $0.vehicle?.repairState == .needsRepair && vehicleMaintenanceAvailability(.breakdown, ownershipID: $0.id, state: state) == .available }
+        let home = state.assets.properties.contains { $0.use == .primaryResidence && $0.condition < 60 && repairAvailability(.routine, propertyID: $0.id, state: state) == .available }
+        return vehicle || home
+    }
+}
+
+extension HealthSystem {
+    static func burnoutContributions(state: LifeState) -> [BurnoutContribution] {
+        var rows: [BurnoutContribution] = []
+        if state.health.mentalWellbeing < 40 { rows.append(.init(domain: .health, source: "mental wellbeing", points: 2, detail: "Mental wellbeing is low.")) }
+        else if state.health.mentalWellbeing >= 85 { rows.append(.init(domain: .health, source: "mental wellbeing", points: -1, detail: "Strong mental wellbeing helps absorb pressure.")) }
+        let physicalLoad = (state.health.physicalWellbeing < 35 ? 2 : (state.health.physicalWellbeing < 50 ? 1 : 0)) + (state.health.bodyLoad >= 70 ? 2 : (state.health.bodyLoad >= 45 ? 1 : 0))
+        if physicalLoad > 0 { rows.append(.init(domain: .health, source: "physical load", points: physicalLoad, detail: "Physical strain is reducing your margin.")) }
+        if state.health.addictionPressure >= 60 { rows.append(.init(domain: .health, source: "addiction pressure", points: 2, detail: "An unmanaged habit is adding pressure.")) }
+        let unmanaged = min(3, state.health.conditions.filter { $0.severity >= 45 && $0.management < 50 && $0.status == .active }.count)
+        if unmanaged > 0 { rows.append(.init(domain: .health, source: "unmanaged conditions", points: unmanaged, detail: "Health conditions remain unmanaged.")) }
+        return rows
+    }
+    static func recoverBurnoutPressure(state: inout LifeState) { _ = ConditionHealthSystem.resolve(.mentalHealthDay, state: &state) }
+    static func pushThroughBurnoutPressure(state: inout LifeState) { state.health.physicalWellbeing = max(0, state.health.physicalWellbeing - 3) }
+    static func canRecoverBurnoutPressure(state: LifeState) -> Bool { state.health.mentalWellbeing < 50 || state.health.bodyLoad >= 45 || state.health.conditions.contains { $0.status == .active && $0.management < 50 } }
+}
+
 struct SystemYearDeltas: Equatable {
     var deltas = DeltaSummary()
     var bullets: [String] = []
@@ -342,6 +700,7 @@ enum ActionCadenceSystem {
         .study, .attendClass, .networkContacts, .developSkill,
         .reachOut, .seeFriends, .pursueHobby, .party, .quietNight, .familyDinner,
         .exercise, .rest, .seekCare, .therapySupport, .manageCondition,
+        .buildHealthyRoutine, .trainHard,
         .preventiveCare, .cutBack, .parentingPresence, .caregiving,
         .buildProfessionalNetwork, .buildWorkplaceRelationship
     ]
@@ -349,6 +708,9 @@ enum ActionCadenceSystem {
     static func policy(for id: ActionID) -> ActionRepeatPolicy {
         if incomeActions.contains(id) { return .repeatable(maxPerAge: 2) }
         if routineActions.contains(id) { return .repeatable(maxPerAge: 3) }
+        if id == .gatherStreetEvidence { return .repeatable(maxPerAge: 3) }
+        if id == .makeStreetArrest { return .repeatable(maxPerAge: 2) }
+        if id == .runSurveillance { return .repeatable(maxPerAge: 2) }
         return .oncePerAge
     }
 
@@ -435,6 +797,8 @@ enum ContextActionSystem {
                 guard let member = state.npcs.member(id: memberID), member.rapport <= -8 else { return .locked("This connection is not strained") }
             case .family(let contactID):
                 guard let contact = state.family.contacts.first(where: { $0.id == contactID }), contact.bond <= 40 else { return .locked("This family connection is not strained") }
+            case .child:
+                return .locked("Choose a family contact for this action")
             }
         case .friendInvitation:
             guard case .some(.cast(let memberID)) = target,
@@ -507,6 +871,7 @@ extension LifeState {
         case .partner: partner?.name
         case .cast(let id): npcs.member(id: id)?.name
         case .family(let id): family.contacts.first(where: { $0.id == id })?.name
+        case .child(let id): family.children.first(where: { $0.id == id })?.name
         }
     }
 }
@@ -568,6 +933,8 @@ extension SocialReactivitySystem {
             state.family.contacts[index].lastResolvedAge = state.character.age
             state.family.clamp()
             return ("Family bond", state.family.contacts[index].bond - old, roll <= chance ? "You made room for a harder, more honest conversation." : "The history between you did not loosen in one talk.")
+        case .child:
+            return ("Family bond", 0, "Choose an adult child action suited to their situation.")
         }
     }
 
@@ -588,7 +955,7 @@ enum SuggestedActionSystem {
         in domain: Domain,
         state: LifeState,
         focus: PersonReference?,
-        registeredAvailability: (ActionID) -> Availability
+        registeredAvailability: (ActionID, PersonReference?) -> Availability
     ) -> [ActionSuggestion] {
         var candidates: [ActionSuggestion] = []
         func rankedScore(_ base: Int, key: String, title: String) -> Int {
@@ -602,11 +969,11 @@ enum SuggestedActionSystem {
             }
             return base + personality - recent * 5 - priorUses * 7
         }
-        func offer(_ id: ActionID, score: Int, reason: String) {
-            guard registeredAvailability(id) == .available else { return }
+        func offer(_ id: ActionID, score: Int, reason: String, target: PersonReference? = nil) {
+            guard registeredAvailability(id, target) == .available else { return }
             let title = DomainActionRegistry.action(for: id).name
             candidates.append(ActionSuggestion(
-                request: .registered(id, target: nil),
+                request: .registered(id, target: target),
                 title: title,
                 reason: reason,
                 score: rankedScore(score, key: id.rawValue, title: title)
@@ -639,6 +1006,37 @@ enum SuggestedActionSystem {
         case .love:
             let person = focus ?? (state.partner == nil ? state.npcs.all.first.map { .cast($0.memberID) } : .partner)
             context(.makeAmends, target: person, score: 90, reason: "Repair a strained connection")
+            if let focus {
+                switch focus {
+                case .partner:
+                    if let partner = state.partner {
+                        if partner.resentment >= 35, partner.personality.has(.reserved) {
+                            offer(.planLowPressureNight, score: 88, reason: "A lower-pressure plan fits this moment", target: focus)
+                        }
+                        if partner.flags.contains(.supportive), max(state.career.workload, state.family.caregivingLoad) >= 45 {
+                            offer(.askPartnerForHelp, score: 86, reason: "You are carrying a heavy week", target: focus)
+                        }
+                    }
+                case .cast(let id):
+                    if state.npcs.member(id: id)?.currentCircumstance?.kind == .jealous {
+                        offer(.addressJealousy, score: 92, reason: "Jealousy is shaping this connection", target: focus)
+                    }
+                case .family(let id):
+                    if state.family.caregivingLoad >= 8,
+                       ((state.family.contacts.first(where: { $0.id == id })?.bond) ?? 0) >= 40 {
+                        offer(.askFamilyQuietly, score: 82, reason: "Care is taking more than one person can carry", target: focus)
+                    }
+                case .child(let id):
+                    if let child = state.family.children.first(where: { $0.id == id }), !child.dependent {
+                        if child.adultOutcome == .findingFooting || child.adultOutcome == .needsSupport {
+                            offer(.callChildWithoutAdvice, score: 90, reason: "They may need to be heard before they need advice", target: focus)
+                        }
+                        if child.adultOutcome == .needsSupport, state.cash >= 500 {
+                            offer(.sendMoneyQuietly, score: 84, reason: "Practical help could ease their current strain", target: focus)
+                        }
+                    }
+                }
+            }
             if state.partner != nil { offer(.familyDinner, score: 60, reason: "Make time together") }
             else { offer(.reachOut, score: 55, reason: "Keep a connection alive") }
         case .play:
@@ -717,11 +1115,11 @@ enum YearMomentQueueSystem {
 // MARK: - State-contingent system registry
 
 enum SimulationSystemID: String, CaseIterable, Hashable {
-    case world, education, progression, career, finance, assets, legal, prison, health, influence, mortality, social
+    case world, education, athlete, progression, career, finance, assets, legal, prison, health, influence, mortality, social
 }
 
 enum InstantSimulationSystemID: String, CaseIterable, Hashable {
-    case effects, narrative, education, progression, influence, personality, social, recovery
+    case effects, narrative, education, athlete, progression, influence, personality, social, recovery
 }
 
 enum SystemRegistry {
@@ -739,8 +1137,10 @@ enum SystemRegistry {
             // for them. The yearly social phase exists solely for partnership
             // drift and must not wake just because a background contact exists.
             return state.partner != nil
+        case .athlete:
+            return state.athlete.isActive
         case .assets:
-            return !state.assets.properties.isEmpty
+            return !state.assets.properties.isEmpty || state.assets.movableAssets.contains { $0.vehicle != nil }
         case .legal:
             return state.legal.firearmHeat > 0
                 || state.legal.isUnderSupervision
@@ -768,10 +1168,11 @@ enum SystemRegistry {
         }
         if progressionActionIDs.contains(action.id) { active.insert(.progression) }
         if action.domainEffects?.education != nil { active.insert(.education) }
+        if action.domainEffects?.athlete != nil { active.insert(.athlete) }
         let partnerRelevant = (state.partner != nil
             && (!action.partnerEffect.isEmpty || !action.personalityBranches.isEmpty))
             || (state.partner == nil && action.effects.gainsPartner)
-        let npcRelevant = action.npcRole != nil || !action.npcPersonalityBranches.isEmpty
+        let npcRelevant = action.npcRole != nil || !action.npcPersonalityBranches.isEmpty || action.id == .addressJealousy
         if partnerRelevant || npcRelevant {
             active.insert(.social)
         }
@@ -795,6 +1196,10 @@ struct EducationYearOutcome: Equatable {
     var graduationOffers: [PostSchoolOffer] = []
     var followUp: EducationFollowUp?
     var consequences: [DomainConsequence] = []
+}
+
+enum AthleteTransitionEffect: Codable, Equatable {
+    case chooseSport(AthleteSport)
 }
 
 enum EducationTransitionEffect: Codable, Equatable {
@@ -1789,6 +2194,300 @@ enum InfluenceSystem {
         }
         let name = DomainActionRegistry.action(for: actionID).name.lowercased()
         return "Because of your focus — you kept choosing to \(name)."
+    }
+}
+
+// MARK: - Athlete (high-school sport development)
+
+struct AthleteYearOutcome: Equatable {
+    var deltas = DeltaSummary()
+    var bullets: [String] = []
+    var graduationNote: String?
+}
+
+enum AthleteSystem {
+    private static let sportActions: [AthleteActionEffect] = [
+        .extraPractice, .filmStudy, .strengthWork
+    ]
+
+    static func resolve(_ effect: AthleteActionEffect, state: inout LifeState) -> DomainActionResolution {
+        var result = DomainActionResolution()
+        guard state.education.phase == .highSchool,
+              state.lifeStage == .adolescence,
+              (14...17).contains(state.character.age) else { return result }
+
+        switch effect {
+        case .openSportPicker:
+            guard !state.athlete.isActive, state.education.commitment == nil else { return result }
+            result.headline = "Choose Your Sport"
+            result.detail = "Pick one team to commit to this school year. The work and tradeoffs start here."
+        case .extraPractice:
+            guard state.athlete.isActive else { return result }
+            state.athlete.currentForm += 3
+            state.athlete.injuryRisk += 8
+            result.headline = "You Stayed After Practice"
+            result.detail = "The extra reps helped. Your body has less room for another hard day."
+        case .filmStudy:
+            guard state.athlete.isActive else { return result }
+            state.athlete.currentForm += 2
+            state.athlete.coachTrust += 3
+            state.athlete.injuryRisk -= 3
+            result.headline = "The Game Slowed Down"
+            result.detail = "You saw the next read sooner, and the staff noticed the preparation."
+        case .strengthWork:
+            guard state.athlete.isActive else { return result }
+            state.athlete.currentForm += 2
+            state.athlete.practiceConsistency += 5
+            state.athlete.injuryRisk += 10
+            result.headline = "Strength Work Added Up"
+            result.detail = "You built a base for the season and asked more from your body."
+        case .playForCoach:
+            guard state.athlete.isActive else { return result }
+            state.athlete.coachTrust += 12
+            result.headline = "You Made The Coach's Trust"
+            result.detail = "You took the role the team needed. Your own numbers may not be the whole story."
+        case .protectBody:
+            guard state.athlete.isActive else { return result }
+            state.athlete.injuryRisk -= 20
+            state.athlete.currentForm += 1
+            result.headline = "You Gave Your Body Room"
+            result.detail = "Recovery protects the season, even when it means missing some extra work."
+        case .balanceSportsAndSchool:
+            guard state.athlete.isActive else { return result }
+            state.athlete.injuryRisk -= 8
+            state.athlete.currentForm -= 2
+            result.headline = "You Made Room For Life"
+            result.detail = "School and friends got more of the week. Your place on the team may have to wait."
+        }
+        state.athlete.clamp()
+        return result
+    }
+
+    static func sportSelectionEvent(state: LifeState) -> PresentedEvent? {
+        guard !state.athlete.isActive,
+              state.education.phase == .highSchool,
+              state.education.commitment == nil,
+              state.flags.attendsSchool,
+              (14...17).contains(state.character.age) else { return nil }
+        let choices = AthleteSport.allCases.enumerated().map { index, sport in
+            let detail: String
+            switch sport {
+            case .football: detail = "A physical team game with a demanding weekly load."
+            case .basketball: detail = "A high-visibility team game built around repeated movement."
+            case .baseball: detail = "A long season where repetition and patience matter."
+            }
+            return EventChoice(
+                id: [.accept, .focus, .decline][index],
+                title: sport.title,
+                detail: detail,
+                effects: EffectRange(),
+                partnerEffect: PartnerEffect(),
+                narrative: "You committed to \(sport.title.lowercased()) this school year.",
+                athleteTransitionEffect: .chooseSport(sport)
+            )
+        }
+        let event = LifeEvent(
+            id: "athlete-sport-selection-\(state.character.age)",
+            headline: "Choose Your Sport",
+            detail: "Choose one primary team. School and recovery still compete for your time.",
+            weight: { _ in 0 },
+            choices: choices
+        )
+        return PresentedEvent(event)
+    }
+
+    static func apply(_ transition: AthleteTransitionEffect, state: inout LifeState) {
+        guard state.education.phase == .highSchool,
+              state.education.commitment == nil,
+              state.flags.attendsSchool,
+              state.lifeStage == .adolescence,
+              (14...17).contains(state.character.age),
+              !state.athlete.isActive else { return }
+
+        switch transition {
+        case .chooseSport(let sport):
+            var potentialRandom = SimulationRandomStreams.npcStream(
+                runSeed: state.runSeed,
+                identity: "athlete-potential-\(sport.rawValue)"
+            )
+            let talentBonus = state.personality.talent == .athletic ? 8 : 0
+            let potential = min(98, potentialRandom.next(in: 22...88) + talentBonus)
+            let startingSkill = min(potential, potentialRandom.next(in: 26...40) + (talentBonus > 0 ? 4 : 0))
+            state.athlete = AthleteState(
+                phase: .highSchool,
+                sport: sport,
+                naturalPotential: potential,
+                skill: startingSkill,
+                currentForm: startingSkill,
+                previousForm: startingSkill,
+                practiceConsistency: 20,
+                coachTrust: min(75, max(25, state.education.teacherSupport)),
+                injuryRisk: 12,
+                teamRole: .bench,
+                collegeInterest: .none,
+                accolades: [],
+                seasonsPlayed: 0,
+                lastResolvedAge: 0
+            )
+            state.education.commitment = .activity
+            state.education.activity = .athletics
+            state.education.activityStage = .committed
+            state.education.legacyFlags.insert(.activityIdentity)
+        }
+        state.athlete.clamp()
+    }
+
+    static func resolveYear(state: inout LifeState) -> AthleteYearOutcome {
+        var outcome = AthleteYearOutcome()
+        guard state.athlete.isActive else { return outcome }
+        let seasonAge = state.character.age - 1
+        guard (14...17).contains(seasonAge), state.athlete.lastResolvedAge != seasonAge else { return outcome }
+
+        let actionCounts = Dictionary(uniqueKeysWithValues: ActionID.allCases.map { action in
+            (action, useCount(action, age: seasonAge, state: state))
+        })
+        let trainingCount = sportActions.reduce(0) { total, effect in
+            total + useCount(for: effect, counts: actionCounts)
+        }
+        let restCount = actionCounts[.protectAthleteBody, default: 0]
+        let consistencyChange = trainingCount > 0 ? trainingCount * 16 : -12
+        state.athlete.practiceConsistency += consistencyChange
+
+        let potential = state.athlete.naturalPotential ?? 35
+        let health = state.health.physicalWellbeing
+        let academics = state.education.academicStanding
+        let potentialFactor = 0.62 + Double(potential) / 260
+        let consistencyFactor = 0.55 + Double(state.athlete.practiceConsistency) / 220
+        let healthFactor = 0.58 + Double(health) / 240
+        let coachFactor = 0.72 + Double(state.education.teacherSupport + state.athlete.coachTrust) / 520
+        let eligibilityFactor = academics < 38 ? 0.72 : 1.0
+        var seasonRandom = SimulationRandomStreams.npcStream(
+            runSeed: state.runSeed,
+            identity: "athlete-season-\(seasonAge)-\(state.athlete.sport?.rawValue ?? "none")"
+        )
+        let headroom = max(0, potential - state.athlete.skill)
+        let baseGrowth = 1 + trainingCount * 3
+        let growth = min(
+            headroom,
+            max(0, Int((Double(baseGrowth) * potentialFactor * consistencyFactor * healthFactor * coachFactor * eligibilityFactor).rounded()) + seasonRandom.next(in: -2...3))
+        )
+        state.athlete.skill += growth
+        state.athlete.previousForm = state.athlete.currentForm
+        let formNoise = seasonRandom.next(in: -7...7)
+        state.athlete.currentForm = state.athlete.skill
+            + (health - 50) / 4
+            + (state.athlete.coachTrust - 50) / 12
+            + formNoise
+
+        let exposure = trainingCount * 5 + max(0, state.athlete.injuryRisk - 35) / 4
+        state.athlete.injuryRisk += exposure - restCount * 16 - (trainingCount == 0 ? 4 : 0)
+        let injuryChance = min(72, max(0, state.athlete.injuryRisk + max(0, 50 - health) / 2 + (trainingCount > 2 ? 6 : 0)))
+        if injuryChance >= 25, seasonRandom.next(in: 1...100) <= injuryChance {
+            state.athlete.skill -= 3
+            state.athlete.currentForm -= 12
+            state.athlete.injuryRisk -= 18
+            outcome.deltas.health -= health < 50 ? 3 : 1
+            outcome.bullets.append("A strain disrupted the season")
+        }
+
+        if actionCounts[.playForCoach, default: 0] > 0 { state.athlete.coachTrust += 4 }
+        if trainingCount > 0, state.athlete.currentForm >= state.athlete.previousForm { state.athlete.coachTrust += 2 }
+        let performance = (state.athlete.skill + state.athlete.currentForm) / 2
+            - (academics < 38 ? 10 : 0)
+        state.athlete.teamRole = role(for: performance)
+        if performance >= 60, seasonRandom.next(in: 1...100) <= 35 {
+            state.athlete.accolades.append(.allConference)
+        }
+        if performance >= 74, seasonRandom.next(in: 1...100) <= 12 {
+            state.athlete.accolades.append(.stateChampion)
+        }
+        updateInterest(state: &state.athlete, performance: performance, potential: potential, random: &seasonRandom)
+        state.athlete.seasonsPlayed += 1
+        state.athlete.lastResolvedAge = seasonAge
+
+        if trainingCount > 0 { outcome.bullets.append("Sport practice (trainingCount) · form \(state.athlete.currentForm)") }
+        outcome.bullets.append("Team role: \(state.athlete.teamRole.title.lowercased())")
+
+        if seasonAge == 17 {
+            state.athlete.phase = .graduated
+            if state.education.highSchoolDiploma {
+                updateInterest(state: &state.athlete, performance: performance, potential: potential, random: &seasonRandom, graduation: true)
+                outcome.graduationNote = switch state.athlete.collegeInterest {
+                case .strong: "Your senior season drew strong college interest. It is a signal, not an offer."
+                case .local: "A few local programs may be watching. Interest is not an offer."
+                case .none: "No college sports interest came through this season."
+                }
+            } else {
+                state.athlete.collegeInterest = .none
+                outcome.graduationNote = "The sports season ended with high school; no college sports interest is recorded."
+            }
+            outcome.bullets.append("High-school sports record closed")
+        }
+        state.athlete.clamp()
+        return outcome
+    }
+
+    static func coachNote(for athlete: AthleteState, state: LifeState) -> String {
+        if athlete.injuryRisk >= 65 || state.health.physicalWellbeing < 40 {
+            return "Coach: Take recovery seriously before the next hard stretch."
+        }
+        if athlete.practiceConsistency >= 65 && athlete.currentForm >= athlete.previousForm {
+            return "Coach: Your steady work is starting to show."
+        }
+        if athlete.coachTrust >= 65 {
+            return "Coach: The staff trusts you with more responsibility."
+        }
+        if athlete.practiceConsistency < 35 {
+            return "Coach: The flashes are there; consistency still matters."
+        }
+        return "Coach: Keep earning your place one week at a time."
+    }
+
+    static func ceilingDescription(for athlete: AthleteState) -> String {
+        switch athlete.naturalPotential ?? 0 {
+        case 78...: "High ceiling"
+        case 55..<78: "Room to grow"
+        default: "Ceiling is still unclear"
+        }
+    }
+
+    private static func useCount(_ action: ActionID, age: Int, state: LifeState) -> Int {
+        if let record = state.actionUseRecords[action.rawValue], record.age == age { return record.count }
+        return state.actionUsage[action.rawValue] == age ? 1 : 0
+    }
+
+    private static func useCount(for effect: AthleteActionEffect, counts: [ActionID: Int]) -> Int {
+        switch effect {
+        case .extraPractice: counts[.extraPractice, default: 0]
+        case .filmStudy: counts[.filmStudy, default: 0]
+        case .strengthWork: counts[.strengthWork, default: 0]
+        default: 0
+        }
+    }
+
+    private static func role(for performance: Int) -> AthleteTeamRole {
+        switch performance {
+        case 75...: .star
+        case 58..<75: .starter
+        case 42..<58: .rotation
+        default: .bench
+        }
+    }
+
+    private static func updateInterest(
+        state athlete: inout AthleteState,
+        performance: Int,
+        potential: Int,
+        random: inout SeededRandom,
+        graduation: Bool = false
+    ) {
+        if performance >= 72, potential >= 72, random.next(in: 1...100) <= (graduation ? 55 : 35) {
+            athlete.collegeInterest = .strong
+        } else if performance >= 50, potential >= 48,
+                  athlete.collegeInterest == .none,
+                  random.next(in: 1...100) <= (graduation ? 65 : 45) {
+            athlete.collegeInterest = .local
+        }
     }
 }
 

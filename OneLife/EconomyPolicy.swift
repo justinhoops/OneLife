@@ -26,6 +26,7 @@ enum EconomyPolicy {
     }
     static func rate(_ amount: Int, _ basisPoints: Int) -> Int { scaled(amount, Double(basisPoints) / 10_000) }
     static func salary(_ career: CareerState) -> Int {
+        if let politics = career.politics, politics.active { return politics.office.annualSalary }
         guard career.level.isEmployed else { return career.level == .retired ? pension : 0 }
         let values: [Int] = switch career.track {
         case .undecided: [30_000, 42_000, 60_000]
@@ -334,7 +335,7 @@ extension FinanceSystem {
         if request.amount >= 0 {
             if request.purpose == .workEarnings {
                 let before = state.cash
-                creditExtra(request.amount, state: &state)
+                creditExtra(request.amount, state: &state, incomeSource: request.incomeSource)
                 return .init(paid: state.cash - before)
             }
             state.cash = EconomyPolicy.checkedAdd(state.cash, request.amount)
@@ -375,11 +376,11 @@ extension FinanceSystem {
     static func observeCash(state: inout LifeState) {
         state.aggregates.peakCash = max(state.aggregates.peakCash, state.cash)
     }
-    static func creditExtra(_ gross: Int, state: inout LifeState) {
+    static func creditExtra(_ gross: Int, state: inout LifeState, incomeSource: IncomeSource? = nil) {
         let withholding = EconomyPolicy.rate(gross, 2_750)
         state.finance.economy.earnedExtras += gross
         state.finance.economy.extraWithholding += withholding
-        _ = transact(.init(amount: gross - withholding, purpose: .income), state: &state)
+        _ = transact(.init(amount: gross - withholding, purpose: .income, incomeSource: incomeSource), state: &state)
     }
     static func settleEconomy(state: inout LifeState, world: WorldModifierSnapshot) -> SystemYearDeltas {
         guard state.finance.economy.lastSettlementAge != state.character.age else { return .init() }

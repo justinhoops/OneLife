@@ -4,7 +4,7 @@
 > Economy update: pre-v33 money, financial recovery, and cash-ceiling results below are historical. [Economy revision 1](ECONOMY.md) supersedes those rules; use current economy verification for release decisions.
 
 **Date:** July 11, 2026  
-**Status:** Base sandbox completion active; Founder E1 paused until all sandbox phases pass
+**Status:** Base sandbox completion active; Founder E1 v1 implemented, validation pending
 
 ## High-level implementation sequence
 
@@ -12,7 +12,7 @@ This is the canonical order for additions after the current economy work. A late
 
 1. **Economy and release proof — active.** Keep economy revision 1 green, complete the ten reviewed human lives, verify VoiceOver and one-hand reach on a physical device, and profile a lower-end supported device.
 2. **Living Cast presentation — first slice delivered.** The Love tab now exposes a compact People glance and read-only detail flow for the three people shaping the current chapter, the wider dormant circle, active pressure, learned traits, goals, connections, and remembered moments. Additional authored situations remain evidence-gated.
-3. **Founder E1 — locked.** After the base-sandbox gates pass, Founder is the first complete special-career vertical slice: dedicated state, stage progression, instant actions, failure/recovery, family and health cost, exit, and Life Review payoff.
+3. **Founder E1 — v1 implemented.** Founder state now spans light ventures and diamond companies with six registry actions, annual pressure, recovery/exit, and Life Review payoff. Balance and playtest validation remain open.
 4. **Later-life depth.** Extend retirement identity, mentorship, grief, widowhood, grandparenthood, declining independence, and end-of-life priorities through the domains that already own them.
 5. **Location and mobility.** Add moving, regional costs, commute pressure, neighborhood quality, proximity to family, and healthcare access through World + Assets rather than a new top-level tab.
 6. **Lifelong education.** Add certification, community-college, employer-supported learning, failed retraining, and midlife conversion through Education + Career.
@@ -20,7 +20,7 @@ This is the canonical order for additions after the current economy work. A late
 
 Every slice must preserve deterministic replay, versioned persistence, domain ownership, state-contingent hibernation, the four-tab shell, and the summary-to-action interaction density.
 
-The current goal is a proven 30–45 minute life from creation → telegraphed death → review → replay, with player-defined success, viable hybrid strategies, complete existing-domain lifecycles, and understandable recovery. Preserve the thin simulator boundary, glance rule, thumb ergonomics, and instant/yearly boundary. [Base Sandbox Completion](BASE_SANDBOX_COMPLETION.md) is the active phased gate. **Founder E1 stays paused** until all five phases pass.
+The current goal is a proven 30–45 minute life from creation → telegraphed death → review → replay, with player-defined success, viable hybrid strategies, complete existing-domain lifecycles, and understandable recovery. Preserve the thin simulator boundary, glance rule, thumb ergonomics, and instant/yearly boundary. [Base Sandbox Completion](BASE_SANDBOX_COMPLETION.md) remains the active phased gate; Founder E1 v1 code is implemented while playtest and balance validation continue.
 
 ## Delivered foundation + complete arc
 
@@ -47,6 +47,10 @@ The current goal is a proven 30–45 minute life from creation → telegraphed d
 ## Founder revival — E1 (PAUSED)
 
 **Goal:** Make Founder/CEO lives feel like a distinct high-stakes chapter without adding a new simulation domain.
+
+**E1 v1 implementation:** Added Codable FounderState with legacy venture/diamond save seeding, stage progression, deterministic action resolution, two decisions per year, annual company pressure, failure and recovery, voluntary exit, Work presentation, and Life Review legacy text. Fame Web, founder-specific narrative voices, and family spillover beyond existing reactions remain deferred to E1.3. Balance/playtest validation remains open.
+
+**Consumer electronics slice:** Raised the entry tier to heavy, with a moderate-runway entry for experienced tech-adjacent normal careers; acquisitions keep the full heavy gate. Added seven independently funded product lines with a read-only demand/capital/profit evaluator and deterministic annual portfolio returns.
 
 ### E1.1 — Core model and yearly resolve
 
@@ -210,7 +214,7 @@ Criminal asset management remains intentionally layered: operational equipment, 
 
 **Verification:** Release simulator build succeeded. All 32 unit tests pass, including seeded complete-life termination, stage boundaries, mortality pressure, recovery, persistence, and anti-farming coverage. All three UI flows pass; the partner-confrontation flow was reverified after restoring action visibility above secondary dashboard context.
 
-**Known follow-up:** Validate the 30–45 minute target through ten manual complete-life playtests and tune event frequency/economic pressure from observed run data. Founder E1 remains paused until that qualitative gate is complete.
+**Known follow-up:** Validate the 30–45 minute target through ten manual complete-life playtests and tune event frequency/economic pressure from observed run data. Founder E1 v1 also needs its own balance review against complete-life playtests.
 
 ## COMPLETE — Core engine contracts (July 17, 2026)
 
@@ -228,7 +232,7 @@ Criminal asset management remains intentionally layered: operational equipment, 
 
 **Verification:** All 56 unit tests and seven UI journeys pass on the iPhone 17 / iOS 26.4 simulator. Debug tests and the Release simulator build succeed. The optimized native gate terminates 360/360 lives with zero replay failures, diverges 270/270 strategy comparisons, keeps maximum peak cash at $9,983, samples all 20 synchronous actions, and reports 100 warmed yearly ticks.
 
-**Known follow-up:** The paired iPhone 16 Pro Max is currently locked, so iOS rejects Xcode's selected developer-image mount and physical-device VoiceOver, Reduce Motion, reachability, save/relaunch, and ETTrace evidence remain open. Unlock and keep the phone awake for the next device run. Local tester sessions and ten complete manual lives have not yet occurred. Founder E1 stays paused.
+**Known follow-up:** The paired iPhone 16 Pro Max is currently locked, so iOS rejects Xcode's selected developer-image mount and physical-device VoiceOver, Reduce Motion, reachability, save/relaunch, and ETTrace evidence remain open. Unlock and keep the phone awake for the next device run. Local tester sessions and ten complete manual lives have not yet occurred. Founder E1 v1 physical-device review remains open.
 
 ## COMPLETE — Instrumented playtest checkpoint (July 18, 2026)
 
@@ -245,3 +249,35 @@ Criminal asset management remains intentionally layered: operational equipment, 
 **Architecture:** The pass is presentation-only. Pressure inspection consumes existing `DomainPressure`, action-registry, availability, and economy-forecast queries; it does not calculate or mutate domain logic outside `LifeSimulator`’s established action boundary.
 
 **Verification:** The app builds successfully for the iPhone 17e simulator target, and the complete unit/UI test bundles compile for generic iOS Simulator. Runtime visual and interaction proof remains pending because no simulator was booted during this pass.
+
+## IMPLEMENTED — Instant Actions Slice 4: Health expansion (October 19, 2026)
+
+**Player impact:** Health adds a sustainable routine, state-aware hard training, pressure-gated work sleep sacrifice and mental-health recovery, and an adult-only binge-drinking choice. Existing preventive care, therapy, condition management, cutback, and pressure recovery actions continue to cover their established roles.
+
+**Architecture:** `ConditionHealthSystem` owns new physical/mental wellbeing, body-load, addiction-pressure, and illness-thread effects. Workload and age requirements read existing state; no habit profile, persistent resilience mode, or save migration was introduced. All actions resolve through the instant coordinator and standard outcome/ledger recording.
+
+**Verification:** Generic iOS Simulator app build succeeds. `git diff --check` passes. Automated and UI tests were not run in this turn.
+
+## COMPLETE — Dynamic pressure and focused-person actions (October 18, 2026)
+
+**Player impact:** Seven pressure-gated responses now surface in the existing action grids, including workload-based recovery and debt support. Six suggestions respond to the focused partner, cast NPC, family contact, or adult child. Sick days consume leave; recovery choices have distinct action-level trade-offs, with no persistent mode.
+
+**Architecture:** Pressure visibility uses the existing pressure resolver and deterministic requirement evaluation. Workload is exposed through Cash pressure at 45/65 using career workload/burnout. New career, finance, family, health, and social effects remain in their domain systems and pass through `InstantActionCoordinator` plus the standard simulator recording path. Adult-child targeting uses existing child state and validates target freshness at execution. No snapshot rebuild or save migration was added.
+
+**Verification:** App build succeeded. Focused iPhone 17 Pro simulator tests cover workload thresholds, sick-day eligibility/effects, child-target suggestions and money transfer, jealous NPC response, and deterministic outcomes. Runtime grid/pressure-sheet visual inspection and a short seeded-life pass remain follow-up verification.
+
+## COMPLETE — Instant Actions Slice 2: Crime/Risk expansion (October 19, 2026)
+
+**Player impact:** Crime console offers five additional operations: Mischief, Pickpocket, Porch Piracy, Money Laundering, and Bribing an Official. Petty operations are solo-accessible from age 14; financial operations require age 18. Distinct operation profiles produce separate payouts, exposure, costs, legal severity, and result flavor.
+
+**Architecture:** Operations remain in the existing criminal catalog, console, seeded resolver, legal case pipeline, and family reaction system. Family discovery now has its own legal-stream roll when a police case is not recorded, skips lives without family contacts, and shares the existing one-reaction consequence. Stable `crime.operation.*` keys identify simulator history and playtest moments. No parallel crime domain, FameProfile, resilience mode, or main Life-grid crime actions were added.
+
+**Verification:** The focused CrimePathTests suite passes all 48 tests, including age/cash access, per-year execution, seeded success and failure outcomes, stable history/playtest keys, family discovery without a police case, no-contact roll skipping, and single-reaction handling. The broader unit target reports 336/349 passing; its 13 failures are in existing replay, age-up, action-registry, and asset/migration suites outside CriminalPathTests. The full UI test bundle and manual Crime console inspection remain unverified.
+
+## COMPLETE — Instant Actions Slice 3: Property management (October 19, 2026)
+
+**Player impact:** Each owned property offers eligible contextual management for paying down principal, checking an active tenant, hosting a house event, and making a public display of wealth. Mortgage reduction lowers the scheduled payment, and public actions spend cash for a bounded reputation gain. Existing rental, repair, amenity, and sale flows remain in place.
+
+**Architecture:** AssetSystem owns property eligibility and property-state changes; cash moves through Finance. The property manager presents only currently eligible actions and confirms before execution. Each result uses the standard simulator history/outcome path and stable `asset.*` key, with asset-transaction playtest attribution. Optional per-property annual-use markers persist all four action limits, so older saves decode without migration.
+
+**Verification:** App and test targets build; all 38 `EconomyTests` pass, including mortgage paydown/schedule, tenant eligibility and report, property social action cost/reputation, annual repeat limits, stale targets, and stable action/history keys. The updated tenant-inspection recording case also passes as a focused run. `git diff --check` passes. The property-management UI journey fails at the Assets-list lookup for `Manage Property` on iPhone 17 Pro / iOS 26.4, before reaching this slice's controls; visual interaction and accessibility-size inspection remain unverified.

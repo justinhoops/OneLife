@@ -12,6 +12,13 @@ enum FinanceChoiceEffect: String, Codable {
     case startWorkout
 }
 
+enum PoliticsChoiceEffect: String, Codable {
+    case publicInvestment, budgetDiscipline, donorContract
+    case discloseMisconduct, protectDonor, acceptBribe
+    case recuseFamily, appointRelative, funnelFamilyContract
+    case grassrootsCampaign, mediaCampaign, patronCampaign
+}
+
 /// Presentation-only categorization for the shared life-moment sheet. It is
 /// derived from existing event metadata and never enters persistence or game
 /// resolution, so new content retains a safe generic fallback by default.
@@ -34,7 +41,7 @@ enum LifeMomentPresentationStyle: Equatable {
         if containsAny(identifier, ["recovery", "health", "medical", "body", "sleep", "burnout", "care", "condition"]) {
             return .recovery
         }
-        if containsAny(identifier, ["school", "exam", "study", "scholarship", "teacher", "college", "credential", "grade", "activity"]) {
+        if containsAny(identifier, ["school", "exam", "study", "scholarship", "teacher", "college", "credential", "grade", "activity", "athlete", "sport"]) {
             return .school
         }
         if containsAny(identifier, ["party", "friend", "club", "night", "open-mic", "creative", "weekend"]) {
@@ -57,6 +64,7 @@ struct EventChoice: Codable, Equatable, Identifiable {
     let narrative: String
     var educationEffect: EducationChoiceEffect? = nil
     var educationTransitionEffect: EducationTransitionEffect? = nil
+    var athleteTransitionEffect: AthleteTransitionEffect? = nil
     var personalityImpulse: PersonalityImpulse? = nil
     var relationshipRole: SimulationRole? = nil
     var npcRapportDelta: Int? = nil
@@ -77,6 +85,10 @@ struct EventChoice: Codable, Equatable, Identifiable {
     /// family moments still need to resolve against one exact contact.
     var familyContactID: String? = nil
     var familyBondDelta: Int? = nil
+    var burnoutCrisisEffect: BurnoutCrisisEffect? = nil
+    /// Optional so choices already stored in older saves remain neutral.
+    var decisionEffort: BurnoutDecisionEffort? = nil
+    var politicsEffect: PoliticsChoiceEffect? = nil
 }
 
 struct LifeEvent: Identifiable {

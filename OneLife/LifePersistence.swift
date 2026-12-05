@@ -468,6 +468,41 @@ final class LifePersistence: LifePersisting, @unchecked Sendable {
             // v52 adds bounded reaction history and deferred consequences.
             // Missing fields decode to an empty state without consuming RNG.
             break
+        case 52:
+            // v53 adds the optional police career. Older careers decode with no
+            // law-enforcement file and do not consume a random stream.
+            break
+        case 53:
+            // v54 adds world drug pressure and drug-case fields on the police
+            // file. Missing keys decode to the street default and pressure 46.
+            // This migration does not consume a random stream.
+            break
+        case 54:
+            // v55 adds the tactical breach count on a police case file.
+            // A missing key decodes as 0. Intelligence and tactical kinds are
+            // new raw values. This migration does not consume a random stream.
+            break
+        case 55:
+            // v56 adds the diamond founder sector and its first-year books.
+            // Missing keys decode as no sector and zero pressure. This
+            // migration does not consume a random stream.
+            break
+        case 56:
+            // v57 adds the opt-in high-school athlete path. Missing Athlete
+            // data decodes to an inactive state; existing lives gain nothing.
+            break
+        case 58:
+            // v59 adds FounderState. CareerState decoding seeds active legacy
+            // ventures and diamond companies without consuming randomness.
+            break
+        case 59:
+            // v60 adds the optional consumer-electronics product portfolio.
+            // Old electronics companies begin with no product lines.
+            break
+        case 60:
+            // v61 adds the optional creative-project portfolio. Existing
+            // performance, studio, and game careers start with no projects.
+            break
         default:
             break
         }

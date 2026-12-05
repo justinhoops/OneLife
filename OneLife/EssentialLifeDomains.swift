@@ -277,11 +277,345 @@ enum CareerPolicy {
     static let diamondCapitalThreshold = 100_000
 }
 
+enum DiamondCostTier: Int, Comparable, Equatable {
+    case lean = 0
+    case moderate = 1
+    case heavy = 2
+
+    static func < (lhs: DiamondCostTier, rhs: DiamondCostTier) -> Bool {
+        lhs.rawValue < rhs.rawValue
+    }
+
+    var title: String {
+        switch self {
+        case .lean: "lean"
+        case .moderate: "moderate"
+        case .heavy: "heavy"
+        }
+    }
+
+    /// Months of this life's lifestyle the hard gate asks the sector to cover.
+    /// Lean is the 18-month window. Moderate and heavy are four and sixteen times that window.
+    var runwayMonths: Int {
+        switch self {
+        case .lean: 18
+        case .moderate: 72
+        case .heavy: 288
+        }
+    }
+}
+
+enum DiamondRecordStrength: String, Equatable {
+    case modest, solid, major
+}
+
+enum DiamondSector: String, Codable, CaseIterable, Identifiable {
+    case videoGames, consumerElectronics, carManufacturing, teamOwnership, productionCompany
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .videoGames: "Video-game manufacturer"
+        case .consumerElectronics: "Consumer electronics"
+        case .carManufacturing: "Car manufacturing"
+        case .teamOwnership: "Sports team"
+        case .productionCompany: "Production company"
+        }
+    }
+
+    var costTier: DiamondCostTier {
+        switch self {
+        case .videoGames: .lean
+        case .consumerElectronics: .heavy
+        case .carManufacturing: .heavy
+        case .teamOwnership: .heavy
+        case .productionCompany: .moderate
+        }
+    }
+
+    /// Founder sectors open from capital alone. These two stay hidden until the matching life exists.
+    var livedPath: DiamondLivedPath? {
+        switch self {
+        case .videoGames, .consumerElectronics, .carManufacturing: nil
+        case .teamOwnership: .athlete
+        case .productionCompany: .performance
+        }
+    }
+}
+
+enum DiamondLivedPath: Equatable {
+    case athlete
+    case performance
+}
+
+enum DiamondFounderSystem {
+    enum Temper: Equatable { case grounded, resilient, neutral }
+
+    struct Terms: Equatable {
+        var sector: DiamondSector
+        var undercapitalized: Bool
+        var unprovenCapital: Bool
+        var acquired: Bool
+        var recordStrength: DiamondRecordStrength?
+        var runway: Int
+        var heat: Int
+        var traction: Int
+        var legacyLeverage: Int
+        var stake: Int
+        var reducedElectronicsEntry: Bool = false
+    }
+
+    struct FirstYear: Equatable {
+        var bullet: String
+        var note: String?
+    }
+
+    static func temper(in state: LifeState) -> Temper {
+        switch state.momentum.shape {
+        case .careful: .grounded
+        case .driven: .resilient
+        default: .neutral
+        }
+    }
+
+    static func annualLifestyle(in state: LifeState) -> Int {
+        let cost = EconomyCalculator.essentialCost(state, world: WorldSystem.modifiers(for: state.world))
+        return max(EconomyPolicy.essentials, cost)
+    }
+
+    static func runwayBaseline(for sector: DiamondSector, in state: LifeState, acquired: Bool) -> Int {
+        let months = acquired ? sector.costTier.runwayMonths * 3 / 2 : sector.costTier.runwayMonths
+        return annualLifestyle(in: state) * months / 12
+    }
+
+    static func hasTechAdjacentNormalCareer(_ state: LifeState) -> Bool {
+        guard state.career.careerClass == .normal,
+              state.career.level == .established || state.career.level == .senior,
+              state.career.skill >= 60,
+              let occupation = state.career.occupation else { return false }
+        switch occupation {
+        case .developer, .designer, .electrician, .mechanic:
+            return true
+        case .consultant, .independentContractor:
+            return state.career.focus == .technicalDepth && state.career.focusProgress >= 50
+        default:
+            return false
+        }
+    }
+
+    static func recordStrength(in state: LifeState) -> DiamondRecordStrength? {
+        let founderHistory = state.career.specialCareerID == .entrepreneurship || state.career.venture != nil
+        let livedSpecial = founderHistory
+            || livedPathMatches(.athlete, in: state)
+            || state.career.specialCareerID == .performance
+        guard livedSpecial else { return nil }
+        let ranked = state.career.level == .established || state.career.level == .senior
+        guard ranked else { return .modest }
+        let major = state.career.level == .senior
+            && state.stats.rep >= CareerPolicy.diamondMinimumReputation
+            && state.career.specialMomentum >= CareerPolicy.diamondMinimumMomentum
+        if major { return .major }
+        if state.career.skill >= 60 || state.career.venture?.stage == .exited { return .solid }
+        return .modest
+    }
+
+    static func terms(for sector: DiamondSector, in state: LifeState, acquired: Bool) -> Terms? {
+        guard state.career.careerClass != .diamond else { return nil }
+        let inheritance = state.aggregates.lifetimeIncomeBySource[.inheritance] ?? 0
+        let exit = state.career.venture?.stage == .exited ? (state.career.venture?.companyCash ?? 0) : 0
+        let available = max(state.cash, exit)
+        let proven = max(max(0, state.cash - inheritance), exit)
+        let reducedElectronicsEntry = !acquired && sector == .consumerElectronics && hasTechAdjacentNormalCareer(state)
+        let standardBar = runwayBaseline(for: sector, in: state, acquired: acquired)
+        let bar = reducedElectronicsEntry
+            ? annualLifestyle(in: state) * DiamondCostTier.moderate.runwayMonths / 12
+            : standardBar
+        let fundedBar = reducedElectronicsEntry ? bar : runwayBaseline(for: sector, in: state, acquired: false)
+        let hardCapital = available >= bar
+        let lived = sector.livedPath
+        let historyMatches = lived.map { livedPathMatches($0, in: state) } ?? true
+        let founderHistory = state.career.specialCareerID == .entrepreneurship || state.career.venture != nil
+        let ranked = state.career.level == .established || state.career.level == .senior
+        let strongFounder = lived == nil && sector != .consumerElectronics && founderHistory && ranked && state.career.skill >= 60
+        let credibleLean = lived == nil && sector.costTier == .lean && state.career.skill >= 75
+        let strongPath = lived != nil && historyMatches && ranked && state.career.skill >= 60
+        if acquired {
+            guard historyMatches && hardCapital else { return nil }
+        } else if lived != nil {
+            guard historyMatches && (hardCapital || strongPath) else { return nil }
+        } else {
+            guard hardCapital || strongFounder || credibleLean else { return nil }
+        }
+        let undercapitalized = acquired ? false : available < fundedBar
+        let unprovenCapital = hardCapital && inheritance >= bar && proven < bar
+        var runway = acquired ? 5 : (undercapitalized ? 2 : 4)
+        var heat = acquired ? 28 : (undercapitalized ? 42 : 18)
+        let traction = acquired ? 45 : (undercapitalized ? 8 : 20)
+        let legacy = acquired ? 12 : (undercapitalized ? 4 : 10)
+        if unprovenCapital { heat += 16 }
+        if undercapitalized {
+            switch temper(in: state) {
+            case .grounded:
+                runway = max(1, runway - 1)
+                heat += 14
+            case .resilient:
+                heat = max(0, heat - 12)
+            case .neutral:
+                break
+            }
+        }
+        let stake: Int
+        if acquired {
+            stake = min(state.cash, bar)
+        } else if undercapitalized {
+            stake = min(state.cash, fundedBar / 5)
+        } else {
+            stake = min(state.cash, fundedBar)
+        }
+        return Terms(
+            sector: sector,
+            undercapitalized: undercapitalized,
+            unprovenCapital: unprovenCapital,
+            acquired: acquired,
+            recordStrength: recordStrength(in: state),
+            runway: runway,
+            heat: heat,
+            traction: traction,
+            legacyLeverage: legacy,
+            stake: stake,
+            reducedElectronicsEntry: reducedElectronicsEntry
+        )
+    }
+
+    static func preferredStart(in state: LifeState) -> DiamondSector? {
+        let open = DiamondSector.allCases.compactMap { sector -> Terms? in terms(for: sector, in: state, acquired: false) }
+        let funded = open.filter { !$0.undercapitalized }
+        if let best = funded.max(by: { preferenceRank($0, in: state) < preferenceRank($1, in: state) }) {
+            return best.sector
+        }
+        return open.min(by: { lhs, rhs in
+            if lhs.sector.costTier != rhs.sector.costTier { return lhs.sector.costTier < rhs.sector.costTier }
+            let lhsMatch = matchesLivedSpecial(lhs.sector, in: state)
+            let rhsMatch = matchesLivedSpecial(rhs.sector, in: state)
+            return lhsMatch && !rhsMatch
+        })?.sector
+    }
+
+    static func preferredAcquisition(in state: LifeState) -> DiamondSector? {
+        DiamondSector.allCases
+            .compactMap { terms(for: $0, in: state, acquired: true) }
+            .max(by: { preferenceRank($0, in: state) < preferenceRank($1, in: state) })?
+            .sector
+    }
+
+    static func livedPathMatches(_ path: DiamondLivedPath, in state: LifeState) -> Bool {
+        switch path {
+        case .athlete:
+            let athlete = state.athlete
+            guard athlete.phase == .graduated, athlete.seasonsPlayed >= 1 else { return false }
+            return athlete.teamRole == .starter
+                || athlete.teamRole == .star
+                || !athlete.accolades.isEmpty
+                || athlete.collegeInterest != .none
+        case .performance:
+            return state.career.specialCareerID == .performance
+        }
+    }
+
+    private static func matchesLivedSpecial(_ sector: DiamondSector, in state: LifeState) -> Bool {
+        guard let path = sector.livedPath else { return false }
+        return livedPathMatches(path, in: state)
+    }
+
+    private static func preferenceRank(_ terms: Terms, in state: LifeState) -> (Int, Int) {
+        (terms.sector.costTier.rawValue, matchesLivedSpecial(terms.sector, in: state) ? 1 : 0)
+    }
+
+    static func firstYearChance(career: CareerState, temper: Temper) -> Int {
+        var chance = 48 + career.skill / 5 - career.diamondHeat / 8
+        if career.diamondUndercapitalized { chance -= 12 }
+        switch temper {
+        case .grounded: chance -= 8
+        case .resilient: chance += 8
+        case .neutral: break
+        }
+        return min(88, max(8, chance))
+    }
+
+    static func resolveFirstYear(state: inout LifeState, roll: Int) -> FirstYear {
+        let temper = temper(in: state)
+        let chance = firstYearChance(career: state.career, temper: temper)
+        let under = state.career.diamondUndercapitalized
+        var note: String?
+        let outcome: FirstYear
+        if roll <= chance {
+            state.career.diamondTraction += under ? 16 : 8
+            let heatDrop = state.career.diamondUnprovenCapital ? 2 : (temper == .resilient ? 10 : 6)
+            state.career.diamondHeat -= heatDrop
+            if !under { state.career.diamondRunway += 1 }
+            state.career.legacyLeverage += under ? 6 : 4
+            outcome = FirstYear(
+                bullet: under ? "The thin start still found a market." : "The first year found a market.",
+                note: nil
+            )
+        } else {
+            state.career.diamondTraction -= under ? 8 : 3
+            state.career.diamondHeat += under ? 14 : 6
+            if state.career.diamondUnprovenCapital {
+                state.career.diamondHeat += 6
+                note = "Investors treated the money as unproven."
+            }
+            state.career.diamondRunway -= 1
+            state.career.legacyLeverage -= under ? 8 : 4
+            if state.career.diamondRunway <= 0 {
+                state.career.diamondHeat += 10
+                outcome = FirstYear(bullet: "The runway ended in the first year.", note: note)
+            } else {
+                outcome = FirstYear(bullet: "The first year burned more than it built.", note: note)
+            }
+        }
+        state.career.diamondYears = 1
+        state.career.legacyLeverage = essentialBound(state.career.legacyLeverage)
+        state.career.diamondHeat = essentialBound(state.career.diamondHeat)
+        state.career.diamondTraction = essentialBound(state.career.diamondTraction)
+        state.career.diamondRunway = max(0, state.career.diamondRunway)
+        return outcome
+    }
+
+    static func apply(_ terms: Terms, state: inout LifeState) -> DomainActionResolution {
+        if terms.stake > 0 {
+            _ = FinanceSystem.transact(.init(amount: -terms.stake, purpose: .optionalPurchase), state: &state)
+        }
+        state.career.careerClass = .diamond
+        state.career.diamondCareerID = .institutionBuilder
+        state.career.diamondSector = terms.sector
+        state.career.diamondUndercapitalized = terms.undercapitalized
+        state.career.diamondUnprovenCapital = terms.unprovenCapital
+        state.career.diamondAcquired = terms.acquired
+        state.career.diamondYears = 0
+        state.career.diamondRunway = terms.runway
+        state.career.diamondHeat = terms.heat
+        state.career.diamondTraction = terms.traction
+        state.career.legacyLeverage = terms.legacyLeverage
+        state.career.burnout += terms.acquired ? 8 : (terms.undercapitalized ? 18 : 15)
+        var detail = terms.acquired
+            ? "You acquired a \(terms.sector.title.lowercased()). The company already has a team. The runway is \(terms.runway) years."
+            : "\(terms.sector.title) is \(terms.undercapitalized ? "undercapitalized" : "funded"). The runway is \(terms.runway) years."
+        if terms.unprovenCapital { detail += " The capital is unproven." }
+        return DomainActionResolution(
+            headline: terms.acquired ? "You Bought A Company" : "You Began Building An Institution",
+            detail: detail
+        )
+    }
+}
+
 enum SpecialCareerID: String, Codable, CaseIterable, Identifiable {
     case entrepreneurship
     case politics
     case performance
     case criminalSpecialist
+    case lawEnforcement
 
     var id: String { rawValue }
     var title: String {
@@ -290,7 +624,510 @@ enum SpecialCareerID: String, Codable, CaseIterable, Identifiable {
         case .politics: "Politics"
         case .performance: "Performance"
         case .criminalSpecialist: "Criminal specialization"
+        case .lawEnforcement: "Law enforcement"
         }
+    }
+}
+
+enum FounderStage: String, Codable, CaseIterable { case idea, prototype, seed, growth, scale, exited, failed }
+
+/// Company-specific data owned by Career. Other domains receive only resolved effects.
+struct FounderState: Codable, Equatable {
+    var stage: FounderStage = .idea
+    var vision = 50
+    var execution = 45
+    var teamHealth = 50
+    var culture = 50
+    var mentalLoad = 20
+    var competitiveMoat = 5
+    var founderLegend = 0
+    var companyCash = 10_000
+    var active = true
+    var yearsOperated = 0
+    var decisionsThisYear = 0
+    var decisionAge = -1
+    var crisisAge: Int?
+
+    mutating func clamp() {
+        vision = essentialBound(vision); execution = essentialBound(execution)
+        teamHealth = essentialBound(teamHealth); culture = essentialBound(culture)
+        mentalLoad = essentialBound(mentalLoad); competitiveMoat = essentialBound(competitiveMoat)
+        founderLegend = essentialBound(founderLegend); yearsOperated = max(0, yearsOperated)
+        companyCash = max(0, companyCash)
+        decisionsThisYear = min(2, max(0, decisionsThisYear))
+    }
+
+    static func seeded(stage: FounderStage = .idea, venture: VentureState? = nil, companyCash: Int? = nil) -> FounderState {
+        FounderState(
+            stage: stage,
+            vision: venture.map { min(90, 35 + $0.traction / 2) } ?? 50,
+            execution: venture.map { min(90, 30 + $0.traction / 2) } ?? 45,
+            teamHealth: venture?.teamTrust ?? 50,
+            culture: venture?.teamTrust ?? 50,
+            mentalLoad: 20,
+            competitiveMoat: venture.map { min(90, $0.traction / 3) } ?? 5,
+            founderLegend: stage == .exited ? 35 : 0,
+            companyCash: companyCash ?? venture?.companyCash ?? 10_000,
+            active: stage != .exited && stage != .failed
+        )
+    }
+}
+
+struct FounderYearOutcome: Equatable {
+    var headline: String
+    var detail: String
+    var health = 0
+    var relationship = 0
+    var cash = 0
+}
+
+enum FounderAction: String, Codable { case closeMajorDeal, aggressiveExpansion, keyHire, cultureReset, mediaSpotlight, pivotBusiness }
+
+enum ElectronicsProductKind: String, Codable, CaseIterable, Identifiable {
+    case phone, computer, tablet, console, watch, headset, audio
+    var id: String { rawValue }
+    var title: String {
+        switch self {
+        case .phone: "Smartphone"
+        case .computer: "Computer"
+        case .tablet: "Tablet"
+        case .console: "Game console"
+        case .watch: "Smartwatch"
+        case .headset: "VR / AR headset"
+        case .audio: "Headphones and earbuds"
+        }
+    }
+    var capitalMonths: Int {
+        switch self {
+        case .phone: 30; case .computer: 24; case .tablet: 18; case .console: 22
+        case .watch: 16; case .headset: 36; case .audio: 14
+        }
+    }
+    var annualMarket: Int {
+        switch self {
+        case .phone: 240_000; case .computer: 200_000; case .tablet: 135_000
+        case .console: 190_000; case .watch: 110_000; case .headset: 150_000; case .audio: 95_000
+        }
+    }
+    var operatingCostRate: Int {
+        switch self {
+        case .phone: 72; case .computer: 70; case .tablet: 67; case .console: 82
+        case .watch: 61; case .headset: 78; case .audio: 64
+        }
+    }
+    var marketRisk: Int {
+        switch self {
+        case .phone: 22; case .computer: 18; case .tablet: 20; case .console: 26
+        case .watch: 17; case .headset: 34; case .audio: 14
+        }
+    }
+}
+
+struct ElectronicsProductLine: Codable, Equatable, Identifiable {
+    var id: String { kind.rawValue }
+    var kind: ElectronicsProductKind
+    var launchedAge: Int
+    var demand: Int
+    var yearsActive = 0
+    var lastAnnualRevenue = 0
+    var lastAnnualProfit = 0
+}
+
+enum CreativeProjectKind: String, Codable, CaseIterable, Identifiable {
+    case movie, tvSeason, song, album, game
+    var id: String { rawValue }
+    var title: String {
+        switch self {
+        case .movie: "Movie"; case .tvSeason: "TV season"; case .song: "Song"
+        case .album: "Album"; case .game: "Video game"
+        }
+    }
+    var developmentYears: Int {
+        switch self { case .movie, .album: 2; case .tvSeason, .song: 1; case .game: 3 }
+    }
+    var capitalRequired: Int {
+        switch self { case .movie: 35_000; case .tvSeason: 16_000; case .song: 2_000; case .album: 12_000; case .game: 65_000 }
+    }
+    var risk: Int {
+        switch self { case .movie: 32; case .tvSeason: 22; case .song: 18; case .album: 25; case .game: 38 }
+    }
+}
+
+struct CreativeProject: Codable, Equatable, Identifiable {
+    var id: String
+    var kind: CreativeProjectKind
+    var startedAge: Int
+    var yearsInDevelopment = 0
+    var releasedAge: Int?
+    var lastOutcome: String?
+}
+
+struct CreativeProjectState: Codable, Equatable {
+    var projects: [CreativeProject] = []
+    var totalReleases = 0
+}
+
+enum CreativeProjectSystem {
+    struct Evaluation: Equatable {
+        var capital: Int
+        var developmentYears: Int
+        var audienceChance: Int
+        var expectedGrossReturn: Int
+        var expectedProfit: Int { expectedGrossReturn - capital }
+    }
+
+    static func careerSupports(_ kind: CreativeProjectKind, in state: LifeState) -> Bool {
+        let c = state.career
+        switch kind {
+        case .song, .album:
+            return c.specialCareerID == .performance || c.diamondSector == .productionCompany
+        case .movie, .tvSeason:
+            return c.diamondSector == .productionCompany
+        case .game:
+            return c.diamondSector == .videoGames || c.occupation == .developer
+        }
+    }
+
+    static func canStart(_ kind: CreativeProjectKind, in state: LifeState) -> Bool {
+        guard careerSupports(kind, in: state) else { return false }
+        if let founder = state.career.founder, founder.active {
+            return founder.companyCash >= kind.capitalRequired
+        }
+        return state.cash >= kind.capitalRequired
+    }
+
+    static func evaluation(for kind: CreativeProjectKind, in state: LifeState) -> Evaluation {
+        let chance = min(88, max(15, 48 + (state.career.skill + state.career.performance / 2) / 4
+            + kind.developmentYears * 3 - kind.risk - state.career.burnout / 8))
+        let expectedGross = Int((Double(kind.capitalRequired) * (0.5 + 3.0 * Double(chance) / 100)).rounded())
+        return Evaluation(capital: kind.capitalRequired, developmentYears: kind.developmentYears,
+                          audienceChance: chance, expectedGrossReturn: expectedGross)
+    }
+
+    static func start(_ kind: CreativeProjectKind, state: inout LifeState) -> DomainActionResolution {
+        guard canStart(kind, in: state) else {
+            return DomainActionResolution(headline: "The Project Cannot Start", detail: "This career path or its available capital cannot carry a (kind.title.lowercased()) yet.")
+        }
+        let index = (state.career.creativeProjects?.projects.filter { $0.kind == kind }.count ?? 0) + 1
+        let project = CreativeProject(id: "\(kind.rawValue)-\(state.character.age)-\(index)", kind: kind, startedAge: state.character.age)
+        if var founder = state.career.founder, founder.active {
+            founder.companyCash -= kind.capitalRequired
+            founder.mentalLoad = min(100, founder.mentalLoad + 5)
+            state.career.founder = founder
+        } else {
+            _ = FinanceSystem.transact(.init(amount: -kind.capitalRequired, purpose: .optionalPurchase), state: &state)
+        }
+        if state.career.creativeProjects == nil { state.career.creativeProjects = CreativeProjectState() }
+        state.career.creativeProjects?.projects.append(project)
+        state.career.burnout += 3
+        return DomainActionResolution(headline: "\(kind.title) Enters Development", detail: "$\(kind.capitalRequired) committed. It needs \(kind.developmentYears) development year\(kind.developmentYears == 1 ? "" : "s"); it will remain in progress until you release it.")
+    }
+
+    static func release(_ kind: CreativeProjectKind, state: inout LifeState) -> DomainActionResolution {
+        guard var portfolio = state.career.creativeProjects,
+              let index = portfolio.projects.firstIndex(where: { $0.kind == kind && $0.releasedAge == nil && $0.yearsInDevelopment >= kind.developmentYears }),
+              portfolio.projects[index].yearsInDevelopment >= kind.developmentYears else {
+            return DomainActionResolution(headline: "The Work Is Still In Development", detail: "A (kind.title.lowercased()) needs more development time before release.")
+        }
+        let project = portfolio.projects[index]
+        let chance = min(88, max(15, 48 + (state.career.skill + state.career.performance / 2) / 4
+            + project.yearsInDevelopment * 3 - kind.risk - state.career.burnout / 8))
+        let landed = state.randomStreams.career.next(in: 1...100) <= chance
+        let gross = landed ? kind.capitalRequired * (2 + state.randomStreams.career.next(in: 0...3)) : kind.capitalRequired / 2
+        if var founder = state.career.founder, founder.active {
+            founder.companyCash = max(0, founder.companyCash + gross)
+            founder.founderLegend = min(100, founder.founderLegend + (landed ? 4 : 1))
+            state.career.founder = founder
+        } else {
+            _ = FinanceSystem.transact(.init(amount: gross, purpose: .workEarnings, incomeSource: .special), state: &state)
+        }
+        portfolio.projects[index].releasedAge = state.character.age
+        portfolio.projects[index].lastOutcome = landed ? "Breakout" : "Modest return"
+        portfolio.totalReleases += 1
+        state.career.creativeProjects = portfolio
+        state.career.careerReputation += landed ? 5 : 1
+        state.career.legacyLeverage += landed ? 3 : 1
+        state.career.burnout -= 5
+        return DomainActionResolution(headline: landed ? "The Release Finds Its Audience" : "The Release Earns A Modest Return", detail: "\(kind.title) · audience chance \(chance)% · gross return $\(gross). The project is recorded in your career legacy.")
+    }
+
+    static func advanceYear(state: inout LifeState) -> String? {
+        guard careerIsActive(state), var portfolio = state.career.creativeProjects else { return nil }
+        var advancing: [String] = []
+        for index in portfolio.projects.indices where portfolio.projects[index].releasedAge == nil {
+            portfolio.projects[index].yearsInDevelopment += 1
+            advancing.append("\(portfolio.projects[index].kind.title) \(portfolio.projects[index].yearsInDevelopment)/\(portfolio.projects[index].kind.developmentYears)")
+        }
+        state.career.creativeProjects = portfolio
+        return advancing.isEmpty ? nil : "Projects advanced: " + advancing.joined(separator: ", ")
+    }
+
+    private static func careerIsActive(_ state: LifeState) -> Bool {
+        state.career.specialCareerID == .performance || state.career.diamondSector == .productionCompany
+            || state.career.diamondSector == .videoGames || state.career.occupation == .developer
+    }
+}
+
+struct ConsumerElectronicsState: Codable, Equatable {
+    var products: [ElectronicsProductLine] = []
+}
+
+enum ConsumerElectronicsSystem {
+    struct Evaluation: Equatable {
+        var product: ElectronicsProductKind
+        var startupCapital: Int
+        var demand: Int
+        var expectedAnnualRevenue: Int
+        var expectedOperatingCost: Int
+        var expectedAnnualProfit: Int { expectedAnnualRevenue - expectedOperatingCost }
+        var profitLow: Int { expectedAnnualProfit - max(1_000, abs(expectedAnnualProfit) / 3) }
+        var profitHigh: Int { expectedAnnualProfit + max(1_000, abs(expectedAnnualProfit) / 3) }
+    }
+
+    struct YearOutcome: Equatable {
+        var detail: String
+        var totalProfit: Int
+    }
+
+    static func isElectronicsCompany(_ state: LifeState) -> Bool {
+        state.career.careerClass == .diamond && state.career.diamondSector == .consumerElectronics
+            && FounderSystem.isActive(state.career.founder)
+    }
+
+    static func evaluation(for product: ElectronicsProductKind, in state: LifeState) -> Evaluation {
+        let founder = state.career.founder ?? FounderState()
+        let cost = max(1, EconomyCalculator.essentialCost(state, world: WorldSystem.modifiers(for: state.world)))
+        let startupCapital = cost * product.capitalMonths / 12
+        let demand = min(90, max(5, 55 + founder.vision / 4 + founder.execution / 5 + founder.competitiveMoat / 6 - product.marketRisk))
+        let annualRevenue = product.annualMarket * demand / 55 * (65 + founder.execution / 2) / 100
+        let manufacturing = annualRevenue * product.operatingCostRate / 100
+        let operatingCost = manufacturing + startupCapital / 3
+        return Evaluation(product: product, startupCapital: startupCapital, demand: demand, expectedAnnualRevenue: annualRevenue, expectedOperatingCost: operatingCost)
+    }
+
+    static func canLaunch(_ product: ElectronicsProductKind, in state: LifeState) -> Bool {
+        guard isElectronicsCompany(state), let founder = state.career.founder else { return false }
+        guard !(state.career.consumerElectronics?.products.contains { $0.kind == product } ?? false) else { return false }
+        return founder.companyCash >= evaluation(for: product, in: state).startupCapital
+    }
+
+    static func launch(_ product: ElectronicsProductKind, state: inout LifeState) -> DomainActionResolution {
+        guard canLaunch(product, in: state), var founder = state.career.founder else {
+            return DomainActionResolution(headline: "Product Launch Is Out Of Reach", detail: "The company needs more available capital, or this product is already in its portfolio.")
+        }
+        let evaluation = evaluation(for: product, in: state)
+        founder.companyCash -= evaluation.startupCapital
+        founder.execution += 3
+        founder.mentalLoad += 4
+        founder.clamp()
+        state.career.founder = founder
+        var portfolio = state.career.consumerElectronics ?? ConsumerElectronicsState()
+        portfolio.products.append(ElectronicsProductLine(kind: product, launchedAge: state.character.age, demand: evaluation.demand))
+        state.career.consumerElectronics = portfolio
+        return DomainActionResolution(
+            headline: "\(product.title) Enters Development",
+            detail: "You committed $\(evaluation.startupCapital) to the product. Evaluation estimates annual revenue of $\(evaluation.expectedAnnualRevenue), operating costs of $\(evaluation.expectedOperatingCost), and profit from $\(evaluation.profitLow) to $\(evaluation.profitHigh)."
+        )
+    }
+
+    static func resolveYear(state: inout LifeState) -> YearOutcome? {
+        guard isElectronicsCompany(state), var founder = state.career.founder,
+              var portfolio = state.career.consumerElectronics, !portfolio.products.isEmpty else { return nil }
+        var totalProfit = 0
+        var reports: [String] = []
+        for index in portfolio.products.indices {
+            var line = portfolio.products[index]
+            let evaluation = evaluation(for: line.kind, in: state)
+            let market = state.randomStreams.career.next(in: 70...130)
+            let demandAdjustedRevenue = evaluation.expectedAnnualRevenue * line.demand / max(1, evaluation.demand)
+            let revenue = demandAdjustedRevenue * market / 100
+            let manufacturing = revenue * line.kind.operatingCostRate / 100
+            let profit = revenue - manufacturing - evaluation.startupCapital / 3
+            line.yearsActive += 1; line.lastAnnualRevenue = revenue; line.lastAnnualProfit = profit
+            line.demand = min(100, max(0, line.demand + (market >= 105 ? 3 : (market < 85 ? -4 : 0))))
+            portfolio.products[index] = line
+            totalProfit += profit
+            reports.append("\(line.kind.title): \(profit >= 0 ? "+" : "")$\(profit)")
+        }
+        founder.companyCash = max(0, founder.companyCash + totalProfit)
+        founder.clamp(); state.career.founder = founder; state.career.consumerElectronics = portfolio
+        return YearOutcome(detail: reports.joined(separator: " · "), totalProfit: totalProfit)
+    }
+}
+
+enum FounderSystem {
+    static func isActive(_ founder: FounderState?) -> Bool { founder?.active == true }
+    static func canDecide(_ founder: FounderState?, age: Int) -> Bool {
+        guard let founder, founder.active else { return false }
+        return founder.decisionAge != age || founder.decisionsThisYear < 2
+    }
+
+    static func recover(_ state: inout LifeState) -> DomainActionResolution {
+        guard var founder = state.career.founder, founder.stage == .failed, founder.crisisAge != nil else { return DomainActionResolution() }
+        founder.active = true; founder.stage = .idea; founder.crisisAge = nil
+        founder.execution = max(20, founder.execution - 8); founder.teamHealth = 40
+        founder.mentalLoad = max(35, founder.mentalLoad - 25); founder.clamp(); state.career.founder = founder
+        if var venture = state.career.venture {
+            venture.stage = .idea; venture.companyCash = max(5_000, venture.companyCash)
+            venture.traction = min(10, venture.traction); venture.teamTrust = 40
+            state.career.venture = venture
+        } else {
+            state.career.careerClass = .special
+            state.career.specialCareerID = .entrepreneurship
+            state.career.level = .established
+            state.career.venture = VentureState(seed: state.runSeed ^ UInt64(state.character.age))
+        }
+        state.career.burnout = max(0, state.career.burnout - 12)
+        var result = DomainActionResolution(headline: "You Rebuild On A Smaller Scale", detail: "The company restarts with less capacity. Recovery costs time, and the pressure does not disappear.")
+        result.deltas = EffectResolutionSystem.apply(DeltaSummary(health: 4), state: &state)
+        return result
+    }
+
+    static func exit(_ state: inout LifeState) -> DomainActionResolution {
+        guard var founder = state.career.founder, founder.active else { return DomainActionResolution() }
+        founder.active = false; founder.stage = .exited; founder.founderLegend += founder.execution / 3
+        founder.clamp(); state.career.founder = founder
+        if state.career.careerClass == .diamond {
+            state.career.careerClass = .normal; state.career.diamondSector = nil; state.career.diamondCareerID = nil
+            state.career.level = .established; state.career.lastTransition = .pivoted
+        } else if var venture = state.career.venture, venture.stage != .exited {
+            venture.stage = .exited; state.career.venture = venture
+        }
+        var result = DomainActionResolution(headline: "You Leave The Company", detail: "You ended the founder chapter with legend \(founder.founderLegend). The work remains part of your record.")
+        result.deltas = EffectResolutionSystem.apply(DeltaSummary(love: 2, health: 3), state: &state)
+        return result
+    }
+
+    static func seedIfNeeded(_ career: inout CareerState) {
+        guard career.founder == nil else { return }
+        if let venture = career.venture {
+            let stage: FounderStage = switch venture.stage {
+            case .idea: .idea; case .prototype: .prototype; case .seed: .seed
+            case .growth: .growth; case .scale: .scale; case .exited: .exited; case .failed: .failed
+            }
+            career.founder = .seeded(stage: stage, venture: venture)
+        } else if career.careerClass == .diamond, career.diamondSector != nil {
+            let stage: FounderStage = career.diamondYears == 0 ? .seed : (career.diamondTraction >= 60 ? .growth : .prototype)
+            career.founder = .seeded(stage: stage)
+        }
+    }
+
+    static func syncLegacyLifecycle(state: inout LifeState) {
+        guard var founder = state.career.founder, let venture = state.career.venture else { return }
+        founder.companyCash = venture.companyCash
+        switch venture.stage {
+        case .failed:
+            founder.active = false; founder.stage = .failed
+            founder.crisisAge = founder.crisisAge ?? state.character.age
+        case .exited:
+            founder.active = false; founder.stage = .exited
+        case .idea, .prototype, .seed, .growth, .scale:
+            break
+        }
+        state.career.founder = founder
+    }
+
+    static func perform(_ action: FounderAction, state: inout LifeState) -> DomainActionResolution {
+        seedIfNeeded(&state.career)
+        guard var founder = state.career.founder, founder.active else { return DomainActionResolution() }
+        if action == .aggressiveExpansion && founder.companyCash < 8_000 {
+            return DomainActionResolution(headline: "Expansion Is Out Of Reach", detail: "The company does not have the cash to carry this expansion.")
+        }
+        if action == .keyHire && founder.companyCash < 4_000 {
+            return DomainActionResolution(headline: "The Hire Is Out Of Reach", detail: "The company does not have enough cash for the role.")
+        }
+        let age = state.character.age
+        if founder.decisionAge != age { founder.decisionAge = age; founder.decisionsThisYear = 0 }
+        guard founder.decisionsThisYear < 2 else { return DomainActionResolution() }
+        founder.decisionsThisYear += 1
+        var result = DomainActionResolution()
+        var delta = DeltaSummary()
+        switch action {
+        case .closeMajorDeal:
+            let chance = min(88, max(18, founder.execution + state.career.skill / 4 + state.career.specialMomentum / 12 - founder.mentalLoad / 5))
+            if state.randomStreams.career.next(in: 1...100) <= chance {
+                founder.companyCash += 12_000; founder.execution += 8; founder.competitiveMoat += 5
+                result.headline = "A Major Deal Lands"; result.detail = "The deal brings in cash and strengthens the company's position. The pressure of delivering it raises your workload."
+            } else {
+                founder.execution -= 3; founder.mentalLoad += 7; delta.health = -2
+                result.headline = "The Deal Slips Away"; result.detail = "The buyer walked. You spent time and trust preparing for a deal that did not close."
+            }
+        case .aggressiveExpansion:
+            founder.companyCash -= 8_000; founder.mentalLoad += 12
+            if state.randomStreams.career.next(in: 1...100) <= min(85, founder.execution + founder.vision / 4 + state.career.specialMomentum / 12) {
+                founder.stage = maxStage(founder.stage, .growth); founder.competitiveMoat += 8; founder.execution += 4
+                result.headline = "The Company Expands"; result.detail = "New capacity opens a larger market, but leaves less cash and less room to recover."
+            } else {
+                founder.teamHealth -= 10; founder.culture -= 6; delta.health = -3
+                result.headline = "Expansion Outruns The Team"; result.detail = "The new operation is not ready. The team is carrying the cost of the rushed expansion."
+            }
+        case .keyHire:
+            founder.companyCash -= 4_000; founder.execution += 10; founder.teamHealth += 5; founder.mentalLoad -= 5
+            result.headline = "A Key Hire Joins"; result.detail = "Experienced help gives the company more capacity and takes some decisions off your shoulders."
+        case .cultureReset:
+            founder.culture += 18; founder.teamHealth += 8; founder.execution -= 4; founder.mentalLoad -= 3
+            result.headline = "You Reset The Company Culture"; result.detail = "You addressed the way work gets done. Trust can recover, though progress slows while habits change."
+        case .mediaSpotlight:
+            founder.founderLegend += 12; founder.mentalLoad += 8; founder.competitiveMoat += 3
+            delta.rep = 4; delta.health = -1
+            result.headline = "The Company Gets Attention"; result.detail = "Public attention raises your profile and brings scrutiny to the next result."
+        case .pivotBusiness:
+            founder.vision += 8; founder.teamHealth -= 6; founder.mentalLoad += 5
+            if state.randomStreams.career.next(in: 1...100) <= min(88, founder.vision + founder.execution / 3 + state.career.specialMomentum / 12) {
+                founder.stage = maxStage(founder.stage, .prototype); founder.execution += 4
+                result.headline = "The New Direction Finds A Market"; result.detail = "The pivot creates a credible new opening. The team still has to rebuild around it."
+            } else {
+                founder.execution -= 5; delta.health = -2
+                result.headline = "The Pivot Costs Momentum"; result.detail = "The new direction has not found customers yet, and the reset has worn down the team."
+            }
+        }
+        if var venture = state.career.venture, venture.stage != .failed && venture.stage != .exited {
+            venture.companyCash = founder.companyCash
+            state.career.venture = venture
+        }
+        founder.clamp(); state.career.founder = founder; state.career.burnout += founder.mentalLoad >= 75 ? 3 : 1
+        result.deltas = EffectResolutionSystem.apply(delta, state: &state)
+        return result
+    }
+
+    static func resolveYear(state: inout LifeState) -> FounderYearOutcome? {
+        seedIfNeeded(&state.career)
+        syncLegacyLifecycle(state: &state)
+        guard var founder = state.career.founder, founder.active else { return nil }
+        founder.yearsOperated += 1
+        founder.mentalLoad += founder.stage == .growth || founder.stage == .scale ? 7 : 4
+        let score = founder.execution + founder.teamHealth / 3 + founder.competitiveMoat / 4 - founder.mentalLoad / 3
+        if score >= 78 { founder.stage = maxStage(founder.stage, .growth); founder.competitiveMoat += 3 }
+        else if score >= 58 { founder.stage = maxStage(founder.stage, .seed); founder.execution += 2 }
+        else { founder.teamHealth -= 4; founder.mentalLoad += 4 }
+        let consequence: FounderYearOutcome
+        let electronicsInsolvent = state.career.diamondSector == .consumerElectronics && founder.companyCash == 0
+        if founder.teamHealth <= 8 || founder.mentalLoad >= 96 || electronicsInsolvent {
+            founder.crisisAge = state.character.age
+            founder.active = false; founder.stage = .failed
+            if var venture = state.career.venture, venture.stage != .exited {
+                venture.stage = .failed
+                state.career.venture = venture
+            }
+            if state.career.careerClass == .diamond {
+                state.career.careerClass = .normal
+                state.career.level = .unemployed
+                state.career.diamondSector = nil
+                state.career.diamondCareerID = nil
+                state.flags.hasJob = false
+            }
+            let cause = electronicsInsolvent ? "The product portfolio exhausted its available capital." : "The team or your health reached a breaking point."
+            consequence = FounderYearOutcome(headline: "The Company Cannot Continue", detail: "\(cause) The venture is over; rebuilding will take time.", health: -6, relationship: -4)
+        } else {
+            consequence = FounderYearOutcome(headline: "The Founder Year Closes", detail: "\(founder.stage.rawValue.capitalized) stage · company cash $\(founder.companyCash) · execution \(founder.execution) · team health \(founder.teamHealth) · mental load \(founder.mentalLoad).", health: founder.mentalLoad >= 75 ? -3 : -1, relationship: founder.mentalLoad >= 75 ? -2 : -1)
+        }
+        founder.clamp(); state.career.founder = founder
+        return consequence
+    }
+
+    static func maxStage(_ lhs: FounderStage, _ rhs: FounderStage) -> FounderStage {
+        let order: [FounderStage] = [.idea, .prototype, .seed, .growth, .scale, .exited, .failed]
+        return (order.firstIndex(of: lhs) ?? 0) < (order.firstIndex(of: rhs) ?? 0) ? rhs : lhs
     }
 }
 
@@ -312,8 +1149,21 @@ struct VentureState: Codable, Equatable {
     var pendingOffer: VentureOffer?
     var decisionsThisYear = 0
     var decisionAge = -1
+    /// Set when severe founder burnout requires a recovery-or-push decision.
+    /// Optional so saves created before this choice existed still decode.
+    var burnoutCrisisAge: Int?
     var random: SeededRandom
     init(seed: UInt64) { random = SeededRandom(seed: seed) }
+    var runwayMonths: Int {
+        let burn = max(1, annualBurn)
+        let wholeYears = companyCash / burn
+        let remainder = companyCash % burn
+        if wholeYears > Int.max / 12 { return Int.max }
+        return wholeYears * 12 + remainder * 12 / burn
+    }
+    var valuationCashComponent: Int { companyCash }
+    var valuationTractionComponent: Int { traction * traction * 600 }
+    var estimatedValue: Int { valuationCashComponent + valuationTractionComponent }
     mutating func clamp() {
         companyCash = max(0, companyCash); annualBurn = min(20_000, max(500, annualBurn))
         traction = min(100, max(0, traction)); teamTrust = min(100, max(0, teamTrust))
@@ -321,17 +1171,34 @@ struct VentureState: Codable, Equatable {
         decisionsThisYear = min(2, max(0, decisionsThisYear))
     }
 }
-enum VentureCommand: Equatable { case pivot, hireAdvisor, cutBurn, acceptOffer, declineOffer }
+enum VentureCommand: Equatable { case pivot, hireAdvisor, cutBurn, acceptOffer, declineOffer, recoverFromBurnout, pushThroughBurnout }
 struct VentureYearOutcome: Equatable {
     var headline: String
     var detail: String
     var health: Int = 0
     var relationship: Int = 0
+    var ownerDraw: Int = 0
+    var burnoutDelta: Int = 0
+    var burnoutPressure: Int = 0
 }
 enum VentureSystem {
-    static func decide(_ command: VentureCommand, venture: inout VentureState, age: Int) -> VentureYearOutcome? {
+    static func decide(_ command: VentureCommand, venture: inout VentureState, age: Int, burnout: Int = 0) -> VentureYearOutcome? {
         if venture.decisionAge != age { venture.decisionAge = age; venture.decisionsThisYear = 0 }
         guard venture.decisionsThisYear < 2 else { return nil }
+        if command == .recoverFromBurnout {
+            guard venture.burnoutCrisisAge != nil else { return nil }
+            venture.burnoutCrisisAge = nil
+            venture.decisionsThisYear += 1
+            return .init(headline: "You Took A Step Back", detail: "You gave the work room to continue without asking your body to carry the whole company.", health: 3, relationship: 1, burnoutDelta: -20)
+        }
+        if command == .pushThroughBurnout {
+            guard venture.burnoutCrisisAge != nil else { return nil }
+            venture.burnoutCrisisAge = nil
+            venture.decisionsThisYear += 1
+            venture.traction = min(100, venture.traction + 3)
+            venture.teamTrust = max(0, venture.teamTrust - 5)
+            return .init(headline: "You Pushed Through The Warning", detail: "The company gained a little ground. Your health and the team's trust paid for it.", health: -5, relationship: -3, burnoutDelta: 5)
+        }
         venture.decisionsThisYear += 1
         switch command {
         case .pivot:
@@ -353,29 +1220,63 @@ enum VentureSystem {
         case .declineOffer:
             guard venture.pendingOffer != nil else { return nil }; venture.pendingOffer = nil
             return .init(headline: "You Turned Down The Offer", detail: "You kept control and accepted the risk of continuing.")
+        case .recoverFromBurnout, .pushThroughBurnout:
+            return nil
         }
     }
-    static func resolveYear(venture: inout VentureState, age: Int, talent: SpecialTalent?, drive: Int = 50, riskTolerance: Int = 50, policy: WorldModifierSnapshot) -> VentureYearOutcome? {
+    static func resolveYear(venture: inout VentureState, age: Int, talent: SpecialTalent?, drive: Int = 50, riskTolerance: Int = 50, burnout: Int = 0, policy: WorldModifierSnapshot) -> VentureYearOutcome? {
         guard venture.stage != .failed && venture.stage != .exited else { return nil }
         if let offer = venture.pendingOffer, age > offer.expiresAtAge { venture.pendingOffer = nil }
         venture.companyCash = max(0, venture.companyCash - Int((Double(venture.annualBurn) * policy.livingCostMultiplier).rounded()))
+        let priorTraction = venture.traction
         let skill = talent == .entrepreneurial ? 12 : 0
         let roll = venture.random.next(in: 0...99)
         let opportunity = 42 + skill + (drive - 50) / 10 + Int((policy.incomeMultiplier - 1) * 50)
-        venture.traction = min(100, max(0, venture.traction + (roll < opportunity ? 7 : -3)))
-        if venture.companyCash == 0 { venture.stage = .failed; return .init(headline: "The Company Ran Out Of Cash", detail: "The runway ended before the business could support itself.", health: -5, relationship: -3) }
+        let tractionGain = burnout >= 75 ? 3 : (burnout >= 50 ? 5 : 7)
+        venture.traction = min(100, max(0, venture.traction + (roll < opportunity ? tractionGain : -3)))
+        if burnout >= 75 { venture.teamTrust = max(0, venture.teamTrust - 2) }
+        if venture.companyCash == 0 { venture.stage = .failed; return .init(headline: "The Company Ran Out Of Cash", detail: "The runway ended before the business could support itself.", health: -5, relationship: -3, burnoutPressure: 12) }
         if venture.traction >= 25 && venture.stage == .idea { venture.stage = .prototype }
         else if venture.traction >= 42 && venture.stage == .prototype { venture.stage = .seed }
         else if venture.traction >= 60 && venture.stage == .seed { venture.stage = .growth }
         else if venture.traction >= 78 && venture.stage == .growth { venture.stage = .scale }
-        venture.valuation = max(0, venture.companyCash + venture.traction * venture.traction * 600)
+        let ownerDraw = ownerDraw(for: venture)
+        venture.companyCash -= ownerDraw
+        venture.valuation = venture.estimatedValue
         if venture.stage == .growth && roll < max(2, 7 + (riskTolerance - 50) / 10) {
             let amount = max(25_000, venture.valuation * venture.founderEquity / 100)
             venture.pendingOffer = VentureOffer(id: "venture-\(age)-\(roll)", headline: "An Acquisition Offer Arrived", amount: amount, expiresAtAge: age + 1)
-            venture.clamp(); return .init(headline: "An Acquisition Offer Arrived", detail: "A buyer offered $\(amount). Accept it or let the offer expire.", health: -2, relationship: -1)
+            venture.clamp(); return .init(headline: "An Acquisition Offer Arrived", detail: "A buyer offered $\(amount). Accept it or let the offer expire.", health: -2, relationship: -1, ownerDraw: ownerDraw)
         }
         venture.clamp()
-        return .init(headline: "The Venture Year Closed", detail: "Traction \(venture.traction) · runway \(venture.companyCash / max(1, venture.annualBurn)) years · value estimate $\(venture.valuation)", health: -1, relationship: -1)
+        let drawDetail = ownerDraw > 0 ? " Owner draw: $\(ownerDraw)." : ""
+        let venturePressure = (venture.traction < priorTraction ? 7 : 0) + (venture.runwayMonths < 6 ? 4 : (venture.runwayMonths < 12 ? 2 : 0))
+        return .init(headline: "The Venture Year Closed", detail: "Traction \(venture.traction) · runway \(venture.runwayMonths) months · value estimate $\(venture.valuation).\(drawDetail)", health: -1, relationship: -1, ownerDraw: ownerDraw, burnoutPressure: venturePressure)
+    }
+
+    static func ownerDraw(for venture: VentureState) -> Int {
+        let months = venture.runwayMonths
+        let proposed = months >= 18 && venture.traction >= 55 ? 30_000
+            : months >= 12 && venture.traction >= 40 ? 15_000
+            : months >= 6 && venture.traction >= 25 ? 5_000
+            : 0
+        return min(proposed, venture.companyCash)
+    }
+
+    /// A light venture pauses while a diamond company is the active path.
+    static func advanceIfActive(in state: inout LifeState, policy: WorldModifierSnapshot) -> VentureYearOutcome? {
+        guard state.career.careerClass != .diamond, var venture = state.career.venture else { return nil }
+        let outcome = resolveYear(
+            venture: &venture,
+            age: state.character.age,
+            talent: state.personality.talent,
+            drive: state.personality.current.drive,
+            riskTolerance: state.personality.current.riskTolerance,
+            burnout: state.career.burnout,
+            policy: policy
+        )
+        state.career.venture = venture
+        return outcome
     }
 }
 
@@ -476,14 +1377,28 @@ struct CareerState: Codable, Equatable {
     /// existing Special careers are migrated to the generic pathway.
     var specialCareerID: SpecialCareerID?
     var diamondCareerID: DiamondCareerID?
+    var diamondSector: DiamondSector?
+    var diamondUndercapitalized = false
+    var diamondUnprovenCapital = false
+    var diamondAcquired = false
+    var diamondYears = 0
+    var diamondRunway = 0
+    var diamondHeat = 0
+    var diamondTraction = 0
     var lastTransition: CareerTransition = .started
     var activeSituation: CareerSituation?
     var resolvedSituations: [ResolvedSituation] = []
     /// Crime remains a Career specialization rather than a new top-level tab.
     var criminalPath: CriminalPathState?
+    var lawEnforcement: LawEnforcementState?
     var venture: VentureState?
+    var founder: FounderState?
+    var consumerElectronics: ConsumerElectronicsState?
+    var creativeProjects: CreativeProjectState?
+    /// Political office progression is Career-owned; PoliticsSystem owns its resolution.
+    var politics: PoliticsState?
 
-    var annualIncome: Int { EconomyPolicy.salary(self) }
+    var annualIncome: Int { politics.map { $0.active ? $0.office.annualSalary : EconomyPolicy.salary(self) } ?? EconomyPolicy.salary(self) }
     var rank: CareerRank {
         switch level {
         case .unemployed: .unranked
@@ -516,15 +1431,23 @@ struct CareerState: Codable, Equatable {
         unemploymentDuration = max(0, unemploymentDuration)
         specialMomentum = essentialBound(specialMomentum)
         legacyLeverage = essentialBound(legacyLeverage)
+        diamondYears = max(0, diamondYears)
+        diamondRunway = max(0, diamondRunway)
+        diamondHeat = essentialBound(diamondHeat)
+        diamondTraction = essentialBound(diamondTraction)
         venture?.clamp()
+        founder?.clamp()
+        lawEnforcement?.clamp()
+        politics?.clamp()
         resolvedSituations = Array(resolvedSituations.prefix(4))
     }
 }
 
 extension CareerState {
     enum CodingKeys: String, CodingKey {
-        case careerClass, track, occupation, level, performance, skill, credentialProgress, promotionProgress, negotiationLeverage, workload, focus, focusProgress, benefits, paidLeaveDays, mentorship, retirementReadiness, careerReputation, referenceStrength, workplace, security, burnout, tenure, unemploymentDuration, specialMomentum, legacyLeverage, specialCareerID, diamondCareerID, lastTransition
-        case activeSituation, resolvedSituations, criminalPath, venture
+        case careerClass, track, occupation, level, performance, skill, credentialProgress, promotionProgress, negotiationLeverage, workload, focus, focusProgress, benefits, paidLeaveDays, mentorship, retirementReadiness, careerReputation, referenceStrength, workplace, security, burnout, tenure, unemploymentDuration, specialMomentum, legacyLeverage, specialCareerID, diamondCareerID
+        case diamondSector, diamondUndercapitalized, diamondUnprovenCapital, diamondAcquired, diamondYears, diamondRunway, diamondHeat, diamondTraction, lastTransition
+        case activeSituation, resolvedSituations, criminalPath, lawEnforcement, venture, founder, consumerElectronics, creativeProjects, politics
     }
 
     init(from decoder: Decoder) throws {
@@ -557,11 +1480,25 @@ extension CareerState {
         legacyLeverage = try c.decodeIfPresent(Int.self, forKey: .legacyLeverage) ?? 0
         specialCareerID = try c.decodeIfPresent(SpecialCareerID.self, forKey: .specialCareerID)
         diamondCareerID = try c.decodeIfPresent(DiamondCareerID.self, forKey: .diamondCareerID)
+        diamondSector = try c.decodeIfPresent(DiamondSector.self, forKey: .diamondSector)
+        diamondUndercapitalized = try c.decodeIfPresent(Bool.self, forKey: .diamondUndercapitalized) ?? false
+        diamondUnprovenCapital = try c.decodeIfPresent(Bool.self, forKey: .diamondUnprovenCapital) ?? false
+        diamondAcquired = try c.decodeIfPresent(Bool.self, forKey: .diamondAcquired) ?? false
+        diamondYears = try c.decodeIfPresent(Int.self, forKey: .diamondYears) ?? 0
+        diamondRunway = try c.decodeIfPresent(Int.self, forKey: .diamondRunway) ?? 0
+        diamondHeat = try c.decodeIfPresent(Int.self, forKey: .diamondHeat) ?? 0
+        diamondTraction = try c.decodeIfPresent(Int.self, forKey: .diamondTraction) ?? 0
         lastTransition = try c.decodeIfPresent(CareerTransition.self, forKey: .lastTransition) ?? .started
         activeSituation = try c.decodeIfPresent(CareerSituation.self, forKey: .activeSituation)
         resolvedSituations = try c.decodeIfPresent([ResolvedSituation].self, forKey: .resolvedSituations) ?? []
         criminalPath = try c.decodeIfPresent(CriminalPathState.self, forKey: .criminalPath)
+        lawEnforcement = try c.decodeIfPresent(LawEnforcementState.self, forKey: .lawEnforcement)
         venture = try c.decodeIfPresent(VentureState.self, forKey: .venture)
+        founder = try c.decodeIfPresent(FounderState.self, forKey: .founder)
+        consumerElectronics = try c.decodeIfPresent(ConsumerElectronicsState.self, forKey: .consumerElectronics)
+        creativeProjects = try c.decodeIfPresent(CreativeProjectState.self, forKey: .creativeProjects)
+        politics = try c.decodeIfPresent(PoliticsState.self, forKey: .politics)
+        FounderSystem.seedIfNeeded(&self)
         clamp()
     }
 }
@@ -978,21 +1915,34 @@ enum CareerActionEffect: String, Codable {
     case chooseElectrician, choosePlumber, chooseMechanic, chooseConstructionWorker
     case chooseTeacher, chooseNurse, chooseCaregiver, chooseRestaurantManager
     case chooseDesigner, chooseDeveloper, chooseConsultant, chooseIndependentContractor
-    case partTime, enterSpecial, enterDiamond
+    case partTime, enterSpecial, enterPerformance, enterPolitics, enterDiamond, enterVideoGameHouse, enterElectronicsHouse, enterCarMaker, enterSportsTeam, enterProductionCompany, acquireDiamondCompany, delegateOneThing, takeSickDay, askPartnerForHelp
+    case founderCloseMajorDeal, founderAggressiveExpansion, founderKeyHire, founderCultureReset, founderMediaSpotlight, founderPivotBusiness, founderRecoverCompany, founderExitCompany
+    case launchPhoneProduct, launchComputerProduct, launchTabletProduct, launchConsoleProduct, launchWatchProduct, launchHeadsetProduct, launchAudioProduct
+    case startMovieProject, startTVSeasonProject, startSongProject, startAlbumProject, startGameProject
+    case releaseMovieProject, releaseTVSeasonProject, releaseSongProject, releaseAlbumProject, releaseGameProject
 }
 enum FinanceActionEffect: String, Codable {
     case budget, payDebt, retirement, buyHome, sellOrDownsize, previewWorkout
-    case creditExtraWork, creditSideHustle, openWorkout
+    case creditExtraWork, creditSideHustle, openWorkout, negotiateOnePayment
 }
-enum FamilyActionEffect: String, Codable { case commit, marry, separate, chooseChildfree, planFamily, parent, caregive }
-enum HealthActionEffect: String, Codable { case seekCare, therapy, manage, preventive, cutBack }
+enum FamilyActionEffect: String, Codable { case commit, marry, separate, chooseChildfree, planFamily, parent, caregive, askFamilyQuietly, callChildWithoutAdvice, sendMoneyQuietly }
+enum HealthActionEffect: String, Codable {
+    case seekCare, therapy, manage, preventive, cutBack
+    case buildHealthyRoutine, trainHard, skipSleepForWork, mentalHealthDay, bingeDrink
+}
 enum EducationActionEffect: String, Codable {
     case focusGrades, findYourPeople, commitActivity, helpAtHome
     case openCollegeOffers, openRecoveryOffers
 }
 
+enum AthleteActionEffect: String, Codable {
+    case openSportPicker, extraPractice, filmStudy, strengthWork
+    case playForCoach, protectBody, balanceSportsAndSchool
+}
+
 struct DomainActionEffects: Codable, Equatable {
     var education: EducationActionEffect? = nil
+    var athlete: AthleteActionEffect? = nil
     var career: CareerActionEffect?
     var finance: FinanceActionEffect?
     var family: FamilyActionEffect?
@@ -1003,6 +1953,7 @@ struct DomainActionResolution: Equatable {
     var deltas = DeltaSummary()
     var headline: String?
     var detail: String?
+    var politicalFindingSeverity: Int?
 }
 
 enum CareerOpportunitySystem {
@@ -1018,22 +1969,47 @@ enum CareerOpportunitySystem {
         return nil
     }
 
-    static func diamondEligibilityIssue(in state: LifeState) -> String? {
-        let definition = CareerOpportunityCatalog.diamondDefinition(for: .institutionBuilder)
-        for gate in definition.gates {
-            switch gate {
-            case .specialCareer:
-                guard state.career.careerClass == .special else { return "Requires a proven Special career" }
-                guard state.career.level == .established || state.career.level == .senior else { return "Requires an established Special career" }
-            case .capital(let amount):
-                guard state.cash >= amount else { return "Requires $\(amount) in capital" }
-            case .reputation(let amount):
-                guard state.stats.rep >= amount else { return "Requires reputation \(amount)" }
-            case .specialMomentum(let amount):
-                guard state.career.specialMomentum >= amount else { return "Requires Special momentum \(amount)" }
-            }
-        }
+    static func performanceEligibilityIssue(in state: LifeState) -> String? {
+        if let issue = rankedRecordIssue(in: state) { return issue }
+        guard state.education.activity == .arts else { return "Requires an arts record" }
         return nil
+    }
+
+    private static func rankedRecordIssue(in state: LifeState) -> String? {
+        guard state.career.careerClass == .normal else { return "Requires a normal career foundation" }
+        guard state.career.level == .established || state.career.level == .senior else { return "Requires an established career" }
+        guard state.career.performance >= CareerPolicy.specialMinimumPerformance else { return "Requires performance \(CareerPolicy.specialMinimumPerformance)" }
+        guard state.stats.rep >= CareerPolicy.specialMinimumReputation else { return "Requires reputation \(CareerPolicy.specialMinimumReputation)" }
+        return nil
+    }
+
+    static func diamondEligibilityIssue(in state: LifeState) -> String? {
+        if state.career.careerClass == .diamond { return "You already run a diamond company" }
+        if DiamondFounderSystem.preferredStart(in: state) != nil { return nil }
+        return "Requires a lean runway or a special-career record"
+    }
+
+    static func diamondEligibilityIssue(in state: LifeState, sector: DiamondSector) -> String? {
+        if state.career.careerClass == .diamond { return "You already run a diamond company" }
+        if DiamondFounderSystem.terms(for: sector, in: state, acquired: false) != nil { return nil }
+        switch sector.livedPath {
+        case .athlete where !DiamondFounderSystem.livedPathMatches(.athlete, in: state):
+            return "Requires an athlete career"
+        case .performance where !DiamondFounderSystem.livedPathMatches(.performance, in: state):
+            return "Requires a performance career"
+        case .athlete:
+            return "Requires a heavy runway or a proven athlete record"
+        case .performance:
+            return "Requires a moderate runway or a proven performance record"
+        case nil:
+            return "Requires a \(sector.costTier.title) runway or a special-career record"
+        }
+    }
+
+    static func diamondAcquireIssue(in state: LifeState) -> String? {
+        if state.career.careerClass == .diamond { return "You already run a diamond company" }
+        if DiamondFounderSystem.preferredAcquisition(in: state) != nil { return nil }
+        return "Acquire a company requires a heavier runway"
     }
 }
 
@@ -1287,6 +2263,51 @@ enum CareerSystem {
             state.career.performance -= 3
             LifeThreadSystem.stabilize(kind: .burnout, source: .career, amount: 2, state: &state)
             result.deltas = EffectResolutionSystem.apply(DeltaSummary(play: 4), state: &state)
+        case .delegateOneThing:
+            state.career.workload -= 14
+            state.career.burnout -= 5
+            state.career.performance -= 2
+            result.headline = "You Let Someone Else Carry One Task"
+            result.detail = "The work kept moving, but your capacity no longer had to cover every part of it."
+        case .takeSickDay:
+            guard state.career.paidLeaveDays >= 1 else { break }
+            state.career.paidLeaveDays -= 1
+            state.career.workload -= 10
+            state.career.burnout -= 12
+            state.career.performance -= 2
+            LifeThreadSystem.stabilize(kind: .burnout, source: .career, amount: 2, state: &state)
+            result.headline = "You Took The Day Your Body Needed"
+            result.detail = "One paid day came off the balance. Your body got a chance to catch up."
+        case .askPartnerForHelp:
+            state.career.workload -= 8
+            state.career.burnout -= 3
+            result.headline = "You Shared The Load"
+            result.detail = "Your partner took one practical task off your week."
+        case .founderCloseMajorDeal: result = FounderSystem.perform(.closeMajorDeal, state: &state)
+        case .founderAggressiveExpansion: result = FounderSystem.perform(.aggressiveExpansion, state: &state)
+        case .founderKeyHire: result = FounderSystem.perform(.keyHire, state: &state)
+        case .founderCultureReset: result = FounderSystem.perform(.cultureReset, state: &state)
+        case .founderMediaSpotlight: result = FounderSystem.perform(.mediaSpotlight, state: &state)
+        case .founderPivotBusiness: result = FounderSystem.perform(.pivotBusiness, state: &state)
+        case .founderRecoverCompany: result = FounderSystem.recover(&state)
+        case .founderExitCompany: result = FounderSystem.exit(&state)
+        case .launchPhoneProduct: result = ConsumerElectronicsSystem.launch(.phone, state: &state)
+        case .launchComputerProduct: result = ConsumerElectronicsSystem.launch(.computer, state: &state)
+        case .launchTabletProduct: result = ConsumerElectronicsSystem.launch(.tablet, state: &state)
+        case .launchConsoleProduct: result = ConsumerElectronicsSystem.launch(.console, state: &state)
+        case .launchWatchProduct: result = ConsumerElectronicsSystem.launch(.watch, state: &state)
+        case .launchHeadsetProduct: result = ConsumerElectronicsSystem.launch(.headset, state: &state)
+        case .launchAudioProduct: result = ConsumerElectronicsSystem.launch(.audio, state: &state)
+        case .startMovieProject: result = CreativeProjectSystem.start(.movie, state: &state)
+        case .startTVSeasonProject: result = CreativeProjectSystem.start(.tvSeason, state: &state)
+        case .startSongProject: result = CreativeProjectSystem.start(.song, state: &state)
+        case .startAlbumProject: result = CreativeProjectSystem.start(.album, state: &state)
+        case .startGameProject: result = CreativeProjectSystem.start(.game, state: &state)
+        case .releaseMovieProject: result = CreativeProjectSystem.release(.movie, state: &state)
+        case .releaseTVSeasonProject: result = CreativeProjectSystem.release(.tvSeason, state: &state)
+        case .releaseSongProject: result = CreativeProjectSystem.release(.song, state: &state)
+        case .releaseAlbumProject: result = CreativeProjectSystem.release(.album, state: &state)
+        case .releaseGameProject: result = CreativeProjectSystem.release(.game, state: &state)
         case .partTime:
             state.career.careerClass = .partTime
             state.career.specialCareerID = nil
@@ -1304,27 +2325,63 @@ enum CareerSystem {
             state.career.specialCareerID = .entrepreneurship
             _ = FinanceSystem.transact(.init(amount: -10_000, purpose: .optionalPurchase), state: &state)
             state.career.venture = VentureState(seed: state.runSeed ^ UInt64(state.character.age))
+            state.career.founder = .seeded(venture: state.career.venture)
             state.career.diamondCareerID = nil
             state.career.specialMomentum = 15
             state.career.security = min(state.career.security, 40)
             state.career.burnout += 8
             result.headline = "Your Career Became The Arena"
             result.detail = "Talent and record earned entry. Results still decide whether the opening lasts."
+        case .enterPerformance:
+            guard CareerOpportunitySystem.performanceEligibilityIssue(in: state) == nil else { break }
+            beginLivedSpecial(.performance, state: &state)
+            result.headline = "The Work Moved Onstage"
+            result.detail = "The arts record opened a performance career. A studio still has to be earned."
+        case .enterPolitics:
+            guard PoliticsSystem.entryIssue(in: state) == nil else { break }
+            result = PoliticsSystem.enter(state: &state)
         case .enterDiamond:
-            // The registry commits the required capital before domain effects
-            // resolve, so only re-check the career record here. Availability
-            // already verifies the pre-action cash balance.
-            guard CareerOpportunitySystem.diamondEligibilityIssue(in: state) == nil else { break }
-            state.career.careerClass = .diamond
-            state.career.diamondCareerID = .institutionBuilder
-            state.career.legacyLeverage = 10
-            state.career.burnout += 15
-            result.headline = "You Began Building An Institution"
-            result.detail = "This is no longer only a job. Capital, reputation, and the life around the work are now at risk."
+            guard let sector = DiamondFounderSystem.preferredStart(in: state),
+                  let terms = DiamondFounderSystem.terms(for: sector, in: state, acquired: false) else { break }
+            result = DiamondFounderSystem.apply(terms, state: &state)
+            state.career.founder = .seeded(stage: .seed, companyCash: max(10_000, terms.stake))
+        case .enterSportsTeam:
+            guard let terms = DiamondFounderSystem.terms(for: .teamOwnership, in: state, acquired: false) else { break }
+            result = DiamondFounderSystem.apply(terms, state: &state)
+            state.career.founder = .seeded(stage: .seed, companyCash: max(10_000, terms.stake))
+        case .enterProductionCompany:
+            guard let terms = DiamondFounderSystem.terms(for: .productionCompany, in: state, acquired: false) else { break }
+            result = DiamondFounderSystem.apply(terms, state: &state)
+            state.career.founder = .seeded(stage: .seed, companyCash: max(10_000, terms.stake))
+        case .enterVideoGameHouse:
+            guard let terms = DiamondFounderSystem.terms(for: .videoGames, in: state, acquired: false) else { break }
+            result = DiamondFounderSystem.apply(terms, state: &state)
+            state.career.founder = .seeded(stage: .seed, companyCash: max(10_000, terms.stake))
+        case .enterElectronicsHouse:
+            guard let terms = DiamondFounderSystem.terms(for: .consumerElectronics, in: state, acquired: false) else { break }
+            result = DiamondFounderSystem.apply(terms, state: &state)
+            state.career.founder = .seeded(stage: .seed, companyCash: max(10_000, terms.stake))
+        case .enterCarMaker:
+            guard let terms = DiamondFounderSystem.terms(for: .carManufacturing, in: state, acquired: false) else { break }
+            result = DiamondFounderSystem.apply(terms, state: &state)
+            state.career.founder = .seeded(stage: .seed, companyCash: max(10_000, terms.stake))
+        case .acquireDiamondCompany:
+            guard let sector = DiamondFounderSystem.preferredAcquisition(in: state),
+                  let terms = DiamondFounderSystem.terms(for: sector, in: state, acquired: true) else { break }
+            result = DiamondFounderSystem.apply(terms, state: &state)
         }
         state.career.clamp()
         state.flags.hasJob = state.career.level.isEmployed
         return result
+    }
+
+    private static func beginLivedSpecial(_ id: SpecialCareerID, state: inout LifeState) {
+        state.career.careerClass = .special
+        state.career.specialCareerID = id
+        state.career.diamondCareerID = nil
+        state.career.specialMomentum = 15
+        state.career.security = min(state.career.security, 40)
+        state.career.burnout += 8
     }
 
     static func jobSearchChance(state: LifeState, world: WorldModifierSnapshot) -> Int {
@@ -1345,7 +2402,7 @@ enum CareerSystem {
         let legalPressure = YearContext(state: state, world: policy).pressure(on: .career, from: .legal)
         let illnessPressure = YearContext(state: state, world: policy).pressure(on: .career, from: .health)
         let familyPressure = YearContext(state: state, world: policy).pressure(on: .career, from: .family)
-        if state.lifeStage == .legacy, state.career.level.isEmployed {
+        if state.lifeStage == .legacy, state.career.level.isEmployed, state.career.politics?.active != true {
             state.career.level = .retired
             state.career.lastTransition = .retired
             state.flags.hasJob = false
@@ -1358,6 +2415,10 @@ enum CareerSystem {
             result.bullets += crime.bullets
             result.notes += crime.notes
             result.consequences += crime.consequences
+            let police = LawEnforcementSystem.resolveYear(career: &state.career, drugPressure: &state.world.drugPressure, roll: 100, age: state.character.age)
+            result.bullets += police.bullets
+            result.notes += police.notes
+            result.consequences += police.consequences
             return result
         }
         if state.career.level.isEmployed {
@@ -1387,33 +2448,41 @@ enum CareerSystem {
             }
             state.aggregates.yearsWorked += 1
             state.career.security += policy.securityDrift
-            let burnout: Int = switch state.career.track { case .office: 4; case .trades: 3; case .careService: 5; case .freelance: 2; case .undecided: 2 }
-            state.career.burnout += burnout
             switch state.career.careerClass {
             case .normal:
                 break
             case .partTime:
-                state.career.burnout -= 4
                 state.career.performance -= 1
                 result.bullets.append("Part-time work left room outside the job")
             case .special:
+                if state.career.lawEnforcement != nil || state.career.politics?.active == true { break }
                 let landed = state.randomStreams.career.next(in: 1...100) <= max(25, state.career.performance)
                 state.career.specialMomentum += landed ? 8 : -6
                 state.career.security += landed ? 1 : -4
-                state.career.burnout += 4
                 result.deltas.rep += landed ? 2 : -1
                 result.bullets.append(landed ? "Special career momentum grew" : "Special career momentum slipped")
             case .diamond:
-                let held = state.randomStreams.career.next(in: 1...100) <= max(20, state.career.performance - state.career.burnout / 4)
-                state.career.legacyLeverage += held ? 7 : -9
-                state.career.security += held ? 1 : -7
-                state.career.burnout += 7
-                result.deltas.rep += held ? 3 : -4
-                result.bullets.append(held ? "The institution gained leverage" : "The institution absorbed a public setback")
+                if state.career.diamondSector != nil, state.career.diamondYears == 0 {
+                    let roll = state.randomStreams.career.next(in: 1...100)
+                    let year = DiamondFounderSystem.resolveFirstYear(state: &state, roll: roll)
+                    result.bullets.append(year.bullet)
+                    if let note = year.note { result.notes.append(note) }
+                } else if state.career.founder?.active == true {
+                    state.career.diamondYears += 1
+                } else {
+                    let held = state.randomStreams.career.next(in: 1...100) <= max(20, state.career.performance - state.career.burnout / 4)
+                    state.career.legacyLeverage += held ? 7 : -9
+                    state.career.security += held ? 1 : -7
+                    result.deltas.rep += held ? 3 : -4
+                    result.bullets.append(held ? "The institution gained leverage" : "The institution absorbed a public setback")
+                    if state.career.diamondSector != nil { state.career.diamondYears += 1 }
+                }
             }
-            if state.career.track == .trades { result.deltas.health -= 2 }
-            if state.career.track == .careService { result.deltas.love += 1; result.deltas.rep += 1 }
-            if state.career.track == .freelance { state.career.security -= 4 }
+            if state.career.politics?.active != true {
+                if state.career.track == .trades { result.deltas.health -= 2 }
+                if state.career.track == .careService { result.deltas.love += 1; result.deltas.rep += 1 }
+                if state.career.track == .freelance { state.career.security -= 4 }
+            }
             if state.career.burnout >= 75 {
                 result.consequences.append(contentsOf: [
                     DomainConsequence(
@@ -1440,7 +2509,7 @@ enum CareerSystem {
                 + max(0, 5 - state.career.workplace.stability / 20)
                 + (state.career.track == .freelance ? 4 : 0)
             let layoffRisk = min(35, max(0, Int((Double(baseRisk) * policy.layoffRiskMultiplier).rounded())))
-            if state.character.age >= 30, state.career.tenure >= 3, state.randomStreams.career.next(in: 1...100) <= layoffRisk {
+            if state.career.lawEnforcement == nil, state.career.politics?.active != true, state.character.age >= 30, state.career.tenure >= 3, state.randomStreams.career.next(in: 1...100) <= layoffRisk {
                 state.career.level = .unemployed; state.career.lastTransition = .laidOff; state.career.unemploymentDuration = 1
                 result.consequences.append(DomainConsequence(
                     source: .career, target: .finance, kind: .layoff, magnitude: .major,
@@ -1465,6 +2534,14 @@ enum CareerSystem {
         result.bullets += crime.bullets
         result.notes += crime.notes
         result.consequences += crime.consequences
+        if state.career.lawEnforcement != nil {
+            let eligible = state.career.lawEnforcement.map { LawEnforcementSystem.promotionEligible($0) } ?? false
+            let roll = eligible ? state.randomStreams.career.next(in: 1...100) : 0
+            let police = LawEnforcementSystem.resolveYear(career: &state.career, drugPressure: &state.world.drugPressure, roll: roll, age: state.character.age)
+            result.bullets += police.bullets
+            result.notes += police.notes
+            result.consequences += police.consequences
+        }
         state.career.clamp(); return result
     }
 
@@ -1551,6 +2628,10 @@ enum HouseholdFinanceSystem {
         var result = DomainActionResolution()
         switch effect {
         case .previewWorkout, .openWorkout: break
+        case .negotiateOnePayment:
+            FinanceSystem.requestHardshipExtension(state: &state)
+            result.headline = "One Payment Got Breathing Room"
+            result.detail = "The lender extended the payment. The balance gained a $200 fee, and the pressure eased for now."
         case .creditExtraWork:
             let gross = EconomyPolicy.rate(EconomyPolicy.salary(state.career), 500)
             FinanceSystem.creditExtra(ActionCadenceSystem.adjustedIncome(gross, for: .workShift, state: &state), state: &state)
@@ -1594,7 +2675,7 @@ enum FamilySystem {
         state.family.clamp()
     }
 
-    static func resolve(_ effect: FamilyActionEffect, state: inout LifeState) -> DomainActionResolution {
+    static func resolve(_ effect: FamilyActionEffect, target: PersonReference? = nil, state: inout LifeState) -> DomainActionResolution {
         var result = DomainActionResolution()
         switch effect {
         case .commit: state.partner?.stage = .committed; state.partner?.committed = true; state.partner?.bond += 6
@@ -1644,6 +2725,26 @@ enum FamilySystem {
             state.family.caregivingLoad += 8
             LifeThreadSystem.stabilize(kind: .illness, target: .family, amount: 1, state: &state)
             result.deltas = EffectResolutionSystem.apply(DeltaSummary(cash: -3000, love: 3, health: -2), state: &state)
+        case .askFamilyQuietly:
+            guard case .some(.family(let id)) = target,
+                  let index = state.family.contacts.firstIndex(where: { $0.id == id }) else { break }
+            state.family.contacts[index].bond += 2
+            state.family.contacts[index].lastResolvedAge = state.character.age
+            state.family.caregivingLoad -= 6
+            result.headline = "Help Arrived Without A Scene"
+            result.detail = "\(state.family.contacts[index].name) took one practical piece of the week off your hands."
+        case .callChildWithoutAdvice:
+            guard case .some(.child(let id)) = target,
+                  let index = state.family.children.firstIndex(where: { $0.id == id }) else { break }
+            state.family.children[index].bond += 4
+            result.headline = "You Let Them Finish"
+            result.detail = "\(state.family.children[index].name) got to say what was hard without being handed a fix."
+        case .sendMoneyQuietly:
+            guard case .some(.child(let id)) = target,
+                  let index = state.family.children.firstIndex(where: { $0.id == id }) else { break }
+            state.family.children[index].bond += 2
+            result.headline = "Support Reached Your Child"
+            result.detail = "You helped \(state.family.children[index].name) without making the money a lecture."
         }
         state.partner?.clamp()
         state.family.clamp()
@@ -1772,6 +2873,44 @@ enum ConditionHealthSystem {
             state.health.addictionPressure -= 15
             state.health.mentalWellbeing += 4
             state.health.bodyLoad -= 4
+            result.headline = "You Made The Urge Smaller"
+            result.detail = "You changed the conditions around the habit instead of asking willpower to carry everything."
+        case .buildHealthyRoutine:
+            state.health.physicalWellbeing += 2
+            state.health.mentalWellbeing += 1
+            state.health.bodyLoad -= 2
+            result.headline = "A Routine Started To Hold"
+            result.detail = "Small choices gave your body a little more room. The routine still needs repetition."
+        case .trainHard:
+            // Hard effort can build physical capacity, but it also adds immediate
+            // body load. Low wellbeing makes that recovery cost more visible.
+            let strained = state.health.overall < 45 || state.health.bodyLoad >= 45
+            state.health.physicalWellbeing += strained ? 1 : 3
+            state.health.bodyLoad += strained ? 6 : 3
+            result.headline = strained ? "Training Took More Than It Gave" : "You Finished The Hard Session"
+            result.detail = strained
+                ? "You got the session done, but your body was already carrying too much. Recovery is part of the work."
+                : "The effort built capacity and left a recovery bill for tonight."
+        case .skipSleepForWork:
+            state.health.physicalWellbeing -= 2
+            state.health.mentalWellbeing -= 3
+            state.health.bodyLoad += 7
+            result.headline = "The Work Got The Night"
+            result.detail = "You made room for the deadline by borrowing from sleep. The body keeps that debt."
+        case .mentalHealthDay:
+            state.health.mentalWellbeing += 7
+            state.health.physicalWellbeing += 1
+            state.health.bodyLoad -= 5
+            LifeThreadSystem.stabilize(kind: .burnout, target: .health, amount: 2, state: &state)
+            result.headline = "You Let The Day Be Smaller"
+            result.detail = "A day with fewer demands eased some of the strain. The pressure outside it may still be there."
+        case .bingeDrink:
+            state.health.physicalWellbeing -= 4
+            state.health.mentalWellbeing -= 3
+            state.health.bodyLoad += 5
+            state.health.addictionPressure += 6
+            result.headline = "The Night Left A Mark"
+            result.detail = "The relief was brief. Your body and the next decision both carried the cost."
         case .seekCare, .therapy, .manage, .preventive:
             let plan = adjustedPlan(for: effect, state: state, world: policy)
             let cost = state.randomStreams.health.next(in: plan.cost)
@@ -1808,6 +2947,8 @@ enum ConditionHealthSystem {
                 state.health.bodyLoad -= max(1, effectiveness - 1)
                 result.headline = "Prevention Bought You Margin"
             case .cutBack:
+                break
+            case .buildHealthyRoutine, .trainHard, .skipSleepForWork, .mentalHealthDay, .bingeDrink:
                 break
             }
             result.detail = "Professional care cost $\(cost) under the access available to you."
@@ -1874,7 +3015,7 @@ enum ConditionHealthSystem {
         state: LifeState,
         world: WorldModifierSnapshot
     ) -> [String] {
-        guard effect != .cutBack else { return [] }
+        guard [.seekCare, .therapy, .manage, .preventive].contains(effect) else { return [] }
         let plan = adjustedPlan(for: effect, state: state, world: world)
         return [
             "Projected care cost $\(rangeText(plan.cost))",
@@ -1892,7 +3033,8 @@ enum ConditionHealthSystem {
         case .therapy: .init(cost: 4_500...4_500, effectiveness: 10...10, effectLabel: "mental health")
         case .manage: .init(cost: 5_000...5_000, effectiveness: 12...12, effectLabel: "management")
         case .preventive: .init(cost: 3_500...3_500, effectiveness: 7...7, effectLabel: "physical health")
-        case .cutBack: .init(cost: 0...0, effectiveness: 0...0, effectLabel: "health")
+        case .cutBack, .buildHealthyRoutine, .trainHard, .skipSleepForWork, .mentalHealthDay, .bingeDrink:
+            .init(cost: 0...0, effectiveness: 0...0, effectLabel: "health")
         }
         let personalCost: Double = switch state.health.careAccess {
         case .limited: 1.15

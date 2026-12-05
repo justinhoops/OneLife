@@ -903,6 +903,10 @@ struct OwnedProperty: Codable, Equatable, Identifiable {
     var condition = 90
     var lastRepairAge: Int? = nil
     var lastRentStrategyAge: Int? = nil
+    var lastMortgagePaydownAge: Int? = nil
+    var lastTenantInspectionAge: Int? = nil
+    var lastHouseEventAge: Int? = nil
+    var lastFlauntAge: Int? = nil
     var rental: RentalPropertyState? = nil
 
     init(
@@ -922,6 +926,10 @@ struct OwnedProperty: Codable, Equatable, Identifiable {
         condition: Int = 90,
         lastRepairAge: Int? = nil,
         lastRentStrategyAge: Int? = nil,
+        lastMortgagePaydownAge: Int? = nil,
+        lastTenantInspectionAge: Int? = nil,
+        lastHouseEventAge: Int? = nil,
+        lastFlauntAge: Int? = nil,
         rental: RentalPropertyState? = nil
     ) {
         self.id = id
@@ -941,6 +949,10 @@ struct OwnedProperty: Codable, Equatable, Identifiable {
         self.condition = condition
         self.lastRepairAge = lastRepairAge
         self.lastRentStrategyAge = lastRentStrategyAge
+        self.lastMortgagePaydownAge = lastMortgagePaydownAge
+        self.lastTenantInspectionAge = lastTenantInspectionAge
+        self.lastHouseEventAge = lastHouseEventAge
+        self.lastFlauntAge = lastFlauntAge
         self.rental = rental
     }
 
@@ -995,7 +1007,8 @@ extension OwnedProperty {
     enum CodingKeys: String, CodingKey {
         case id, listingID, name, purchaseAge, purchasePrice, mortgageBalance, annualCost
         case delinquentYears, isPrimaryResidence, use, propertyType, propertyTier, amenities
-        case marketAdjustment, condition, lastRepairAge, lastRentStrategyAge, rental
+        case marketAdjustment, condition, lastRepairAge, lastRentStrategyAge, lastMortgagePaydownAge
+        case lastTenantInspectionAge, lastHouseEventAge, lastFlauntAge, rental
         case mortgageMonthlyPayment, mortgageMonthsRemaining, operatingArrears
     }
 
@@ -1022,6 +1035,10 @@ extension OwnedProperty {
         condition = try c.decodeIfPresent(Int.self, forKey: .condition) ?? 90
         lastRepairAge = try c.decodeIfPresent(Int.self, forKey: .lastRepairAge)
         lastRentStrategyAge = try c.decodeIfPresent(Int.self, forKey: .lastRentStrategyAge)
+        lastMortgagePaydownAge = try c.decodeIfPresent(Int.self, forKey: .lastMortgagePaydownAge)
+        lastTenantInspectionAge = try c.decodeIfPresent(Int.self, forKey: .lastTenantInspectionAge)
+        lastHouseEventAge = try c.decodeIfPresent(Int.self, forKey: .lastHouseEventAge)
+        lastFlauntAge = try c.decodeIfPresent(Int.self, forKey: .lastFlauntAge)
         rental = try c.decodeIfPresent(RentalPropertyState.self, forKey: .rental)
     }
 
@@ -1046,6 +1063,10 @@ extension OwnedProperty {
         try c.encode(condition, forKey: .condition)
         try c.encodeIfPresent(lastRepairAge, forKey: .lastRepairAge)
         try c.encodeIfPresent(lastRentStrategyAge, forKey: .lastRentStrategyAge)
+        try c.encodeIfPresent(lastMortgagePaydownAge, forKey: .lastMortgagePaydownAge)
+        try c.encodeIfPresent(lastTenantInspectionAge, forKey: .lastTenantInspectionAge)
+        try c.encodeIfPresent(lastHouseEventAge, forKey: .lastHouseEventAge)
+        try c.encodeIfPresent(lastFlauntAge, forKey: .lastFlauntAge)
         try c.encodeIfPresent(rental, forKey: .rental)
     }
 }
@@ -1753,6 +1774,147 @@ enum AssetSystem {
         case .routine: max(4_000, EconomyPolicy.rate(property.currentValue, 100))
         case .restoration: max(12_000, property.currentValue * 8 / 100)
         }
+    }
+
+    static func mortgagePaydownAmount(for property: OwnedProperty) -> Int {
+        min(property.mortgageBalance, max(5_000, property.mortgageBalance / 10))
+    }
+
+    static func mortgagePaydownAvailability(propertyID: UInt64, state: LifeState) -> Availability {
+        guard let property = state.assets.properties.first(where: { $0.id == propertyID }) else {
+            return .locked("Requires an owned property")
+        }
+        guard property.mortgageBalance > 0 else { return .locked("Mortgage is paid off") }
+        guard property.delinquentYears < 2 else { return .locked("Resolve mortgage delinquency first") }
+        guard property.lastMortgagePaydownAge != state.character.age else { return .locked("Already paid extra principal this year") }
+        let amount = mortgagePaydownAmount(for: property)
+        guard state.cash >= amount else { return .locked("Requires $\(amount) available cash") }
+        return .available
+    }
+
+    static func payDownMortgage(propertyID: UInt64, state: inout LifeState) -> AssetTransaction? {
+        guard mortgagePaydownAvailability(propertyID: propertyID, state: state) == .available,
+              let index = state.assets.properties.firstIndex(where: { $0.id == propertyID }) else { return nil }
+        let amount = mortgagePaydownAmount(for: state.assets.properties[index])
+        let receipt = FinanceSystem.transact(.init(amount: -amount, purpose: .optionalPurchase), state: &state)
+        guard receipt.accepted else { return nil }
+        let property = state.assets.properties[index]
+        state.assets.properties[index].lastMortgagePaydownAge = state.character.age
+        state.assets.properties[index].mortgageBalance -= amount
+        state.assets.properties[index].mortgageMonthsRemaining = property.mortgageBalance == amount
+            ? 0
+            : max(1, property.mortgageMonthsRemaining)
+        state.assets.properties[index].mortgageMonthlyPayment = EconomyPolicy.monthlyMortgage(
+            state.assets.properties[index].mortgageBalance,
+            months: state.assets.properties[index].mortgageMonthsRemaining
+        )
+        let updated = state.assets.properties[index]
+        return AssetTransaction(
+            kind: .management,
+            category: .houses,
+            listingID: "mortgage-paydown:\(updated.listingID)",
+            ownershipID: updated.id,
+            headline: "You Paid Down \(updated.name)",
+            detail: "$\(amount) went directly to principal. The balance is now $\(updated.mortgageBalance), with scheduled payments recalculated.",
+            cashDelta: -amount
+        )
+    }
+
+    static func tenantInspectionAvailability(propertyID: UInt64, state: LifeState) -> Availability {
+        guard let property = state.assets.properties.first(where: { $0.id == propertyID }) else {
+            return .locked("Requires an owned property")
+        }
+        guard property.use == .rental, property.rental?.tenant != nil else {
+            return .locked("Requires an active tenant")
+        }
+        guard property.lastTenantInspectionAge != state.character.age else { return .locked("Already inspected this year") }
+        return .available
+    }
+
+    static func inspectTenant(propertyID: UInt64, state: inout LifeState) -> AssetTransaction? {
+        guard tenantInspectionAvailability(propertyID: propertyID, state: state) == .available,
+              let index = state.assets.properties.firstIndex(where: { $0.id == propertyID }),
+              let tenant = state.assets.properties[index].rental?.tenant else { return nil }
+        state.assets.properties[index].lastTenantInspectionAge = state.character.age
+        let property = state.assets.properties[index]
+        let care = tenant.care >= 70 ? "The home is being kept in good condition" : "The home is showing signs of deferred care"
+        let reliability = tenant.reliability >= 70 ? "payments have been dependable" : "payment reliability has been uneven"
+        return AssetTransaction(
+            kind: .management,
+            category: .houses,
+            listingID: "tenant-inspection:\(property.listingID)",
+            ownershipID: property.id,
+            headline: "You Checked On The Tenant",
+            detail: "At \(property.name), \(tenant.name)'s \(care.lowercased()); \(reliability). Property condition is \(property.condition)%.",
+            cashDelta: 0
+        )
+    }
+
+    static func houseEventCost(for property: OwnedProperty) -> Int {
+        min(25_000, max(1_500, EconomyPolicy.rate(property.currentValue, 100)))
+    }
+
+    static func flauntWealthCost(for property: OwnedProperty) -> Int {
+        min(10_000, max(500, EconomyPolicy.rate(property.currentValue, 25)))
+    }
+
+    static func houseEventAvailability(propertyID: UInt64, state: LifeState) -> Availability {
+        guard let property = state.assets.properties.first(where: { $0.id == propertyID }) else {
+            return .locked("Requires an owned property")
+        }
+        guard property.use != .rental else { return .locked("A rented home is not available for events") }
+        guard property.lastHouseEventAge != state.character.age else { return .locked("Already hosted this year") }
+        let cost = houseEventCost(for: property)
+        guard state.cash >= cost else { return .locked("Requires $\(cost) available cash") }
+        return .available
+    }
+
+    static func hostHouseEvent(propertyID: UInt64, state: inout LifeState) -> AssetTransaction? {
+        guard houseEventAvailability(propertyID: propertyID, state: state) == .available,
+              let index = state.assets.properties.firstIndex(where: { $0.id == propertyID }) else { return nil }
+        let cost = houseEventCost(for: state.assets.properties[index])
+        let receipt = FinanceSystem.transact(.init(amount: -cost, purpose: .optionalPurchase), state: &state)
+        guard receipt.accepted else { return nil }
+        state.assets.properties[index].lastHouseEventAge = state.character.age
+        let property = state.assets.properties[index]
+        return AssetTransaction(
+            kind: .management,
+            category: .houses,
+            listingID: "house-event:\(property.listingID)",
+            ownershipID: property.id,
+            headline: "People Filled \(property.name)",
+            detail: "You spent $\(cost) making room for people. The house felt lived in, and the gathering left a good impression.",
+            cashDelta: -cost
+        )
+    }
+
+    static func flauntWealthAvailability(propertyID: UInt64, state: LifeState) -> Availability {
+        guard let property = state.assets.properties.first(where: { $0.id == propertyID }) else {
+            return .locked("Requires an owned property")
+        }
+        guard property.lastFlauntAge != state.character.age else { return .locked("Already made a display this year") }
+        let cost = flauntWealthCost(for: property)
+        guard state.cash >= cost else { return .locked("Requires $\(cost) available cash") }
+        return .available
+    }
+
+    static func flauntWealth(propertyID: UInt64, state: inout LifeState) -> AssetTransaction? {
+        guard flauntWealthAvailability(propertyID: propertyID, state: state) == .available,
+              let index = state.assets.properties.firstIndex(where: { $0.id == propertyID }) else { return nil }
+        let cost = flauntWealthCost(for: state.assets.properties[index])
+        let receipt = FinanceSystem.transact(.init(amount: -cost, purpose: .optionalPurchase), state: &state)
+        guard receipt.accepted else { return nil }
+        state.assets.properties[index].lastFlauntAge = state.character.age
+        let property = state.assets.properties[index]
+        return AssetTransaction(
+            kind: .management,
+            category: .houses,
+            listingID: "flaunt-property:\(property.listingID)",
+            ownershipID: property.id,
+            headline: "You Made The House A Statement",
+            detail: "You spent $\(cost) showing people the life you built around \(property.name). Attention came with the display.",
+            cashDelta: -cost
+        )
     }
 
     static func repairAvailability(

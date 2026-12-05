@@ -96,6 +96,20 @@ enum LegalSystem {
         legal.clamp()
     }
 
+    static func applyPoliticalFinding(severity: Int, legal: inout LegalState) -> String? {
+        guard severity > 0 else { return nil }
+        if severity >= 2 {
+            legal.felonyConvictions += 1
+            legal.record = .felony
+            legal.supervisionYearsRemaining = max(legal.supervisionYearsRemaining, 3)
+            legal.clamp()
+            return "The investigation ended in a felony conviction and supervision."
+        }
+        legal.misdemeanorConvictions += 1
+        legal.clamp()
+        return "The investigation ended in a misdemeanor conviction."
+    }
+
     static func resolveYear(
         legal: inout LegalState,
         exposure: FirearmExposureSnapshot,
