@@ -78,6 +78,10 @@ struct PoliticsCareerTests {
         #expect(state.career.careerClass == .special)
         #expect(state.career.specialCareerID == .politics)
         #expect(state.career.politics?.office == .cityCouncil)
+        #expect(state.career.politics?.affiliation == .independent)
+        #expect(state.career.politics?.partyStanding == 50)
+        #expect(state.career.politics?.highestOffice == .cityCouncil)
+        #expect(state.career.politics?.presidency == nil)
         #expect(state.cash == 35_000)
         #expect(state.career.annualIncome == PoliticalOffice.cityCouncil.annualSalary)
 
@@ -139,31 +143,1157 @@ struct PoliticsCareerTests {
 
     @Test func successfulCampaignsAdvanceThroughTwoTermsAtEachOfficeAndPersist() throws {
         var completedPath: LifeState?
-        for seed in 1...200 where completedPath == nil {
+        for seed in 1...400 where completedPath == nil {
             var state = eligibleState(seed: UInt64(seed))
             state.career.careerClass = .special
             state.career.specialCareerID = .politics
-            state.career.politics = PoliticsState(approval: 100, campaignFund: 150_000, voterBase: 100, charisma: 100, burnout: 0)
-            for _ in 0..<6 {
-                guard var politics = state.career.politics else { break }
+            state.career.politics = PoliticsState(approval: 100, campaignFund: 2_000_000, voterBase: 100, charisma: 100, burnout: 0, nationalProfile: 80, affiliation: .democrat, partyStanding: 85)
+            for _ in 0..<8 {
+                guard var politics = state.career.politics, politics.active else { break }
                 politics.yearsInTerm = 4
-                politics.campaignFund = 150_000
+                politics.campaignFund = 2_000_000
+                politics.approval = 100
+                politics.voterBase = 100
+                politics.charisma = 100
+                politics.burnout = 0
+                politics.scandalHeat = 0
+                politics.affiliation = .democrat
+                politics.partyStanding = 85
+                politics.donorBase = 75
+                politics.nationalProfile = 80
                 state.career.politics = politics
-                let result = PoliticsSystem.apply(.grassrootsCampaign, state: &state)
-                guard result.headline != "The Voters Chose Someone Else" else { break }
+                let effect: PoliticsChoiceEffect
+                if politics.office == .president, politics.term >= 2 {
+                    effect = .leaveAtTermLimit
+                } else if politics.term == 1 {
+                    effect = .grassrootsCampaign
+                } else if politics.office.next != nil {
+                    effect = .runForNextOffice
+                } else {
+                    effect = .stepDownFromOffice
+                }
+                let result = PoliticsSystem.apply(effect, state: &state)
+                if effect != .leaveAtTermLimit, effect != .stepDownFromOffice {
+                    guard result.headline != "The Voters Chose Someone Else", result.headline != "You Lost The Primary" else { break }
+                }
             }
-            if state.career.politics?.office == .governor,
+            if state.career.politics?.office == .president,
                state.career.politics?.term == 2,
-               state.career.politics?.active == false {
+               state.career.politics?.active == false,
+               state.career.politics?.highestOffice == .president,
+               state.career.careerClass == .diamond {
                 completedPath = state
             }
         }
         let completed = try #require(completedPath)
         let data = try JSONEncoder().encode(completed)
         let restored = try JSONDecoder().decode(LifeState.self, from: data)
-        #expect(restored.career.politics?.office == .governor)
+        #expect(restored.career.politics?.office == .president)
         #expect(restored.career.politics?.term == 2)
         #expect(restored.career.politics?.active == false)
+        #expect(restored.career.politics?.presidency?.removedByImpeachment == false)
+        #expect(restored.career.politics?.affiliation == .democrat)
+        #expect(restored.career.politics?.presidency != nil)
+        #expect(restored.career.careerClass == .diamond)
+        #expect(restored.career.politics?.coalitionSupport == completed.career.politics?.coalitionSupport)
+        #expect(restored.career.politics?.nationalProfile == completed.career.politics?.nationalProfile)
+    }
+
+    @Test func eachOfficeReturnsItsOwnAnnualEventPool() throws {
+        var pools: [PoliticalOffice: Set<String>] = [:]
+        for office in PoliticalOffice.allCases {
+            var ids = Set<String>()
+            for year in 0..<3 {
+                var state = eligibleState()
+                state.career.politics = PoliticsState(office: office, yearsInTerm: year, active: true)
+                let event = PoliticsSystem.annualEvent(state: state)
+                let identifier = try #require(event?.id)
+                ids.insert(identifier)
+                let effects = event?.choices.compactMap(\.politicsEffect) ?? []
+                #expect(Set(effects).count == effects.count, "\(identifier) repeats a choice effect")
+            }
+            #expect(ids.count == 3)
+            pools[office] = ids
+        }
+        #expect(pools[.cityCouncil]?.isDisjoint(with: pools[.mayor] ?? []) == true)
+        #expect(pools[.cityCouncil]?.isDisjoint(with: pools[.governor] ?? []) == true)
+        #expect(pools[.mayor]?.isDisjoint(with: pools[.governor] ?? []) == true)
+
+        var mayor = eligibleState()
+        mayor.career.politics = PoliticsState(office: .mayor, yearsInTerm: 2)
+        let leak = try #require(PoliticsSystem.annualEvent(state: mayor))
+        let leakEffects = leak.choices.compactMap(\.politicsEffect)
+        #expect(leakEffects.contains(.quietTheContract))
+        #expect(leakEffects.contains(.ignoreMisconduct))
+        #expect(leakEffects.filter { $0 == .protectDonor }.isEmpty)
+    }
+
+    @Test func officeTiersScaleScrutinyAndLegalFindings() {
+        #expect(PoliticalOffice.cityCouncil.scrutinyPercent == 100)
+        #expect(PoliticalOffice.mayor.scrutinyPercent == 135)
+        #expect(PoliticalOffice.governor.scrutinyPercent == 175)
+        #expect(PoliticalOffice.cityCouncil.legalThreshold == 80)
+        #expect(PoliticalOffice.mayor.legalThreshold == 70)
+        #expect(PoliticalOffice.governor.legalThreshold == 60)
+        #expect(PoliticalOffice.cityCouncil.findingSeverity == 1)
+        #expect(PoliticalOffice.mayor.findingSeverity == 1)
+        #expect(PoliticalOffice.governor.findingSeverity == 2)
+        #expect(PoliticalOffice.president.annualSalary == 400_000)
+        #expect(PoliticalOffice.president.campaignCost == 150_000)
+        #expect(PoliticalOffice.president.scrutinyPercent == 220)
+        #expect(PoliticalOffice.president.legalThreshold == 55)
+        #expect(PoliticalOffice.president.findingSeverity == 2)
+        #expect(PoliticalOffice.governor.next == .president)
+        #expect(PoliticalOffice.president.next == nil)
+        for office in PoliticalOffice.allCases where office.next != nil {
+            #expect(office.stepUpCost > office.campaignCost)
+        }
+
+        func corrupt(_ office: PoliticalOffice) -> (heat: Int, misdemeanor: Int, felony: Int) {
+            var state = eligibleState()
+            state.career.careerClass = .special
+            state.career.specialCareerID = .politics
+            state.career.politics = PoliticsState(office: office, approval: 55, scandalHeat: 50, ethics: 70)
+            let choice = EventChoice(
+                id: .accept,
+                title: "Take the payment",
+                detail: "Keep the payment and risk exposure.",
+                effects: EffectRange(),
+                partnerEffect: PartnerEffect(),
+                narrative: "You took the money.",
+                politicsEffect: .acceptBribe
+            )
+            let event = PresentedEvent(
+                id: "politics-scrutiny-\(office.rawValue)",
+                headline: "A Donor Offers A Private Payment",
+                detail: "The choice is yours.",
+                choices: [choice],
+                yearDeltas: DeltaSummary(),
+                isPartnerEvent: false,
+                kind: .yearly
+            )
+            _ = EventChoiceCoordinator.resolve(choice: choice, event: event, state: &state)
+            return (state.career.politics?.scandalHeat ?? 0, state.legal.misdemeanorConvictions, state.legal.felonyConvictions)
+        }
+
+        let council = corrupt(.cityCouncil)
+        let mayor = corrupt(.mayor)
+        let governor = corrupt(.governor)
+        #expect(council.heat == 70)
+        #expect(mayor.heat == 77)
+        #expect(governor.heat == 85)
+        #expect(governor.heat > mayor.heat && mayor.heat > council.heat)
+        #expect(council.misdemeanor == 0)
+        #expect(council.felony == 0)
+        #expect(mayor.misdemeanor == 1)
+        #expect(mayor.felony == 0)
+        #expect(governor.felony == 1)
+        #expect(governor.misdemeanor == 0)
+    }
+
+    @Test func termTwoChoosesStepUpOrACleanExit() {
+        var council = eligibleState()
+        council.career.politics = PoliticsState(
+            office: .cityCouncil, term: 2, yearsInTerm: 4,
+            approval: 100, scandalHeat: 0, policyLegacy: 33, campaignFund: 150_000,
+            voterBase: 100, charisma: 100, burnout: 0, coalitionSupport: 70, nationalProfile: 4
+        )
+        let event = PoliticsSystem.annualEvent(state: council)
+        let effects = event?.choices.compactMap(\.politicsEffect) ?? []
+        #expect(effects.contains(.runForNextOffice))
+        #expect(effects.contains(.stepDownFromOffice))
+        #expect(!effects.contains(.grassrootsCampaign))
+
+        var held = council
+        _ = PoliticsSystem.apply(.grassrootsCampaign, state: &held)
+        #expect(held.career.politics?.office == .cityCouncil)
+
+        var stepping = council
+        let security = stepping.career.security
+        _ = PoliticsSystem.apply(.stepDownFromOffice, state: &stepping)
+        #expect(stepping.career.politics?.active == false)
+        #expect(stepping.career.politics?.office == .cityCouncil)
+        #expect(stepping.career.politics?.policyLegacy == 33)
+        #expect(stepping.career.politics?.nationalProfile == 4)
+        #expect(stepping.career.security == security)
+
+        var governor = eligibleState()
+        governor.career.politics = PoliticsState(
+            office: .governor, term: 2, yearsInTerm: 4,
+            policyLegacy: 48, campaignFund: 80_000, nationalProfile: 37
+        )
+        let exit = PoliticsSystem.annualEvent(state: governor)
+        let governorEffects = exit?.choices.compactMap(\.politicsEffect) ?? []
+        #expect(governorEffects.contains(.runForNextOffice))
+        #expect(governorEffects.contains(.stepDownFromOffice))
+        let blockedStream = governor.randomStreams.career
+        let blocked = PoliticsSystem.apply(.runForNextOffice, state: &governor)
+        #expect(blocked.headline == "The Presidential Bid Is Not Open")
+        #expect(governor.career.politics?.office == .governor)
+        #expect(governor.career.politics?.active == true)
+        #expect(governor.career.politics?.campaignFund == 80_000)
+        #expect(governor.randomStreams.career == blockedStream)
+        _ = PoliticsSystem.apply(.stepDownFromOffice, state: &governor)
+        #expect(governor.career.politics?.active == false)
+        #expect(governor.career.politics?.office == .governor)
+        #expect(governor.career.politics?.term == 2)
+        #expect(governor.career.politics?.nationalProfile == 37)
+        #expect(governor.career.politics?.policyLegacy == 48)
+
+        var promoted = false
+        var lost = false
+        for seed in 1...80 {
+            var strong = eligibleState(seed: UInt64(seed))
+            strong.stats.rep = 90
+            strong.career.politics = PoliticsState(
+                office: .cityCouncil, term: 2, yearsInTerm: 4,
+                approval: 100, scandalHeat: 0, campaignFund: 150_000,
+                voterBase: 100, charisma: 100, burnout: 0, coalitionSupport: 80
+            )
+            _ = PoliticsSystem.apply(.runForNextOffice, state: &strong)
+            if strong.career.politics?.office == .mayor, strong.career.politics?.active == true {
+                promoted = true
+            }
+
+            var weak = eligibleState(seed: UInt64(seed))
+            weak.career.politics = PoliticsState(
+                office: .cityCouncil, term: 2, yearsInTerm: 4,
+                approval: 10, scandalHeat: 95, campaignFund: 150_000,
+                voterBase: 5, charisma: 5, burnout: 90
+            )
+            _ = PoliticsSystem.apply(.runForNextOffice, state: &weak)
+            if weak.career.politics?.active == false, weak.career.politics?.office == .cityCouncil {
+                lost = true
+            }
+            if promoted, lost { break }
+        }
+        #expect(promoted)
+        #expect(lost)
+    }
+
+    @Test func officeActionsAreGatedToThatOfficeAndDeterministic() {
+        let cases: [(PoliticalOfficeAction, PoliticalOffice, ActionID, CareerActionEffect)] = [
+            (.workDistrict, .cityCouncil, .workPoliticalDistrict, .workPoliticalDistrict),
+            (.cityHallBriefing, .mayor, .holdCityBriefing, .holdCityBriefing),
+            (.statewideTour, .governor, .statewideMediaTour, .statewideMediaTour)
+        ]
+        for (action, office, actionID, effect) in cases {
+            var home = eligibleState(seed: 4_242)
+            home.career.careerClass = .special
+            home.career.specialCareerID = .politics
+            home.career.politics = PoliticsState(
+                office: office, approval: 48, scandalHeat: 24, donorBase: 30,
+                campaignFund: 40_000, voterBase: 30, burnout: 12,
+                coalitionSupport: 44, nationalProfile: 5
+            )
+            home.career.burnout = 12
+            home.cash = 20_000
+            let streamBefore = home.randomStreams.career
+            var replay = home
+            let first = PoliticsSystem.performOfficeAction(action, state: &home)
+            let second = PoliticsSystem.performOfficeAction(action, state: &replay)
+            #expect(first.headline?.isEmpty == false)
+            #expect(home.career.politics == replay.career.politics)
+            #expect(home.cash == replay.cash)
+            #expect(home.randomStreams.career == replay.randomStreams.career)
+            #expect(home.randomStreams.career != streamBefore)
+
+            var routed = eligibleState(seed: 4_242)
+            routed.career.careerClass = .special
+            routed.career.specialCareerID = .politics
+            routed.career.politics = PoliticsState(
+                office: office, approval: 48, scandalHeat: 24, donorBase: 30,
+                campaignFund: 40_000, voterBase: 30, burnout: 12,
+                coalitionSupport: 44, nationalProfile: 5
+            )
+            routed.career.burnout = 12
+            routed.cash = 20_000
+            _ = CareerSystem.resolve(effect, state: &routed)
+            #expect(routed.career.politics == home.career.politics)
+            #expect(routed.randomStreams.career == home.randomStreams.career)
+
+            for other in PoliticalOffice.allCases where other != office {
+                var blocked = eligibleState(seed: 4_242)
+                let blockedStream = blocked.randomStreams.career
+                blocked.career.politics = PoliticsState(
+                    office: other, approval: 48, scandalHeat: 24, voterBase: 30,
+                    burnout: 12, coalitionSupport: 44, nationalProfile: 5
+                )
+                let before = blocked.career.politics
+                let blockedResult = PoliticsSystem.performOfficeAction(action, state: &blocked)
+                #expect(blockedResult.headline == nil)
+                #expect(blocked.career.politics == before)
+                #expect(blocked.randomStreams.career == blockedStream)
+            }
+
+            let registered = DomainActionRegistry.action(for: actionID)
+            #expect(registered.isContextualOnly)
+            #expect(registered.domainEffects?.career == effect)
+            var matching = eligibleState()
+            matching.career.politics = PoliticsState(office: office, active: true)
+            #expect(registered.requirements.unmetReason(in: matching) == nil)
+            #expect(RequirementEvaluator.isRelevant(.politicalOffice(office), in: matching))
+            var wrong = matching
+            wrong.career.politics?.office = office == .governor ? .cityCouncil : .governor
+            #expect(registered.requirements.unmetReason(in: wrong) != nil)
+            #expect(RequirementEvaluator.isRelevant(.politicalOffice(office), in: wrong) == false)
+        }
+
+        var district = eligibleState(seed: 11)
+        district.career.politics = PoliticsState(office: .cityCouncil, voterBase: 20, burnout: 10, coalitionSupport: 20)
+        district.career.burnout = 10
+        _ = PoliticsSystem.performOfficeAction(.workDistrict, state: &district)
+        #expect(district.career.politics!.voterBase > 20)
+        #expect(district.career.politics!.coalitionSupport > 20)
+        #expect(district.career.politics!.burnout > 10)
+        #expect(district.career.politics!.burnout <= 14)
+
+        var briefing = eligibleState(seed: 12)
+        briefing.career.politics = PoliticsState(office: .mayor, approval: 40, scandalHeat: 30, burnout: 10, coalitionSupport: 40)
+        briefing.career.burnout = 10
+        briefing.cash = 20_000
+        _ = PoliticsSystem.performOfficeAction(.cityHallBriefing, state: &briefing)
+        #expect(briefing.career.politics!.coalitionSupport < 40)
+        #expect(briefing.career.politics!.approval > 40)
+        #expect(briefing.career.politics!.scandalHeat < 30)
+        #expect(briefing.cash == 20_000)
+
+        var paid = eligibleState(seed: 13)
+        paid.career.politics = PoliticsState(office: .mayor, approval: 40, scandalHeat: 30, burnout: 10, coalitionSupport: 5)
+        paid.career.burnout = 10
+        paid.cash = 20_000
+        _ = PoliticsSystem.performOfficeAction(.cityHallBriefing, state: &paid)
+        #expect(paid.cash == 14_000)
+        #expect(paid.career.politics!.approval > 40)
+        #expect(paid.career.politics!.scandalHeat < 30)
+
+        var tour = eligibleState(seed: 14)
+        tour.career.politics = PoliticsState(office: .governor, scandalHeat: 10, donorBase: 20, burnout: 10, nationalProfile: 4)
+        tour.career.burnout = 10
+        _ = PoliticsSystem.performOfficeAction(.statewideTour, state: &tour)
+        #expect(tour.career.politics!.nationalProfile > 4)
+        #expect(tour.career.politics!.donorBase > 20)
+        #expect(tour.career.politics!.burnout > 10)
+        #expect(tour.career.politics!.scandalHeat > 10)
+    }
+
+    @Test func coalitionChangesThePoliticalYearAndLegacySavesDecode() throws {
+        var low = eligibleState()
+        low.career.politics = PoliticsState(office: .mayor, yearsInTerm: 1, approval: 70, scandalHeat: 10, burnout: 10, coalitionSupport: 20)
+        low.career.burnout = 10
+        var high = low
+        high.career.politics?.coalitionSupport = 80
+        let lowYear = PoliticsSystem.resolveYear(state: &low)
+        _ = PoliticsSystem.resolveYear(state: &high)
+        #expect(low.career.politics!.burnout > high.career.politics!.burnout)
+        #expect(lowYear.bullets.contains("Coalition gridlock added pressure"))
+        #expect(high.career.politics!.policyLegacy > low.career.politics!.policyLegacy)
+
+        var governor = eligibleState()
+        governor.career.politics = PoliticsState(office: .governor, yearsInTerm: 1, approval: 70, scandalHeat: 10, burnout: 10, coalitionSupport: 75, nationalProfile: 6)
+        governor.career.burnout = 10
+        _ = PoliticsSystem.resolveYear(state: &governor)
+        #expect(governor.career.politics!.nationalProfile > 6)
+
+        let json = """
+        {"office":"mayor","term":2,"yearsInTerm":1,"active":true,"approval":61,"scandalHeat":12,"policyLegacy":22,"donorBase":40,"campaignFund":18000,"ethics":70,"voterBase":44,"charisma":55,"burnout":20,"electionsWon":3}
+        """
+        let decoded = try JSONDecoder().decode(PoliticsState.self, from: Data(json.utf8))
+        #expect(decoded.office == .mayor)
+        #expect(decoded.term == 2)
+        #expect(decoded.approval == 61)
+        #expect(decoded.campaignFund == 18_000)
+        #expect(decoded.coalitionSupport == 45)
+        #expect(decoded.nationalProfile == 0)
+        #expect(decoded.affiliation == .independent)
+        #expect(decoded.partyStanding == 50)
+        #expect(decoded.highestOffice == .cityCouncil)
+        #expect(decoded.presidency == nil)
+        #expect(decoded.foundationLaunched == false)
+        #expect(decoded.legalDrainRemaining == 0)
+        #expect(decoded.climate.voterMood == .statusQuo)
+        #expect(decoded.climate.pressIntensity == .standard)
+        #expect(decoded.recentEventIDs.isEmpty)
+        #expect(decoded.pendingEventID == nil)
+        #expect(decoded.opponent == nil)
+        #expect(decoded.buriedStories == 0)
+        #expect(decoded.darkMoneyEdge == 0)
+        #expect(decoded.syndicateBacking == false)
+        #expect(decoded.loyalistShield == false)
+        #expect(decoded.kingmakerLegacy == false)
+        #expect(decoded.pleaDeal == false)
+        #expect(decoded.imprisonedInOffice == false)
+    }
+
+    @Test func baseAndSwingPullStandingAndApprovalApart() {
+        func mayorBudget(_ effect: PoliticsChoiceEffect) -> PoliticsState {
+            var state = eligibleState()
+            state.career.politics = PoliticsState(
+                office: .mayor, approval: 50, affiliation: .democrat, partyStanding: 50
+            )
+            _ = PoliticsSystem.apply(effect, state: &state)
+            return state.career.politics!
+        }
+        let base = mayorBudget(.fundPolice)
+        let swing = mayorBudget(.fundInfrastructure)
+        #expect(base.partyStanding > 50)
+        #expect(base.approval < 50)
+        #expect(swing.partyStanding < 50)
+        #expect(swing.approval > 50)
+        #expect(base.partyStanding > swing.partyStanding)
+        #expect(swing.approval > base.approval)
+
+        func governorLine(_ effect: PoliticsChoiceEffect) -> PoliticsState {
+            var state = eligibleState()
+            state.career.politics = PoliticsState(
+                office: .governor, approval: 50, scandalHeat: 0, affiliation: .republican, partyStanding: 50
+            )
+            _ = PoliticsSystem.apply(effect, state: &state)
+            return state.career.politics!
+        }
+        let loyal = governorLine(.holdPartyLine)
+        let revolt = governorLine(.breakWithParty)
+        #expect(loyal.partyStanding > revolt.partyStanding)
+        #expect(revolt.approval > loyal.approval)
+        #expect(loyal.coalitionSupport > revolt.coalitionSupport)
+    }
+
+    @Test func governorRacesSplitPrimaryFromGeneral() {
+        var primaryLoss = false
+        var independentWin = false
+        for seed in 1...80 {
+            var partisan = eligibleState(seed: UInt64(seed))
+            partisan.career.politics = PoliticsState(
+                office: .mayor, term: 2, yearsInTerm: 4, active: true,
+                approval: 70, scandalHeat: 0, donorBase: 15, campaignFund: 150_000,
+                voterBase: 40, charisma: 90, burnout: 0,
+                coalitionSupport: 12, nationalProfile: 90,
+                affiliation: .democrat, partyStanding: 0
+            )
+            let partisanResult = PoliticsSystem.apply(.runForNextOffice, state: &partisan)
+            if partisanResult.headline == "You Lost The Primary" {
+                primaryLoss = true
+                #expect(partisan.career.politics?.active == false)
+                #expect(partisan.career.politics?.office == .mayor)
+            }
+
+            var independent = eligibleState(seed: UInt64(seed))
+            independent.career.politics = PoliticsState(
+                office: .mayor, term: 2, yearsInTerm: 4, active: true,
+                approval: 70, scandalHeat: 0, donorBase: 15, campaignFund: 150_000,
+                voterBase: 40, charisma: 90, burnout: 0,
+                coalitionSupport: 12, nationalProfile: 90,
+                affiliation: .independent, partyStanding: 0
+            )
+            let independentResult = PoliticsSystem.apply(.runForNextOffice, state: &independent)
+            #expect(independentResult.headline != "You Lost The Primary")
+            if independent.career.politics?.office == .governor, independent.career.politics?.active == true {
+                independentWin = true
+            }
+            if primaryLoss, independentWin { break }
+        }
+        #expect(primaryLoss)
+        #expect(independentWin)
+
+        var generalLoss = false
+        for seed in 1...80 {
+            var state = eligibleState(seed: UInt64(seed))
+            state.career.politics = PoliticsState(
+                office: .mayor, term: 2, yearsInTerm: 4, active: true,
+                approval: 5, scandalHeat: 0, donorBase: 90, campaignFund: 48_000,
+                voterBase: 5, charisma: 5, burnout: 0,
+                affiliation: .republican, partyStanding: 100
+            )
+            let result = PoliticsSystem.apply(.runForNextOffice, state: &state)
+            if result.headline == "The Voters Chose Someone Else" {
+                generalLoss = true
+                #expect(result.detail?.contains("The primary was won") == true)
+                #expect(state.career.politics?.office == .mayor)
+                #expect(state.career.politics?.active == false)
+                break
+            }
+        }
+        #expect(generalLoss)
+    }
+
+    @Test func switchingPartyResetsStandingAndAddsScaledHeat() {
+        var crossed = eligibleState(seed: 77)
+        crossed.career.politics = PoliticsState(
+            office: .mayor, approval: 60, scandalHeat: 4, donorBase: 50, campaignFund: 20_000,
+            burnout: 10, coalitionSupport: 40, nationalProfile: 4,
+            affiliation: .democrat, partyStanding: 70
+        )
+        let stream = crossed.randomStreams.career
+        let first = PoliticsSystem.switchPoliticalParty(state: &crossed)
+        let mayorHeat = 8 * PoliticalOffice.mayor.scrutinyPercent / 100
+        #expect(first.headline == "You Switched Parties")
+        #expect(crossed.career.politics?.affiliation == .republican)
+        #expect(crossed.career.politics?.partyStanding == 30)
+        #expect(crossed.career.politics?.scandalHeat == 4 + mayorHeat)
+        #expect(crossed.career.politics?.donorBase == 50)
+        #expect(crossed.randomStreams.career == stream)
+        _ = PoliticsSystem.switchPoliticalParty(state: &crossed)
+        #expect(crossed.career.politics?.affiliation == .democrat)
+        #expect(crossed.career.politics?.partyStanding == 30)
+        #expect(crossed.career.politics?.scandalHeat == 4 + mayorHeat * 2)
+        #expect(crossed.randomStreams.career == stream)
+
+        var solo = eligibleState(seed: 78)
+        solo.career.politics = PoliticsState(
+            office: .governor, scandalHeat: 2, donorBase: 50, coalitionSupport: 40,
+            affiliation: .independent, partyStanding: 50
+        )
+        let governorHeat = 8 * PoliticalOffice.governor.scrutinyPercent / 100
+        let left = PoliticsSystem.switchPoliticalParty(state: &solo)
+        #expect(left.headline == "You Switched Parties")
+        #expect(solo.career.politics?.affiliation == .democrat)
+        #expect(solo.career.politics?.partyStanding == 30)
+        #expect(solo.career.politics?.scandalHeat == 2 + governorHeat)
+        #expect(solo.career.politics?.donorBase == 50)
+        #expect(solo.career.politics?.coalitionSupport == 40)
+
+        var idle = eligibleState()
+        idle.career.politics = PoliticsState(active: false, affiliation: .democrat, partyStanding: 80)
+        let idleStream = idle.randomStreams.career
+        let blocked = PoliticsSystem.switchPoliticalParty(state: &idle)
+        #expect(blocked.headline == nil)
+        #expect(idle.career.politics?.affiliation == .democrat)
+        #expect(idle.career.politics?.partyStanding == 80)
+        #expect(idle.randomStreams.career == idleStream)
+    }
+
+    @Test func presidentialBidGatesAndSplitsTheTwoBeats() {
+        var blocked = governorReady(seed: 3, affiliation: .democrat)
+        blocked.career.politics?.nationalProfile = 40
+        blocked.career.politics?.highestOffice = .cityCouncil
+        let blockedStream = blocked.randomStreams.career
+        #expect(PoliticsSystem.presidentialEntryIssue(in: blocked) == "Requires a completed governorship")
+        let refused = PoliticsSystem.apply(.runForNextOffice, state: &blocked)
+        #expect(refused.headline == "The Presidential Bid Is Not Open")
+        #expect(blocked.career.politics?.office == .governor)
+        #expect(blocked.career.politics?.active == true)
+        #expect(blocked.randomStreams.career == blockedStream)
+
+        var lowProfile = governorReady(seed: 3, affiliation: .democrat)
+        lowProfile.career.politics?.nationalProfile = 40
+        #expect(PoliticsSystem.presidentialEntryIssue(in: lowProfile) == "Requires national profile 55")
+        var lowApproval = governorReady(seed: 3, affiliation: .democrat)
+        lowApproval.career.politics?.approval = 30
+        #expect(PoliticsSystem.presidentialEntryIssue(in: lowApproval) == "Requires approval 45")
+        var broke = governorReady(seed: 3, affiliation: .democrat, fund: 10_000, cash: 20_000)
+        #expect(PoliticsSystem.presidentialEntryIssue(in: broke) == "Requires $75,000 in campaign funds or cash")
+        var felon = governorReady(seed: 3, affiliation: .democrat)
+        felon.legal.felonyConvictions = 1
+        felon.legal.supervisionYearsRemaining = 2
+        #expect(PoliticsSystem.presidentialEntryIssue(in: felon) == "An active felony conviction blocks a presidential bid")
+        var oldFelony = governorReady(seed: 3, affiliation: .democrat)
+        oldFelony.legal.felonyConvictions = 1
+        oldFelony.legal.supervisionYearsRemaining = 0
+        #expect(PoliticsSystem.presidentialEntryIssue(in: oldFelony) == nil)
+
+        var cashBid = governorReady(seed: 11, affiliation: .democrat, fund: 10_000, cash: 80_000)
+        let cashResult = PoliticsSystem.apply(.runForNextOffice, state: &cashBid)
+        #expect(cashResult.deltas.cash == -65_000)
+        let remainingFund = cashBid.career.politics?.campaignFund ?? -1
+        if cashBid.career.politics?.office == .president {
+            #expect(remainingFund == 8_000)
+            #expect(cashBid.career.careerClass == .diamond)
+        } else {
+            #expect(remainingFund == 0)
+            #expect(cashBid.career.politics?.active == false)
+        }
+
+        var first = governorReady(seed: 9, affiliation: .democrat)
+        var second = first
+        let won = PoliticsSystem.apply(.runForNextOffice, state: &first)
+        let replay = PoliticsSystem.apply(.runForNextOffice, state: &second)
+        #expect(won == replay)
+        #expect(won.headline == "You Won The Presidency")
+        #expect(first.career.politics == second.career.politics)
+        #expect(first.career.politics?.term == 1)
+        #expect(first.career.politics?.yearsInTerm == 0)
+        #expect(first.career.politics?.highestOffice == .president)
+        #expect(first.career.politics?.presidency != nil)
+        #expect(first.career.careerClass == .diamond)
+        var guarded = first
+        guarded.career.level = .established
+        guarded.flags.hasJob = true
+        let guardedStream = guarded.randomStreams.career
+        _ = CareerSystem.resolveYear(state: &guarded)
+        #expect(guarded.randomStreams.career == guardedStream)
+        let partisanCongress = first.career.politics?.presidency?.congressSupport ?? 0
+
+        var partisan = governorReady(seed: 9, affiliation: .democrat)
+        var independent = governorReady(seed: 9, affiliation: .independent)
+        let partisanStream = partisan.randomStreams.career
+        let independentStream = independent.randomStreams.career
+        let partisanResult = PoliticsSystem.apply(.runForNextOffice, state: &partisan)
+        let independentResult = PoliticsSystem.apply(.runForNextOffice, state: &independent)
+        #expect(partisanResult.headline == "You Won The Presidency")
+        #expect(independentResult.headline != "You Lost The Primary")
+        #expect(careerDraws(from: partisanStream, to: partisan.randomStreams.career) == 11)
+        let independentDraws = careerDraws(from: independentStream, to: independent.randomStreams.career)
+        let independentCongress = independent.career.politics?.presidency?.congressSupport ?? 100
+        if independent.career.politics?.office == .president {
+            #expect(independentDraws == 8)
+            #expect(independentCongress < partisanCongress)
+        } else {
+            #expect(independentDraws == 3)
+        }
+
+        var primaryLoss = false
+        for seed in 1...40 where !primaryLoss {
+            var weak = governorReady(seed: UInt64(seed), affiliation: .democrat)
+            weak.career.politics?.partyStanding = 0
+            weak.career.politics?.donorBase = 0
+            weak.career.politics?.nationalProfile = 55
+            weak.career.politics?.charisma = 10
+            weak.career.politics?.scandalHeat = 90
+            weak.career.politics?.approval = 50
+            let before = weak.randomStreams.career
+            let result = PoliticsSystem.apply(.runForNextOffice, state: &weak)
+            if result.headline == "You Lost The Primary" {
+                primaryLoss = true
+                #expect(weak.career.politics?.active == false)
+                #expect(weak.career.politics?.office == .governor)
+                #expect(careerDraws(from: before, to: weak.randomStreams.career) == 3)
+            }
+        }
+        #expect(primaryLoss)
+
+        var retired = governorReady(seed: 9, affiliation: .democrat)
+        retired.career.politics?.active = false
+        let retiredStream = retired.randomStreams.career
+        #expect(PoliticsSystem.presidentialEntryIssue(in: retired) == nil)
+        let comeback = PoliticsSystem.runForPresident(state: &retired)
+        #expect(comeback.headline == "You Won The Presidency")
+        #expect(retired.career.politics?.active == true)
+        #expect(retired.career.politics?.office == .president)
+        #expect(retired.career.politics?.highestOffice == .president)
+        #expect(retired.cash == 50_000)
+        #expect(careerDraws(from: retiredStream, to: retired.randomStreams.career) == 11)
+
+        var stepped = governorReady(seed: 9, affiliation: .democrat)
+        let leftOffice = PoliticsSystem.apply(.stepDownFromOffice, state: &stepped)
+        #expect(leftOffice.headline == "You Left The Governorship")
+        #expect(stepped.career.politics?.active == false)
+        #expect(stepped.career.politics?.nationalProfile == 80)
+        #expect(PoliticsSystem.presidentialEntryIssue(in: stepped) == nil)
+        let returned = PoliticsSystem.apply(.runForNextOffice, state: &stepped)
+        #expect(returned.headline == "You Won The Presidency")
+        #expect(stepped.career.politics?.active == true)
+        #expect(stepped.career.politics?.office == .president)
+
+        var thin = governorReady(seed: 4, affiliation: .democrat)
+        thin.career.politics?.active = false
+        thin.career.politics?.nationalProfile = 40
+        let thinStream = thin.randomStreams.career
+        #expect(PoliticsSystem.presidentialEntryIssue(in: thin) == "Requires national profile 55")
+        let closed = PoliticsSystem.apply(.runForNextOffice, state: &thin)
+        #expect(closed.headline == "The Presidential Bid Is Not Open")
+        #expect(thin.career.politics?.active == false)
+        #expect(thin.randomStreams.career == thinStream)
+
+        var council = eligibleState()
+        council.career.politics = PoliticsState(active: false, highestOffice: .cityCouncil)
+        #expect(PoliticsSystem.presidentialEntryIssue(in: council) == "Requires political office")
+        #expect(PoliticsSystem.apply(.runForNextOffice, state: &council).headline == nil)
+    }
+
+    @Test func cabinetCompetenceAndDisloyalAttorneyGeneralChangeTheCrisis() {
+        let strong = whiteHouse(treasury: 80, attorneyCompetence: 80, attorneyLoyalty: 80, heat: 60)
+        let weak = whiteHouse(treasury: 30, attorneyCompetence: 40, attorneyLoyalty: 80, heat: 60)
+        var strongState = strong
+        var weakState = weak
+        _ = PoliticsSystem.apply(.steadyTheEconomy, state: &strongState)
+        _ = PoliticsSystem.apply(.steadyTheEconomy, state: &weakState)
+        #expect(strongState.career.politics!.approval > weakState.career.politics!.approval)
+        #expect((weakState.career.politics?.presidency?.impeachmentPressure ?? 0) > (strongState.career.politics?.presidency?.impeachmentPressure ?? 0))
+
+        var loyal = whiteHouse(treasury: 70, attorneyCompetence: 80, attorneyLoyalty: 80, heat: 60)
+        let loyalPressure = loyal.career.politics?.presidency?.impeachmentPressure ?? 0
+        let loyalResult = PoliticsSystem.apply(.containTheLeak, state: &loyal)
+        #expect(loyalResult.politicalFindingSeverity == nil)
+        #expect(loyal.career.politics?.active == true)
+        #expect((loyal.career.politics?.presidency?.impeachmentPressure ?? 0) < loyalPressure)
+        #expect((loyal.career.politics?.scandalHeat ?? 99) < 60)
+
+        var disloyal = whiteHouse(treasury: 70, attorneyCompetence: 85, attorneyLoyalty: 20, heat: 60)
+        let beforePressure = disloyal.career.politics?.presidency?.impeachmentPressure ?? 0
+        let probe = PoliticsSystem.apply(.containTheLeak, state: &disloyal)
+        #expect((disloyal.career.politics?.presidency?.impeachmentPressure ?? 0) >= beforePressure + 24)
+        #expect(probe.politicalFindingSeverity == 2)
+        #expect(disloyal.career.politics?.active == false)
+        #expect(disloyal.career.politics?.presidency?.removedByImpeachment == true)
+
+        let choice = EventChoice(id: .accept, title: "Contain it", detail: "Keep the file inside.", effects: EffectRange(), partnerEffect: PartnerEffect(), narrative: "You tried.", politicsEffect: .containTheLeak)
+        var convicted = whiteHouse(treasury: 70, attorneyCompetence: 85, attorneyLoyalty: 20, heat: 60)
+        let event = PresentedEvent(id: "politics-president-probe", headline: "A White House Leak Becomes A Probe", detail: "The file is loose.", choices: [choice], yearDeltas: DeltaSummary(), isPartnerEvent: false, kind: .yearly)
+        _ = EventChoiceCoordinator.resolve(choice: choice, event: event, state: &convicted)
+        #expect(convicted.legal.felonyConvictions == 1)
+        #expect(convicted.legal.supervisionYearsRemaining >= 3)
+        #expect(convicted.career.politics?.presidency?.removedByImpeachment == true)
+    }
+
+    @Test func midtermsShiftCongressFromApprovalAndPartyStanding() {
+        var partisan = whiteHouse(treasury: 60, attorneyCompetence: 60, attorneyLoyalty: 60, heat: 10)
+        partisan.career.politics?.yearsInTerm = 1
+        partisan.career.politics?.approval = 80
+        partisan.career.politics?.partyStanding = 90
+        partisan.career.politics?.affiliation = .democrat
+        partisan.career.politics?.presidency?.congressSupport = 40
+        partisan.career.politics?.burnout = 10
+        partisan.career.burnout = 10
+        _ = PoliticsSystem.resolveYear(state: &partisan)
+        #expect(partisan.career.politics?.yearsInTerm == 2)
+        #expect(partisan.career.politics?.presidency?.congressSupport == 50)
+
+        var independent = partisan
+        independent.career.politics?.yearsInTerm = 1
+        independent.career.politics?.affiliation = .independent
+        independent.career.politics?.presidency?.congressSupport = 40
+        independent.career.politics?.presidency?.removedByImpeachment = false
+        independent.career.politics?.active = true
+        _ = PoliticsSystem.resolveYear(state: &independent)
+        #expect(independent.career.politics?.presidency?.congressSupport == 46)
+
+        var later = partisan
+        later.career.politics?.yearsInTerm = 2
+        later.career.politics?.presidency?.congressSupport = 50
+        _ = PoliticsSystem.resolveYear(state: &later)
+        #expect(later.career.politics?.yearsInTerm == 3)
+        #expect(later.career.politics?.presidency?.congressSupport == 50)
+
+        var low = whiteHouse(treasury: 60, attorneyCompetence: 60, attorneyLoyalty: 60, heat: 10)
+        low.career.politics?.yearsInTerm = 1
+        low.career.politics?.approval = 20
+        low.career.politics?.partyStanding = 20
+        low.career.politics?.affiliation = .republican
+        low.career.politics?.presidency?.congressSupport = 40
+        low.career.politics?.burnout = 10
+        low.career.burnout = 10
+        _ = PoliticsSystem.resolveYear(state: &low)
+        #expect(low.career.politics?.presidency?.congressSupport == 31)
+    }
+
+    @Test func presidencyExitsByTermLimitLossResignationAndRemoval() {
+        var limited = whiteHouse(treasury: 60, attorneyCompetence: 60, attorneyLoyalty: 60, heat: 10)
+        limited.career.politics?.term = 2
+        limited.career.politics?.yearsInTerm = 4
+        limited.career.politics?.presidency?.legacyScore = 64
+        limited.career.politics?.presidency?.impeachmentPressure = 20
+        let security = limited.career.security
+        let event = PoliticsSystem.annualEvent(state: limited)
+        #expect(event?.choices.compactMap(\.politicsEffect) == [.leaveAtTermLimit])
+        _ = PoliticsSystem.apply(.leaveAtTermLimit, state: &limited)
+        #expect(limited.career.politics?.active == false)
+        #expect(limited.career.politics?.presidency?.legacyScore == 64)
+        #expect(limited.career.politics?.presidency?.removedByImpeachment == false)
+        #expect(limited.career.security == security)
+
+        var lostRace = false
+        for seed in 1...40 where !lostRace {
+            var state = eligibleState(seed: UInt64(seed))
+            state.career.careerClass = .diamond
+            state.career.politics = PoliticsState(
+                office: .president, term: 1, yearsInTerm: 4, approval: 5, scandalHeat: 40,
+                campaignFund: 0, voterBase: 5, charisma: 5, burnout: 80,
+                affiliation: .democrat, partyStanding: 0, highestOffice: .president,
+                presidency: PresidencyState(impeachmentPressure: 10)
+            )
+            let result = PoliticsSystem.apply(.grassrootsCampaign, state: &state)
+            if result.headline == "You Lost The Primary" || result.headline == "The Voters Chose Someone Else" {
+                lostRace = true
+                #expect(state.career.politics?.active == false)
+                #expect(state.career.politics?.office == .president)
+                #expect(state.career.politics?.presidency?.removedByImpeachment == false)
+            }
+        }
+        #expect(lostRace)
+
+        var resigned = whiteHouse(treasury: 60, attorneyCompetence: 60, attorneyLoyalty: 60, heat: 10)
+        resigned.career.politics?.presidency?.legacyScore = 70
+        resigned.career.politics?.presidency?.impeachmentPressure = 20
+        let resignedSecurity = resigned.career.security
+        let resignation = PoliticsSystem.resignPoliticalOffice(state: &resigned)
+        #expect(resignation.headline == "You Resigned The Presidency")
+        #expect(resigned.career.politics?.active == false)
+        #expect(resigned.career.politics?.presidency?.legacyScore == 58)
+        #expect(resigned.career.politics?.presidency?.removedByImpeachment == false)
+        #expect(resigned.career.security == resignedSecurity)
+
+        var cornered = whiteHouse(treasury: 60, attorneyCompetence: 60, attorneyLoyalty: 60, heat: 10)
+        cornered.career.politics?.presidency?.legacyScore = 70
+        cornered.career.politics?.presidency?.impeachmentPressure = 90
+        let removal = PoliticsSystem.resignPoliticalOffice(state: &cornered)
+        #expect(removal.headline == "You Were Removed From Office")
+        #expect(cornered.career.politics?.active == false)
+        #expect(cornered.career.politics?.presidency?.removedByImpeachment == true)
+        #expect(cornered.career.politics?.presidency?.legacyScore == 45)
+
+        var pressured = whiteHouse(treasury: 60, attorneyCompetence: 60, attorneyLoyalty: 60, heat: 10)
+        pressured.career.politics?.yearsInTerm = 1
+        pressured.career.politics?.presidency?.impeachmentPressure = 90
+        _ = PoliticsSystem.resolveYear(state: &pressured)
+        #expect(pressured.career.politics?.active == false)
+        #expect(pressured.career.politics?.presidency?.removedByImpeachment == true)
+        #expect(pressured.career.politics?.yearsInTerm == 1)
+
+        var convicted = whiteHouse(treasury: 60, attorneyCompetence: 60, attorneyLoyalty: 60, heat: 10)
+        convicted.legal.felonyConvictions = 1
+        convicted.legal.supervisionYearsRemaining = 2
+        convicted.career.politics?.yearsInTerm = 0
+        _ = PoliticsSystem.resolveYear(state: &convicted)
+        #expect(convicted.career.politics?.presidency?.removedByImpeachment == true)
+        #expect(convicted.career.politics?.active == false)
+    }
+
+    @Test func cleanAndImpeachedPresidenciesPayOutDifferently() {
+        var clean = formerPresident(removed: false, ethics: 70, legacy: 70)
+        let cleanCash = clean.cash
+        let cleanRep = clean.stats.rep
+        let book = PoliticsSystem.presidentialBookAndSpeaking(state: &clean)
+        #expect(book.headline == "You Sold The Presidential Book")
+        #expect(clean.cash == cleanCash + PoliticsSystem.presidentialBookPayout)
+        let memoirRefusal = PoliticsSystem.writeTellAllMemoir(state: &clean)
+        #expect(memoirRefusal.headline == "The Memoir Has No Audience")
+        #expect(clean.cash == cleanCash + PoliticsSystem.presidentialBookPayout)
+        let foundation = PoliticsSystem.launchPresidentialFoundation(state: &clean)
+        #expect(foundation.headline == "You Launched A Presidential Foundation")
+        #expect(clean.career.politics?.foundationLaunched == true)
+        #expect(clean.stats.rep == cleanRep + 12)
+        let review = LifeReviewModel.build(from: clean)
+        #expect(review.workLine.contains("Launched a presidential foundation."))
+        #expect(review.legacySummary.contains("Launched a presidential foundation."))
+
+        var impeached = formerPresident(removed: true, ethics: 70, legacy: 80)
+        let dirtyCash = impeached.cash
+        let dirtyRep = impeached.stats.rep
+        let closedBook = PoliticsSystem.presidentialBookAndSpeaking(state: &impeached)
+        #expect(closedBook.headline == "The Book Tour Is Not Open")
+        #expect(impeached.cash == dirtyCash)
+        let memoir = PoliticsSystem.writeTellAllMemoir(state: &impeached)
+        #expect(memoir.headline == "You Published The Tell-All")
+        #expect(impeached.cash == dirtyCash + PoliticsSystem.presidentialMemoirPayout)
+        #expect(impeached.stats.rep == dirtyRep - 8)
+        #expect(impeached.career.politics?.legalDrainRemaining == PoliticsSystem.presidentialMemoirDrainYears)
+        let drain = PoliticsSystem.resolveYear(state: &impeached)
+        #expect(drain.deltas.cash < 0)
+        #expect(impeached.career.politics?.legalDrainRemaining == PoliticsSystem.presidentialMemoirDrainYears - 1)
+
+        let council = PoliticsState(active: false, policyLegacy: 40, highestOffice: .cityCouncil)
+        let governor = PoliticsState(active: false, policyLegacy: 40, highestOffice: .governor)
+        #expect(PoliticsSystem.consultingPayout(for: governor) > PoliticsSystem.consultingPayout(for: council))
+        var advisor = eligibleState()
+        advisor.cash = 5_000
+        advisor.career.politics = governor
+        let advice = PoliticsSystem.politicalConsulting(state: &advisor)
+        #expect(advice.headline == "You Sold Political Advice")
+        #expect(advisor.cash == 5_000 + PoliticsSystem.consultingPayout(for: governor))
+    }
+
+    @Test func seededClimateOpponentsAndEventsStayDeterministic() {
+        #expect(PoliticsSystem.eventWeight(leak: true, gridlock: false, challenger: false, scandalHeat: 80, coalitionSupport: 60, approval: 70) == 30)
+        #expect(PoliticsSystem.eventWeight(leak: false, gridlock: false, challenger: false, scandalHeat: 80, coalitionSupport: 60, approval: 70) == 10)
+        #expect(PoliticsSystem.eventWeight(leak: false, gridlock: true, challenger: false, scandalHeat: 10, coalitionSupport: 20, approval: 70) == 25)
+        #expect(PoliticsSystem.eventWeight(leak: false, gridlock: false, challenger: true, scandalHeat: 10, coalitionSupport: 60, approval: 30) == 20)
+        #expect(PoliticsSystem.adjustedChance(raw: 130, floor: 8, ceiling: 100, extra: -20) == 100)
+        #expect(PoliticsSystem.adjustedChance(raw: 70, floor: 8, ceiling: 90, extra: -5) == 65)
+
+        var loud = eligibleState()
+        loud.career.politics = PoliticsState(
+            office: .mayor, scandalHeat: 4, affiliation: .democrat, partyStanding: 70,
+            climate: PoliticalClimate(pressIntensity: .cutthroat)
+        )
+        _ = PoliticsSystem.switchPoliticalParty(state: &loud)
+        #expect(loud.career.politics?.scandalHeat == 4 + (8 * PoliticalOffice.mayor.scrutinyPercent * PressIntensity.cutthroat.percent / 10_000))
+
+        func signature(_ seed: UInt64) -> String {
+            var state = eligibleState(seed: seed)
+            _ = PoliticsSystem.enter(state: &state)
+            let mood = state.career.politics?.climate.voterMood.rawValue ?? ""
+            let press = state.career.politics?.climate.pressIntensity.rawValue ?? ""
+            var events: [String] = []
+            for _ in 0..<3 {
+                _ = PoliticsSystem.resolveYear(state: &state)
+                events.append(state.career.politics?.pendingEventID ?? "none")
+            }
+            #expect(Set(events).count == events.count)
+            #expect(state.career.politics?.recentEventIDs.count == 3)
+            state.career.politics?.office = .mayor
+            state.career.politics?.term = 2
+            state.career.politics?.yearsInTerm = 4
+            state.career.politics?.affiliation = .democrat
+            state.career.politics?.partyStanding = 40
+            state.career.politics?.approval = 55
+            state.career.politics?.campaignFund = 80_000
+            state.career.politics?.active = true
+            _ = PoliticsSystem.apply(.runForNextOffice, state: &state)
+            let opponent = state.career.politics?.opponent
+            return "\(mood)-\(press)|\(events.joined(separator: ","))|\(opponent?.archetype.rawValue ?? "")-\(opponent?.strength ?? 0)"
+        }
+        #expect(signature(21) == signature(21))
+        #expect(signature(21) != signature(44))
+    }
+
+    private func governorReady(seed: UInt64, affiliation: PoliticalAffiliation, fund: Int = 2_000_000, cash: Int = 50_000) -> LifeState {
+        var state = eligibleState(seed: seed)
+        state.cash = cash
+        state.career.politics = PoliticsState(
+            office: .governor, term: 2, yearsInTerm: 4, active: true,
+            approval: 80, scandalHeat: 0, donorBase: 80, campaignFund: fund,
+            ethics: 70, voterBase: 80, charisma: 90, burnout: 0,
+            coalitionSupport: 70, nationalProfile: 80,
+            affiliation: affiliation, partyStanding: 90, highestOffice: .governor
+        )
+        return state
+    }
+
+    private func whiteHouse(treasury: Int, attorneyCompetence: Int, attorneyLoyalty: Int, heat: Int) -> LifeState {
+        var state = eligibleState()
+        var presidency = PresidencyState(
+            cabinet: [
+                CabinetMember(role: .chiefOfStaff, competence: 70, loyalty: 70, scandalRisk: 10, crossParty: false),
+                CabinetMember(role: .treasury, competence: treasury, loyalty: 70, scandalRisk: 10, crossParty: false),
+                CabinetMember(role: .defense, competence: 70, loyalty: 70, scandalRisk: 10, crossParty: false),
+                CabinetMember(role: .attorneyGeneral, competence: attorneyCompetence, loyalty: attorneyLoyalty, scandalRisk: 20, crossParty: false)
+            ],
+            politicalCapital: 40,
+            congressSupport: 40,
+            impeachmentPressure: 12
+        )
+        presidency.clamp()
+        state.career.careerClass = .diamond
+        state.career.specialCareerID = .politics
+        state.career.politics = PoliticsState(
+            office: .president, yearsInTerm: 0, active: true, approval: 55, scandalHeat: heat,
+            ethics: 70, voterBase: 50, charisma: 60, burnout: 10,
+            affiliation: .democrat, partyStanding: 60, highestOffice: .president, presidency: presidency
+        )
+        state.career.burnout = 10
+        return state
+    }
+
+    private func formerPresident(removed: Bool, ethics: Int, legacy: Int) -> LifeState {
+        var state = eligibleState()
+        state.stats.rep = 60
+        state.cash = 10_000
+        state.career.careerClass = .diamond
+        state.career.politics = PoliticsState(
+            office: .president, active: false, ethics: ethics,
+            affiliation: .democrat, highestOffice: .president,
+            presidency: PresidencyState(legacyScore: legacy, removedByImpeachment: removed)
+        )
+        return state
+    }
+
+    @Test func corruptPlayScalesWithOfficeAndEndsAsKingmakerPleaOrPrison() {
+        #expect(PoliticsSystem.corruptPayout(office: .cityCouncil, ethics: 70, share: 100) == 15_000)
+        #expect(PoliticsSystem.corruptPayout(office: .cityCouncil, ethics: 0, share: 100) == 25_000)
+        #expect(PoliticsSystem.corruptPayout(office: .mayor, ethics: 70, share: 100) == 50_000)
+        #expect(PoliticsSystem.corruptPayout(office: .mayor, ethics: 0, share: 100) == 100_000)
+        #expect(PoliticsSystem.corruptPayout(office: .governor, ethics: 70, share: 100) == 200_000)
+        #expect(PoliticsSystem.corruptPayout(office: .governor, ethics: 25, share: 100) == 300_000)
+        #expect(PoliticsSystem.corruptPayout(office: .president, ethics: 70, share: 100) == 500_000)
+        #expect(PoliticsSystem.corruptPayout(office: .president, ethics: 0, share: 100) == 1_200_000)
+
+        var council = eligibleState()
+        council.career.politics = PoliticsState(office: .cityCouncil, scandalHeat: 10, ethics: 70)
+        let councilBribe = PoliticsSystem.apply(.acceptBribe, state: &council)
+        #expect(councilBribe.deltas.cash == 15_000)
+        #expect(council.career.politics?.scandalHeat == 30)
+        #expect(council.prison.isIncarcerated == false)
+
+        var governor = eligibleState()
+        governor.career.politics = PoliticsState(office: .governor, scandalHeat: 50, ethics: 20, highestOffice: .governor)
+        let indicted = PoliticsSystem.apply(.acceptBribe, state: &governor)
+        #expect(indicted.deltas.cash == 320_000)
+        #expect(indicted.headline == "You Were Sent To Federal Prison")
+        #expect(governor.career.politics?.active == false)
+        #expect(governor.career.politics?.imprisonedInOffice == true)
+        #expect(governor.prison.isIncarcerated)
+        #expect(governor.prison.security == .medium)
+        #expect(governor.prison.sentenceYearsRemaining == 4)
+        #expect(governor.career.security == 0)
+        let consulting = PoliticsSystem.politicalConsulting(state: &governor)
+        #expect(consulting.headline == "The Advice Has No Buyers")
+
+        var buried = eligibleState()
+        buried.cash = 30_000
+        buried.career.politics = PoliticsState(office: .mayor, scandalHeat: 40, donorBase: 20, ethics: 30)
+        let cleanStory = buried
+        let buriedResult = PoliticsSystem.buryPoliticalStory(state: &buried)
+        #expect(buriedResult.headline == "You Buried The Story")
+        #expect(buried.cash == 5_000)
+        #expect(buried.career.politics?.scandalHeat == 24)
+        #expect(buried.career.politics?.buriedStories == 1)
+        var refused = cleanStory
+        refused.career.politics?.ethics = 60
+        #expect(PoliticsSystem.buryPoliticalStory(state: &refused).headline == "The Story Cannot Be Buried")
+
+        var chest = eligibleState()
+        chest.career.politics = PoliticsState(office: .governor, approval: 20, donorBase: 40, campaignFund: 0, ethics: 30, voterBase: 10, charisma: 10, burnout: 40, affiliation: .democrat, partyStanding: 10)
+        let armed = PoliticsSystem.buildDarkMoneyChest(state: &chest)
+        #expect(armed.headline == "You Built A Dark-Money Chest")
+        #expect((chest.career.politics?.campaignFund ?? 0) > 0)
+        #expect(chest.career.politics?.darkMoneyEdge == 16)
+        let edge = chest.career.politics?.darkMoneyEdge ?? 0
+        _ = PoliticsSystem.apply(.grassrootsCampaign, state: &chest)
+        #expect(chest.career.politics?.darkMoneyEdge == 0)
+        #expect(edge == 16)
+
+        var syndicate = eligibleState()
+        syndicate.world.drugPressure = 40
+        syndicate.career.criminalPath = CriminalPathState()
+        syndicate.career.criminalPath?.heat = 50
+        syndicate.career.politics = PoliticsState(office: .mayor, scandalHeat: 10, campaignFund: 12_000, ethics: 30)
+        let beforePressure = syndicate.world.drugPressure
+        let backed = PoliticsSystem.takeSyndicateBacking(state: &syndicate)
+        #expect(backed.headline == "You Took Syndicate Backing")
+        #expect(syndicate.career.politics?.syndicateBacking == true)
+        #expect(syndicate.career.politics?.campaignFund == 112_000)
+        #expect(syndicate.career.politics?.scandalHeat == 44)
+        #expect(syndicate.world.drugPressure == beforePressure + 10)
+        #expect(syndicate.career.criminalPath?.heat == 32)
+        #expect(PoliticsSystem.takeSyndicateBacking(state: &syndicate).headline == "The Syndicate Is Already In")
+
+        var cover = eligibleState()
+        cover.legal.supervisionYearsRemaining = 2
+        cover.world.drugPressure = 30
+        cover.career.criminalPath = CriminalPathState()
+        cover.career.criminalPath?.heat = 40
+        cover.career.politics = PoliticsState(office: .governor, scandalHeat: 30, ethics: 28)
+        let covered = PoliticsSystem.tradePoliceCover(state: &cover)
+        #expect(covered.headline == "You Traded Police Cover")
+        #expect(cover.career.politics?.scandalHeat == 16)
+        #expect(cover.career.politics?.buriedStories == 1)
+        #expect(cover.legal.supervisionYearsRemaining == 1)
+        #expect(cover.world.drugPressure == 36)
+        #expect(cover.career.criminalPath?.heat == 25)
+
+        var pardon = eligibleState()
+        pardon.cash = 10_000
+        pardon.legal.supervisionYearsRemaining = 3
+        pardon.legal.felonyConvictions = 1
+        pardon.career.politics = PoliticsState(office: .president, scandalHeat: 20, ethics: 20, highestOffice: .president, presidency: PresidencyState(politicalCapital: 20))
+        let sold = PoliticsSystem.tradePoliceCover(state: &pardon)
+        #expect(sold.headline == "You Sold A Pardon")
+        #expect(pardon.legal.supervisionYearsRemaining == 0)
+        #expect(pardon.cash == 10_000 + PoliticsSystem.corruptPayout(office: .president, ethics: 20, share: 100))
+
+        var shield = whiteHouse(treasury: 60, attorneyCompetence: 40, attorneyLoyalty: 40, heat: 60)
+        shield.career.politics?.ethics = 30
+        shield.career.politics?.presidency?.politicalCapital = 20
+        let appointed = PoliticsSystem.appointLoyalistAttorneyGeneral(state: &shield)
+        #expect(appointed.headline == "You Appointed A Loyalist Attorney General")
+        #expect(shield.career.politics?.loyalistShield == true)
+        #expect(shield.career.politics?.presidency?.member(.attorneyGeneral)?.loyalty == 94)
+        let heatBeforeProbe = shield.career.politics?.scandalHeat ?? 0
+        let firstProbe = PoliticsSystem.apply(.containTheLeak, state: &shield)
+        #expect(firstProbe.politicalFindingSeverity == nil)
+        #expect(shield.career.politics?.active == true)
+        #expect(shield.career.politics?.shieldCracks == 1)
+        #expect((shield.career.politics?.scandalHeat ?? 99) == heatBeforeProbe - 4)
+        let secondProbe = PoliticsSystem.apply(.containTheLeak, state: &shield)
+        #expect(secondProbe.politicalFindingSeverity == 2)
+        #expect(shield.career.politics?.active == false)
+        #expect(shield.career.politics?.imprisonedInOffice == true)
+        #expect(shield.career.politics?.presidency?.removedByImpeachment == true)
+        #expect(shield.prison.security == .high)
+        #expect(shield.prison.sentenceYearsRemaining == 6)
+
+        var boss = eligibleState()
+        boss.career.politics = PoliticsState(office: .mayor, scandalHeat: 20, policyLegacy: 10, ethics: 30, highestOffice: .mayor)
+        let exit = PoliticsSystem.apply(.stepDownFromOffice, state: &boss)
+        #expect(exit.deltas.cash == 100_000)
+        #expect(boss.career.politics?.kingmakerLegacy == true)
+        #expect(boss.career.politics?.active == false)
+        #expect(boss.prison.isIncarcerated == false)
+        #expect(exit.detail?.contains("kingmaker") == true)
+
+        var flipped = eligibleState()
+        flipped.stats.rep = 70
+        flipped.career.politics = PoliticsState(
+            office: .president, scandalHeat: 50, donorBase: 40, campaignFund: 80_000, ethics: 30,
+            highestOffice: .president, presidency: PresidencyState(legacyScore: 70, impeachmentPressure: 20)
+        )
+        let plea = PoliticsSystem.resignAndPleaDeal(state: &flipped)
+        #expect(plea.headline == "You Flipped On The Donors")
+        #expect(flipped.career.politics?.active == false)
+        #expect(flipped.career.politics?.pleaDeal == true)
+        #expect(flipped.career.politics?.donorBase == 0)
+        #expect(flipped.career.politics?.presidency?.legacyScore == 30)
+        #expect(flipped.career.politics?.presidency?.removedByImpeachment == false)
+        #expect(flipped.stats.rep == 40)
+        #expect(flipped.prison.isIncarcerated == false)
+        #expect(flipped.legal.supervisionYearsRemaining == 0)
+    }
+
+    @Test func buriedStoriesSurfaceOnASeededRoll() {
+        #expect(PoliticsSystem.buriedStoryChance(stories: 1, ethics: 30) == 30)
+        #expect((25...35).contains(PoliticsSystem.buriedStoryChance(stories: 1, ethics: 0)))
+        #expect(PoliticsSystem.buriedStoryChance(stories: 2, ethics: 30) == 60)
+        #expect(PoliticsSystem.buriedStoryChance(stories: 4, ethics: 10) == 100)
+        #expect(PoliticsSystem.buriedStoryChance(stories: 3, ethics: 50) == 0)
+
+        let whistleblowerID = "politics-wildcard-whistleblower"
+        var hits = 0
+        var misses = 0
+        for seed in 1...80 {
+            var state = eligibleState(seed: UInt64(seed))
+            state.career.politics = PoliticsState(
+                office: .mayor, yearsInTerm: 0, active: true, approval: 55,
+                scandalHeat: 10, ethics: 46, buriedStories: 1
+            )
+            let before = state.randomStreams.career
+            _ = PoliticsSystem.resolveYear(state: &state)
+            let pending = state.career.politics?.pendingEventID
+            let buried = state.career.politics?.buriedStories ?? -1
+            let recent = state.career.politics?.recentEventIDs ?? []
+            let draws = careerDraws(from: before, to: state.randomStreams.career)
+            if pending == whistleblowerID {
+                hits += 1
+                #expect(buried == 0)
+                #expect(draws == 1)
+                #expect(recent == [whistleblowerID])
+            } else {
+                misses += 1
+                #expect(buried == 1)
+                #expect(recent.contains(whistleblowerID) == false)
+                #expect(draws == 2 || draws == 3)
+            }
+
+            var replay = eligibleState(seed: UInt64(seed))
+            replay.career.politics = PoliticsState(
+                office: .mayor, yearsInTerm: 0, active: true, approval: 55,
+                scandalHeat: 10, ethics: 46, buriedStories: 1
+            )
+            _ = PoliticsSystem.resolveYear(state: &replay)
+            #expect(replay.career.politics?.pendingEventID == pending)
+            #expect(replay.career.politics?.buriedStories == buried)
+        }
+        #expect(hits > 0)
+        #expect(misses > 0)
+
+        var quiet = eligibleState(seed: 5)
+        quiet.career.politics = PoliticsState(office: .mayor, yearsInTerm: 0, ethics: 60, buriedStories: 3)
+        var clean = quiet
+        clean.career.politics?.buriedStories = 0
+        _ = PoliticsSystem.resolveYear(state: &quiet)
+        _ = PoliticsSystem.resolveYear(state: &clean)
+        #expect(quiet.career.politics?.pendingEventID == clean.career.politics?.pendingEventID)
+        #expect(quiet.career.politics?.buriedStories == 3)
+        #expect(quiet.randomStreams.career == clean.randomStreams.career)
+    }
+
+    private func careerDraws(from before: SeededRandom, to after: SeededRandom) -> Int {
+        var cursor = before
+        var count = 0
+        while cursor != after, count < 24 {
+            _ = cursor.next(in: 1...100)
+            count += 1
+        }
+        return cursor == after ? count : -1
     }
 }
 
@@ -1999,7 +3129,15 @@ struct OneLifeTests {
         for action in DomainActionRegistry.all {
             let first = isolatedSimulator(state: executableState(for: action, seed: 42))
             let second = isolatedSimulator(state: executableState(for: action, seed: 42))
-            if action.isContextualOnly {
+            let opensFromPoliticalOffice = switch action.id {
+            case .workPoliticalDistrict, .holdCityBriefing, .statewideMediaTour, .switchPoliticalParty,
+                 .pushPresidentialAgenda, .reshuffleCabinet, .addressNation, .resignPoliticalOffice,
+                 .presidentialBookAndSpeaking, .launchPresidentialFoundation, .writeTellAllMemoir, .politicalConsulting, .runForPresident,
+                 .buryPoliticalStory, .buildDarkMoneyChest, .takeSyndicateBacking, .tradePoliceCover,
+                 .appointLoyalistAttorneyGeneral, .resignAndPleaDeal: true
+            default: false
+            }
+            if action.isContextualOnly && !opensFromPoliticalOffice {
                 let before = first.state
                 #expect(first.execute(action.id) == nil, "\(action.id) is contextual and stays closed without its target")
                 second.execute(action.id)
@@ -6286,6 +7424,68 @@ struct OneLifeTests {
             state.career.careerClass = .diamond
             state.career.diamondSector = .consumerElectronics
             state.career.founder = .seeded(stage: .growth, companyCash: 1_000_000)
+        case .politicalOffice(let office):
+            state.career.careerClass = office == .president ? .diamond : .special
+            state.career.specialCareerID = .politics
+            state.career.level = .established
+            var presidency: PresidencyState? = nil
+            if office == .president {
+                presidency = PresidencyState.inaugural(PoliticsState(approval: 60, charisma: 60, affiliation: .democrat, partyStanding: 60), random: &state.randomStreams.career)
+                presidency?.politicalCapital = 50
+                presidency?.congressSupport = 60
+                presidency?.agendaProgress = 20
+                presidency?.legacyScore = 40
+                presidency?.impeachmentPressure = 15
+            }
+            state.career.politics = PoliticsState(
+                office: office, approval: 55, scandalHeat: 10, voterBase: 40,
+                burnout: 10, coalitionSupport: 40, nationalProfile: office == .president ? 60 : 2,
+                affiliation: .democrat, partyStanding: 60, highestOffice: office, presidency: presidency
+            )
+            state.career.burnout = 10
+            state.cash = max(state.cash, 20_000)
+        case .holdingPoliticalOffice:
+            state.career.careerClass = .special
+            state.career.specialCareerID = .politics
+            state.career.level = .established
+            state.career.politics = PoliticsState(
+                office: .cityCouncil, approval: 50, scandalHeat: 10, voterBase: 30,
+                burnout: 10, coalitionSupport: 40, nationalProfile: 2, affiliation: .democrat, partyStanding: 60
+            )
+            state.career.burnout = 10
+            state.cash = max(state.cash, 20_000)
+        case .corruptPoliticalPlay:
+            if state.career.politics == nil {
+                state.career.careerClass = .special
+                state.career.specialCareerID = .politics
+                state.career.politics = PoliticsState(active: true, scandalHeat: 70, donorBase: 40, ethics: 35)
+            }
+            if var politics = state.career.politics {
+                politics.active = true
+                politics.ethics = 35
+                politics.scandalHeat = max(politics.scandalHeat, 70)
+                politics.donorBase = max(politics.donorBase, 40)
+                if politics.office == .president, var presidency = politics.presidency {
+                    presidency.politicalCapital = max(presidency.politicalCapital, 40)
+                    politics.presidency = presidency
+                }
+                state.career.politics = politics
+            }
+            state.cash = max(state.cash, 20_000)
+        case .formerPoliticalOffice(let office):
+            state.career.careerClass = office == .president ? .diamond : .special
+            state.career.specialCareerID = .politics
+            state.career.level = .established
+            var presidency: PresidencyState? = nil
+            if office == .president {
+                presidency = PresidencyState(legacyScore: 70, impeachmentPressure: 0, removedByImpeachment: false)
+            }
+            state.career.politics = PoliticsState(
+                office: office, active: false, approval: 60, policyLegacy: 40, ethics: 70,
+                affiliation: .democrat, partyStanding: 40, highestOffice: office, presidency: presidency
+            )
+            state.stats.rep = max(state.stats.rep, 60)
+            state.cash = max(state.cash, 20_000)
         case .lawEnforcementCaseFile:
             state.character.age = max(18, state.character.age)
             state.career.criminalPath = nil

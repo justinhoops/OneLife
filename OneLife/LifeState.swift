@@ -2316,6 +2316,16 @@ struct LifeReviewModel: Equatable {
             }
             return " Founded a company, operated it for \(founder.yearsOperated) years, and \(ending). Founder legend: \(founder.founderLegend)."
         }()
+        let presidentialFoundation: String = state.career.politics?.foundationLaunched == true
+            ? " Launched a presidential foundation."
+            : ""
+        let politicalAfterlife: String = {
+            guard let politics = state.career.politics else { return "" }
+            if politics.imprisonedInOffice { return " Indicted in office and sent to federal prison." }
+            if politics.pleaDeal { return " Resigned into a plea and flipped on the donors." }
+            if politics.kingmakerLegacy { return " Left office unindicted with a kingmaker legacy." }
+            return ""
+        }()
 
         let net = state.lifetimeNet
         let cash = state.cash
@@ -2469,7 +2479,7 @@ struct LifeReviewModel: Equatable {
 
         let schoolLegacy = state.education.definingHighSchoolMemory.map { " High school: \($0)" } ?? ""
         let workout = state.finance.economy.workoutStartedAge.map { " Debt workout began at age \($0); forgiven debt $\(state.finance.economy.forgivenDebt)." } ?? ""
-        let summary = workout + "Ended at \(state.character.age) — \(reason.title). Relationship: \(relationship)\(familyLine) \(work)\(founderLegacy) Financial run: \(financial) Housing: \(housing) Assets: \(assetLine) Health: \(health) Legal: \(legal) Continuity: \(continuity) Shape: \(state.momentum.shape.title.lowercased()).\(schoolLegacy)"
+        let summary = workout + "Ended at \(state.character.age) — \(reason.title). Relationship: \(relationship)\(familyLine) \(work)\(founderLegacy)\(presidentialFoundation)\(politicalAfterlife) Financial run: \(financial) Housing: \(housing) Assets: \(assetLine) Health: \(health) Legal: \(legal) Continuity: \(continuity) Shape: \(state.momentum.shape.title.lowercased()).\(schoolLegacy)"
 
         return LifeReviewModel(
             age: state.character.age,
@@ -2477,7 +2487,7 @@ struct LifeReviewModel: Equatable {
             lifeShape: state.momentum.shape,
             dominantStance: state.momentum.stance,
             educationLine: edu,
-            workLine: work + workSituation + founderLegacy,
+            workLine: work + workSituation + founderLegacy + presidentialFoundation + politicalAfterlife,
             financialLine: financial,
             relationshipLine: relationship,
             healthLine: health,

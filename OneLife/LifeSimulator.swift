@@ -830,7 +830,18 @@ final class LifeSimulator: ObservableObject {
 
     func availability(for action: DomainAction, allowContextual: Bool = false) -> Availability {
         if state.isGameOver { return .locked("This life has ended") }
-        if action.isContextualOnly && !allowContextual { return .locked("Choose a person to see this action") }
+        if action.isContextualOnly && !allowContextual {
+            switch action.id {
+            case .workPoliticalDistrict, .holdCityBriefing, .statewideMediaTour, .switchPoliticalParty,
+                 .pushPresidentialAgenda, .reshuffleCabinet, .addressNation, .resignPoliticalOffice,
+                 .presidentialBookAndSpeaking, .launchPresidentialFoundation, .writeTellAllMemoir, .politicalConsulting, .runForPresident,
+                 .buryPoliticalStory, .buildDarkMoneyChest, .takeSyndicateBacking, .tradePoliceCover,
+                 .appointLoyalistAttorneyGeneral, .resignAndPleaDeal:
+                if let reason = action.requirements.unmetReason(in: state) { return .locked(reason) }
+            default:
+                return .locked("Choose a person to see this action")
+            }
+        }
         if action.effects.cash.lowerBound < 0 && state.cash < -action.effects.cash.lowerBound
             && action.domain != .health && action.domain != .school {
             return .locked("Requires $\(-action.effects.cash.lowerBound)")

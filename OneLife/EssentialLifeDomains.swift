@@ -1920,6 +1920,11 @@ enum CareerActionEffect: String, Codable {
     case launchPhoneProduct, launchComputerProduct, launchTabletProduct, launchConsoleProduct, launchWatchProduct, launchHeadsetProduct, launchAudioProduct
     case startMovieProject, startTVSeasonProject, startSongProject, startAlbumProject, startGameProject
     case releaseMovieProject, releaseTVSeasonProject, releaseSongProject, releaseAlbumProject, releaseGameProject
+    case workPoliticalDistrict, holdCityBriefing, statewideMediaTour, switchPoliticalParty
+    case pushPresidentialAgenda, reshuffleCabinet, addressNation, resignPoliticalOffice
+    case presidentialBookAndSpeaking, launchPresidentialFoundation, writeTellAllMemoir, politicalConsulting, runForPresident
+    case buryPoliticalStory, buildDarkMoneyChest, takeSyndicateBacking, tradePoliceCover
+    case appointLoyalistAttorneyGeneral, resignAndPleaDeal
 }
 enum FinanceActionEffect: String, Codable {
     case budget, payDebt, retirement, buyHome, sellOrDownsize, previewWorkout
@@ -2340,6 +2345,25 @@ enum CareerSystem {
         case .enterPolitics:
             guard PoliticsSystem.entryIssue(in: state) == nil else { break }
             result = PoliticsSystem.enter(state: &state)
+        case .workPoliticalDistrict: result = PoliticsSystem.performOfficeAction(.workDistrict, state: &state)
+        case .holdCityBriefing: result = PoliticsSystem.performOfficeAction(.cityHallBriefing, state: &state)
+        case .statewideMediaTour: result = PoliticsSystem.performOfficeAction(.statewideTour, state: &state)
+        case .switchPoliticalParty: result = PoliticsSystem.switchPoliticalParty(state: &state)
+        case .pushPresidentialAgenda: result = PoliticsSystem.pushPresidentialAgenda(state: &state)
+        case .reshuffleCabinet: result = PoliticsSystem.reshuffleCabinet(state: &state)
+        case .addressNation: result = PoliticsSystem.addressNation(state: &state)
+        case .resignPoliticalOffice: result = PoliticsSystem.resignPoliticalOffice(state: &state)
+        case .presidentialBookAndSpeaking: result = PoliticsSystem.presidentialBookAndSpeaking(state: &state)
+        case .launchPresidentialFoundation: result = PoliticsSystem.launchPresidentialFoundation(state: &state)
+        case .writeTellAllMemoir: result = PoliticsSystem.writeTellAllMemoir(state: &state)
+        case .politicalConsulting: result = PoliticsSystem.politicalConsulting(state: &state)
+        case .runForPresident: result = PoliticsSystem.runForPresident(state: &state)
+        case .buryPoliticalStory: result = PoliticsSystem.buryPoliticalStory(state: &state)
+        case .buildDarkMoneyChest: result = PoliticsSystem.buildDarkMoneyChest(state: &state)
+        case .takeSyndicateBacking: result = PoliticsSystem.takeSyndicateBacking(state: &state)
+        case .tradePoliceCover: result = PoliticsSystem.tradePoliceCover(state: &state)
+        case .appointLoyalistAttorneyGeneral: result = PoliticsSystem.appointLoyalistAttorneyGeneral(state: &state)
+        case .resignAndPleaDeal: result = PoliticsSystem.resignAndPleaDeal(state: &state)
         case .enterDiamond:
             guard let sector = DiamondFounderSystem.preferredStart(in: state),
                   let terms = DiamondFounderSystem.terms(for: sector, in: state, acquired: false) else { break }
@@ -2462,6 +2486,7 @@ enum CareerSystem {
                 result.deltas.rep += landed ? 2 : -1
                 result.bullets.append(landed ? "Special career momentum grew" : "Special career momentum slipped")
             case .diamond:
+                if state.career.politics != nil { break }
                 if state.career.diamondSector != nil, state.career.diamondYears == 0 {
                     let roll = state.randomStreams.career.next(in: 1...100)
                     let year = DiamondFounderSystem.resolveFirstYear(state: &state, roll: roll)

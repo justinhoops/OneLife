@@ -86,6 +86,11 @@ enum ActionID: String, Codable, CaseIterable, Identifiable {
     case openDrugCase, runBuyBust
     case takeTheCut, tipTheTarget, runProtection
     case openIntelligenceCase, openTacticalCase, runSurveillance, executeBreach
+    case workPoliticalDistrict, holdCityBriefing, statewideMediaTour, switchPoliticalParty
+    case pushPresidentialAgenda, reshuffleCabinet, addressNation, resignPoliticalOffice
+    case presidentialBookAndSpeaking, launchPresidentialFoundation, writeTellAllMemoir, politicalConsulting, runForPresident
+    case buryPoliticalStory, buildDarkMoneyChest, takeSyndicateBacking, tradePoliceCover
+    case appointLoyalistAttorneyGeneral, resignAndPleaDeal
 
     var id: String { rawValue }
 }
@@ -125,6 +130,10 @@ indirect enum ActionRequirement: Codable, Equatable {
     case founderCrisis, founderCanExit
     case electronicsProductEligible(ElectronicsProductKind)
     case lawEnforcementCaseFile
+    case politicalOffice(PoliticalOffice)
+    case holdingPoliticalOffice
+    case formerPoliticalOffice(PoliticalOffice)
+    case corruptPoliticalPlay
     case relationshipStages([RelationshipStage])
     case familyIntention([FamilyIntention])
     case noChildren
@@ -233,6 +242,12 @@ enum RequirementEvaluator {
         case .founderCanExit: FounderSystem.isActive(state.career.founder)
         case .electronicsProductEligible(let product): ConsumerElectronicsSystem.canLaunch(product, in: state)
         case .lawEnforcementCaseFile: false
+        case .politicalOffice(let office): state.career.politics?.active == true && state.career.politics?.office == office
+        case .holdingPoliticalOffice: state.career.politics?.active == true
+        case .formerPoliticalOffice(let office):
+            state.career.politics?.active == false && state.career.politics?.highestOffice == office
+        case .corruptPoliticalPlay:
+            state.career.politics?.active == true && (state.career.politics?.ethics ?? 100) < 50
         case .careerOccupationNotChosen: state.career.track != .undecided && state.career.occupation == nil
         default: true
         }
@@ -267,6 +282,19 @@ enum RequirementEvaluator {
         case .electronicsProductEligible(let product):
             ConsumerElectronicsSystem.canLaunch(product, in: state) ? nil : "Requires an available product and enough company capital"
         case .lawEnforcementCaseFile: "Open the case file under Work"
+        case .politicalOffice(let office):
+            state.career.politics?.active == true
+                ? (state.career.politics?.office == office ? nil : "Requires the \(office.title) office")
+                : "Requires political office"
+        case .holdingPoliticalOffice:
+            state.career.politics?.active == true ? nil : "Requires political office"
+        case .formerPoliticalOffice(let office):
+            state.career.politics?.active == false && state.career.politics?.highestOffice == office
+                ? nil : "Requires a former \(office.title)"
+        case .corruptPoliticalPlay:
+            state.career.politics?.active == true
+                ? ((state.career.politics?.ethics ?? 100) < 50 ? nil : "Requires ethics below 50")
+                : "Requires political office"
         case .relationshipStages(let stages): state.partner.map { stages.contains($0.stage) } == true ? nil : "Requires a different relationship stage"
         case .familyIntention(let intentions): intentions.contains(state.family.intention) ? nil : "Change your family intention first"
         case .noChildren: state.family.children.isEmpty ? nil : "This choice is only available before parenthood"

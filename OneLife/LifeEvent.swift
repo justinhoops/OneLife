@@ -17,6 +17,23 @@ enum PoliticsChoiceEffect: String, Codable {
     case discloseMisconduct, protectDonor, acceptBribe
     case recuseFamily, appointRelative, funnelFamilyContract
     case grassrootsCampaign, mediaCampaign, patronCampaign
+    case voteForNeighborhood, voteForDeveloper, stallZoningVote
+    case holdTownHalls, assignDistrictStaff, ignoreDistrict
+    case tradeCommitteeVote, holdCommitteeLine, dealForDonor
+    case fundPolice, fundSchools, fundInfrastructure
+    case commandEmergency, delegateEmergency, downplayEmergency
+    case openTheBooks, quietTheContract, ignoreMisconduct
+    case signTheBill, vetoTheBill, compromiseBill
+    case leadStateResponse, requestOutsideAid, protectTheBudget
+    case breakWithParty, holdPartyLine, courtNationalPress
+    case runForNextOffice, stepDownFromOffice, leaveAtTermLimit
+    case steadyTheEconomy, stimulusTheEconomy, austerityTheEconomy
+    case standFirmAbroad, negotiateTheStandoff, escalateTheStandoff
+    case directTheDisaster, deferTheDisaster, downplayTheDisaster
+    case containTheLeak, cooperateWithTheProbe, attackTheProbe
+    case bankOpponentScandal, stayOutOfOpponentScandal
+    case acceptSurpriseEndorsement, declineSurpriseEndorsement
+    case answerTheWhistleblower, buryTheWhistleblower
 }
 
 /// Presentation-only categorization for the shared life-moment sheet. It is

@@ -1877,10 +1877,7 @@ private struct WorkDetailView: View {
                     if let politics = state.career.politics {
                         LabeledContent("Office", value: politics.active ? politics.office.title : "Former officeholder")
                         LabeledContent("Term", value: politics.active ? "\(politics.term) · year \(politics.yearsInTerm)/4" : "Career ended")
-                        LabeledContent("Approval", value: "\(politics.approval)%")
-                        LabeledContent("Scandal", value: "\(politics.scandalHeat)")
-                        LabeledContent("Campaign fund", value: MoneyText.exact(politics.campaignFund))
-                        LabeledContent("Burnout", value: "\(politics.burnout)")
+                        politicsStatus(politics)
                     }
                 }
             }
@@ -2106,7 +2103,12 @@ private struct WorkDetailView: View {
 
     @ViewBuilder
     private var diamondWorkPaths: some View {
-        if state.career.careerClass == .diamond {
+        if let politics = state.career.politics {
+            Section("Politics") {
+                politicsStatus(politics)
+            }
+        }
+        if state.career.careerClass == .diamond, state.career.politics == nil || state.career.diamondSector != nil {
             Section("Institution") {
                 LabeledContent("Legacy leverage", value: "\(state.career.legacyLeverage)")
                 if let sector = state.career.diamondSector {
@@ -2174,6 +2176,91 @@ private struct WorkDetailView: View {
                     }
                 }
             }
+        }
+    }
+
+    @ViewBuilder
+    private func politicsStatus(_ politics: PoliticsState) -> some View {
+        LabeledContent("Party", value: politics.affiliation.title)
+        LabeledContent("Party standing", value: politics.affiliation == .independent ? "No caucus" : "\(politics.partyStanding)")
+        LabeledContent("Voter mood", value: politics.climate.voterMood.title)
+        LabeledContent("Press", value: politics.climate.pressIntensity.title)
+        LabeledContent("Approval", value: "\(politics.approval)%")
+        LabeledContent(politics.office == .governor ? "Legislature" : "Coalition", value: "\(politics.coalitionSupport)")
+        LabeledContent("National profile", value: "\(politics.nationalProfile)")
+        LabeledContent("Highest office", value: politics.highestOffice.title)
+        LabeledContent("Ethics", value: "\(politics.ethics)")
+        LabeledContent("Scandal", value: "\(politics.scandalHeat)")
+        LabeledContent("Campaign fund", value: MoneyText.exact(politics.campaignFund))
+        if politics.syndicateBacking {
+            LabeledContent("Syndicate", value: "Backing")
+        }
+        if politics.kingmakerLegacy {
+            LabeledContent("Legacy", value: "Kingmaker")
+        }
+        if politics.pleaDeal {
+            LabeledContent("Exit", value: "Plea deal")
+        }
+        if politics.imprisonedInOffice {
+            LabeledContent("Exit", value: "Federal prison")
+        }
+        LabeledContent("Burnout", value: "\(politics.burnout)")
+        if let presidency = politics.presidency {
+            LabeledContent("Agenda", value: "\(presidency.agenda.title) \(presidency.agendaProgress)%")
+            LabeledContent("Political capital", value: "\(presidency.politicalCapital)")
+            LabeledContent("Congress", value: "\(presidency.congressSupport)")
+            LabeledContent("Legacy score", value: "\(presidency.legacyScore)")
+            LabeledContent("Impeachment pressure", value: "\(presidency.impeachmentPressure)")
+        }
+        if politics.active {
+            if politics.office != .president {
+                let officeAction: ActionID = switch politics.office {
+                case .cityCouncil: .workPoliticalDistrict
+                case .mayor: .holdCityBriefing
+                case .governor: .statewideMediaTour
+                case .president: .addressNation
+                }
+                let action = DomainActionRegistry.action(for: officeAction)
+                Button(action.name) { _ = simulator.execute(officeAction) }
+                    .disabled(simulator.availability(for: .registered(officeAction)) != .available)
+                Text(action.shortDescription)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            } else {
+                ForEach([ActionID.pushPresidentialAgenda, .reshuffleCabinet, .addressNation, .resignPoliticalOffice], id: \.self) { actionID in
+                    let action = DomainActionRegistry.action(for: actionID)
+                    Button(action.name) { _ = simulator.execute(actionID) }
+                        .disabled(simulator.availability(for: .registered(actionID)) != .available)
+                }
+            }
+            let partyAction = DomainActionRegistry.action(for: .switchPoliticalParty)
+            Button(partyAction.name) { _ = simulator.execute(.switchPoliticalParty) }
+                .disabled(simulator.availability(for: .registered(.switchPoliticalParty)) != .available)
+            if politics.ethics < 50 {
+                ForEach([ActionID.buryPoliticalStory, .buildDarkMoneyChest, .takeSyndicateBacking, .tradePoliceCover, .appointLoyalistAttorneyGeneral, .resignAndPleaDeal], id: \.self) { actionID in
+                    let action = DomainActionRegistry.action(for: actionID)
+                    Button(action.name) { _ = simulator.execute(actionID) }
+                        .disabled(simulator.availability(for: .registered(actionID)) != .available)
+                }
+            }
+        } else if politics.highestOffice == .president {
+            ForEach([ActionID.presidentialBookAndSpeaking, .launchPresidentialFoundation, .writeTellAllMemoir], id: \.self) { actionID in
+                let action = DomainActionRegistry.action(for: actionID)
+                Button(action.name) { _ = simulator.execute(actionID) }
+                    .disabled(simulator.availability(for: .registered(actionID)) != .available)
+            }
+        } else {
+            if politics.highestOffice == .governor {
+                let bid = DomainActionRegistry.action(for: .runForPresident)
+                Button(bid.name) { _ = simulator.execute(.runForPresident) }
+                    .disabled(simulator.availability(for: .registered(.runForPresident)) != .available)
+                Text(bid.shortDescription)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+            let consulting = DomainActionRegistry.action(for: .politicalConsulting)
+            Button(consulting.name) { _ = simulator.execute(.politicalConsulting) }
+                .disabled(simulator.availability(for: .registered(.politicalConsulting)) != .available)
         }
     }
 
