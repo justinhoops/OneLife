@@ -778,6 +778,38 @@ private struct LifeDashboardView: View {
                         }
                     }
 
+                    let politicalOpportunities = simulator.politicalOpportunityIDs()
+                    if !politicalOpportunities.isEmpty {
+                        VStack(alignment: .leading, spacing: 8) {
+                            Text("Political opportunities").font(.headline)
+                            ForEach(politicalOpportunities, id: \.self) { id in
+                                let action = DomainActionRegistry.action(for: id)
+                                let availability = simulator.availability(for: .registered(id))
+                                Button {
+                                    sheet = .politicalWork
+                                } label: {
+                                    HStack {
+                                        VStack(alignment: .leading, spacing: 3) {
+                                            Text(action.name).font(.subheadline.bold())
+                                            if case .locked(let reason) = availability {
+                                                Text(reason).font(.caption).foregroundStyle(.secondary)
+                                            } else {
+                                                Text(action.shortDescription).font(.caption).foregroundStyle(.secondary)
+                                            }
+                                        }
+                                        Spacer()
+                                        Image(systemName: "chevron.right")
+                                    }
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                }
+                                .buttonStyle(.plain)
+                            }
+                        }
+                        .padding(12)
+                        .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 14))
+                        .accessibilityIdentifier("Political Opportunities")
+                    }
+
                     if !simulator.state.lifeThreads.isEmpty {
                         ContinuityCard(threads: simulator.state.lifeThreads)
                     }
@@ -1013,6 +1045,8 @@ private struct LifeDashboardView: View {
                 AthleteProfileSheet(state: simulator.state)
             case .work:
                 WorkDetailView(simulator: simulator)
+            case .politicalWork:
+                WorkDetailView(simulator: simulator, initialPill: .special)
             case .economyConversion:
                 EconomyConversionView(simulator: simulator)
             case .household:
@@ -1209,7 +1243,7 @@ private struct LifeDashboardView: View {
 // MARK: - Sheets
 
 private enum DashboardSheet: Identifiable {
-    case health, review, journal, identity, athleteProfile, work, household, economyConversion, assets, partner, family, people, prison, pressure(DomainPressure, Domain), confirmNewLife
+    case health, review, journal, identity, athleteProfile, work, politicalWork, household, economyConversion, assets, partner, family, people, prison, pressure(DomainPressure, Domain), confirmNewLife
     #if DEBUG
     case playtest
     #endif
@@ -1221,6 +1255,7 @@ private enum DashboardSheet: Identifiable {
         case .identity: "identity"
         case .athleteProfile: "athlete-profile"
         case .work: "work"
+        case .politicalWork: "political-work"
         case .economyConversion: "economyConversion"
         case .household: "household"
         case .assets: "assets"
@@ -1813,7 +1848,12 @@ private struct WorkDetailView: View {
     @State private var crimeFeedback: String?
     @State private var organizationFeedback: String?
     @State private var lawFeedback: String?
-    @State private var careerPillID = CareerDomainPill.normal.rawValue
+    @State private var careerPillID: String
+
+    init(simulator: LifeSimulator, initialPill: CareerDomainPill = .normal) {
+        self.simulator = simulator
+        _careerPillID = State(initialValue: initialPill.rawValue)
+    }
     private var state: LifeState { simulator.state }
     private var careerPill: CareerDomainPill { CareerDomainPill(rawValue: careerPillID) ?? .normal }
     var body: some View {
@@ -1863,14 +1903,14 @@ private struct WorkDetailView: View {
                         if let actionID = entry.actionID {
                             VStack(alignment: .leading, spacing: 2) {
                                 Button(entry.title) { _ = simulator.execute(actionID) }
-                                    .disabled(!entry.isAvailable)
+                                    .disabled(!entry.isAvailable || simulator.availability(for: .registered(actionID)) != .available)
                                 Text(entry.detail).font(.caption).foregroundStyle(.secondary)
                             }
                         }
                     }
                 }
             }
-            if state.career.careerClass == .special {
+            if state.career.careerClass == .special || state.career.politics != nil {
                 Section("Special career") {
                     LabeledContent("Path", value: state.career.specialCareerID?.title ?? "Active track")
                     LabeledContent("Momentum", value: "\(state.career.specialMomentum)")
@@ -2189,6 +2229,10 @@ private struct WorkDetailView: View {
         LabeledContent(politics.office == .governor ? "Legislature" : "Coalition", value: "\(politics.coalitionSupport)")
         LabeledContent("National profile", value: "\(politics.nationalProfile)")
         LabeledContent("Highest office", value: politics.highestOffice.title)
+        LabeledContent("Policy legacy", value: "\(politics.policyLegacy)")
+        if let bills = politics.pendingLegalBills {
+            LabeledContent("Legal bills", value: bills)
+        }
         LabeledContent("Ethics", value: "\(politics.ethics)")
         LabeledContent("Scandal", value: "\(politics.scandalHeat)")
         LabeledContent("Campaign fund", value: MoneyText.exact(politics.campaignFund))
@@ -2248,6 +2292,19 @@ private struct WorkDetailView: View {
                 let action = DomainActionRegistry.action(for: actionID)
                 Button(action.name) { _ = simulator.execute(actionID) }
                     .disabled(simulator.availability(for: .registered(actionID)) != .available)
+                Group {
+                    if case .locked(let reason) = simulator.availability(for: .registered(actionID)) {
+                        Text(reason)
+                    } else if actionID == .writeTellAllMemoir {
+                        Text("\(MoneyText.exact(PoliticsSystem.presidentialMemoirPayout)) advance. Lose up to 8 reputation. Legal bills: \(MoneyText.exact(politics.annualLegalBill)) a year for \(PoliticsSystem.presidentialMemoirDrainYears) years.")
+                    } else if actionID == .presidentialBookAndSpeaking {
+                        Text("One-time advance of \(MoneyText.exact(PoliticsSystem.presidentialBookPayout)).")
+                    } else {
+                        Text("Gain up to 12 reputation and 6 presidential legacy.")
+                    }
+                }
+                .font(.caption)
+                .foregroundStyle(.secondary)
             }
         } else {
             if politics.highestOffice == .governor {
@@ -2261,6 +2318,12 @@ private struct WorkDetailView: View {
             let consulting = DomainActionRegistry.action(for: .politicalConsulting)
             Button(consulting.name) { _ = simulator.execute(.politicalConsulting) }
                 .disabled(simulator.availability(for: .registered(.politicalConsulting)) != .available)
+            if case .locked(let reason) = simulator.availability(for: .registered(.politicalConsulting)) {
+                Text(reason).font(.caption).foregroundStyle(.secondary)
+            } else {
+                Text("Consulting fee: \(MoneyText.exact(PoliticsSystem.consultingPayout(for: politics)))")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
         }
     }
 
@@ -4886,7 +4949,8 @@ private struct InstantActionGrid: View {
     var body: some View {
         let actions = simulator.visibleActions(in: domain)
         let categories = ActionCategory.allCases.filter { category in actions.contains { $0.category == category } }
-        let active = selectedCategory.flatMap { categories.contains($0) ? $0 : nil } ?? defaultCategory
+        let active = selectedCategory.flatMap { categories.contains($0) ? $0 : nil }
+            ?? (categories.contains(defaultCategory) ? defaultCategory : categories.first ?? defaultCategory)
         VStack(alignment: .leading, spacing: 8) {
             if categories.count > 1 {
                 ScrollView(.horizontal, showsIndicators: false) {

@@ -992,6 +992,27 @@ struct PoliticsCareerTests {
         #expect(advisor.cash == 5_000 + PoliticsSystem.consultingPayout(for: governor))
     }
 
+    @Test func politicalBillsSurviveReloadAndEndEvenWhenCareerIsInactive() throws {
+        var state = eligibleState()
+        state.career.politics = PoliticsState(office: .governor, scandalHeat: 60, ethics: 20, highestOffice: .governor)
+        state.legal.supervisionYearsRemaining = 1
+        _ = PoliticsSystem.resignAndPleaDeal(state: &state)
+        let record = try #require(state.career.politics)
+        #expect(record.legalDrainRemaining == 3)
+        #expect(record.annualLegalBill == 15_000)
+        state.career.politics = try JSONDecoder().decode(PoliticsState.self, from: JSONEncoder().encode(record))
+        let world = WorldSystem.modifiers(for: state.world)
+        for remaining in [2, 1, 0] {
+            let year = YearlyTickCoordinator.resolveCareer(state: &state, world: world, isActive: false)
+            #expect(year.deltas.cash == -15_000)
+            #expect(year.bullets.first?.contains("Governor") == true)
+            #expect(state.career.politics?.legalDrainRemaining == remaining)
+        }
+        let next = YearlyTickCoordinator.resolveCareer(state: &state, world: world, isActive: false)
+        #expect(next.deltas.cash == 0)
+        #expect(state.career.politics?.pendingLegalBills == nil)
+    }
+
     @Test func seededClimateOpponentsAndEventsStayDeterministic() {
         #expect(PoliticsSystem.eventWeight(leak: true, gridlock: false, challenger: false, scandalHeat: 80, coalitionSupport: 60, approval: 70) == 30)
         #expect(PoliticsSystem.eventWeight(leak: false, gridlock: false, challenger: false, scandalHeat: 80, coalitionSupport: 60, approval: 70) == 10)
@@ -3123,6 +3144,30 @@ struct OneLifeTests {
         #expect(state.education.college.status == .enrolled)
         #expect(year.graduationTransition?.finance.studentDebtDelta == 4_500)
         #expect(state.random == random)
+    }
+
+    @Test func politicalOpportunitiesFollowOfficeAndDoNotMutateState() {
+        var state = executableState(for: DomainActionRegistry.action(for: .runForPresident), seed: 42)
+        state.career.politics = PoliticsState(office: .governor, active: false, highestOffice: .governor)
+        let simulator = isolatedSimulator(state: state)
+        let before = simulator.state
+        #expect(simulator.politicalOpportunityIDs() == [.runForPresident, .politicalConsulting])
+        #expect(simulator.state == before)
+    }
+
+    @Test func blockedPoliticalActionsPreserveTurnAndHistory() {
+        for id in [ActionID.politicalConsulting, .presidentialBookAndSpeaking, .launchPresidentialFoundation, .writeTellAllMemoir] {
+            var state = executableState(for: DomainActionRegistry.action(for: id), seed: 42)
+            if id == .politicalConsulting { state.career.politics?.pleaDeal = true }
+            if id == .presidentialBookAndSpeaking { state.career.politics?.publishedPresidentialBook = true }
+            if id == .launchPresidentialFoundation { state.career.politics?.foundationLaunched = true }
+            if id == .writeTellAllMemoir { state.career.politics?.publishedTellAll = true }
+            let simulator = isolatedSimulator(state: state)
+            let before = simulator.state
+            #expect(simulator.availability(for: .registered(id)) != .available)
+            #expect(simulator.execute(id) == nil)
+            #expect(simulator.state == before)
+        }
     }
 
     @Test func everyActionHasAConsistentOutcomeForTheSameSeed() {
@@ -7328,6 +7373,7 @@ struct OneLifeTests {
         for requirement in action.requirements.values {
             satisfy(requirement, state: &state)
         }
+        if action.id == .writeTellAllMemoir { state.career.politics?.ethics = 30 }
         state.clamp()
         return state
     }

@@ -480,6 +480,24 @@ extension PoliticsState {
     }
 }
 
+extension PoliticsState {
+    var annualLegalBill: Int { 12_000 + scandalHeat * 50 }
+
+    var pendingLegalBills: String? {
+        guard !active, legalDrainRemaining > 0 else { return nil }
+        let years = legalDrainRemaining == 1 ? "year" : "years"
+        return "$\(annualLegalBill) a year for \(legalDrainRemaining) more \(years)"
+    }
+
+    var postOfficeHistory: String {
+        var record = ""
+        if publishedPresidentialBook { record += " Published a presidential book." }
+        if publishedTellAll { record += " Published a tell-all that cost you reputation and brought legal bills." }
+        if let bills = pendingLegalBills { record += " Legal bills still due from your time as \(office.title) were \(bills)." }
+        return record
+    }
+}
+
 enum PoliticsSystem {
     static let entryCapital = 25_000
     static let entryCampaignCost = 15_000
@@ -1934,13 +1952,14 @@ enum PoliticsSystem {
 
     private static func resolvePostOfficeYear(_ politics: inout PoliticsState, state: inout LifeState) -> SystemYearDeltas {
         guard politics.legalDrainRemaining > 0 else { return SystemYearDeltas() }
-        let drain = 12_000 + politics.scandalHeat * 50
+        let drain = politics.annualLegalBill
         politics.legalDrainRemaining -= 1
         politics.clamp()
         state.career.politics = politics
         var result = SystemYearDeltas()
         result.deltas.cash -= drain
-        result.bullets.append("Legal bills from the presidency drained $\(drain)")
+        let outlook = politics.pendingLegalBills.map { "Still due · " + $0 } ?? "Final payment"
+        result.bullets.append("Legal bills from your time as \(politics.office.title) cost $\(drain). \(outlook)")
         return result
     }
 
@@ -2122,7 +2141,7 @@ enum PoliticsSystem {
         _ = FinanceSystem.transact(.init(amount: presidentialMemoirPayout, purpose: .income), state: &state)
         politics.clamp()
         state.career.politics = politics
-        return DomainActionResolution(headline: "You Published The Tell-All", detail: "The advance is $\(presidentialMemoirPayout). Reputation dropped, and the legal bills continue.")
+        return DomainActionResolution(headline: "You Published The Tell-All", detail: "The advance is $\(presidentialMemoirPayout). Reputation dropped. Legal bills will cost $\(politics.annualLegalBill) a year for \(presidentialMemoirDrainYears) years.")
     }
 
     static func consultingPayout(for politics: PoliticsState) -> Int {
@@ -2162,6 +2181,25 @@ enum PoliticsSystem {
             state.stats.rep = min(100, max(0, state.stats.rep + repDelta))
         }
         return result
+    }
+
+    static func postOfficeRestriction(_ action: ActionID, record: PoliticsState) -> String? {
+        switch action {
+        case .politicalConsulting:
+            return record.imprisonedInOffice || record.pleaDeal ? "A plea or a federal sentence closed the consulting door." : nil
+        case .presidentialBookAndSpeaking, .launchPresidentialFoundation:
+            guard cleanExPresidency(record) else {
+                return "Requires a clean exit, ethics of 50 or higher and presidential legacy of 55 or higher."
+            }
+            if action == .presidentialBookAndSpeaking && record.publishedPresidentialBook { return "Book already published." }
+            if action == .launchPresidentialFoundation && record.foundationLaunched { return "Foundation already launched." }
+            return nil
+        case .writeTellAllMemoir:
+            if record.publishedTellAll { return "Tell-all already published." }
+            return cleanExPresidency(record) ? "Publishers want a presidential book instead." : nil
+        default:
+            return nil
+        }
     }
 
     static func politicalConsulting(state: inout LifeState) -> DomainActionResolution {
@@ -2361,7 +2399,7 @@ enum PoliticsSystem {
         state.career.politics = politics
         return DomainActionResolution(
             headline: "You Flipped On The Donors",
-            detail: "The office ended without a cell. Reputation and legacy took the nuclear hit, and the donors are gone."
+            detail: "The office ended without a cell. You lost donors and reputation. Legal bills will cost $\(politics.annualLegalBill) a year for \(politics.legalDrainRemaining) years."
         )
     }
 }
