@@ -3146,6 +3146,15 @@ struct OneLifeTests {
         #expect(state.random == random)
     }
 
+    @Test func politicalOpportunitiesFollowOfficeAndDoNotMutateState() {
+        var state = executableState(for: DomainActionRegistry.action(for: .runForPresident), seed: 42)
+        state.career.politics = PoliticsState(office: .governor, active: false, highestOffice: .governor)
+        let simulator = isolatedSimulator(state: state)
+        let before = simulator.state
+        #expect(simulator.politicalOpportunityIDs() == [.runForPresident, .politicalConsulting])
+        #expect(simulator.state == before)
+    }
+
     @Test func blockedPoliticalActionsPreserveTurnAndHistory() {
         for id in [ActionID.politicalConsulting, .presidentialBookAndSpeaking, .launchPresidentialFoundation, .writeTellAllMemoir] {
             var state = executableState(for: DomainActionRegistry.action(for: id), seed: 42)

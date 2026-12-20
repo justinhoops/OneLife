@@ -747,6 +747,29 @@ final class LifeSimulator: ObservableObject {
         DomainActionRegistry.visibleActions(in: domain, state: state)
     }
 
+    /// Contextual political actions are intentionally absent from the generic grid.
+    /// Surface a bounded set on the dashboard without executing or unlocking them.
+    func politicalOpportunityIDs() -> [ActionID] {
+        guard !state.isGameOver, state.pendingEvent == nil, state.recovery == nil,
+              !state.prison.isIncarcerated, let record = state.career.politics else { return [] }
+        if record.active {
+            switch record.office {
+            case .cityCouncil: return [.workPoliticalDistrict]
+            case .mayor: return [.holdCityBriefing]
+            case .governor: return [.statewideMediaTour]
+            case .president: return [.pushPresidentialAgenda, .addressNation]
+            }
+        }
+        switch record.highestOffice {
+        case .president:
+            return [.presidentialBookAndSpeaking, .launchPresidentialFoundation, .writeTellAllMemoir]
+        case .governor:
+            return [.runForPresident, .politicalConsulting]
+        case .cityCouncil, .mayor:
+            return [.politicalConsulting]
+        }
+    }
+
     func suggestedActions(in domain: Domain, focus: PersonReference? = nil) -> [ActionSuggestion] {
         SuggestedActionSystem.suggestions(in: domain, state: state, focus: focus) { id, target in
             availability(for: .registered(id, target: target))
