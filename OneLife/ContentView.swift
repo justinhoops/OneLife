@@ -2189,6 +2189,10 @@ private struct WorkDetailView: View {
         LabeledContent(politics.office == .governor ? "Legislature" : "Coalition", value: "\(politics.coalitionSupport)")
         LabeledContent("National profile", value: "\(politics.nationalProfile)")
         LabeledContent("Highest office", value: politics.highestOffice.title)
+        LabeledContent("Policy legacy", value: "\(politics.policyLegacy)")
+        if let bills = politics.pendingLegalBills {
+            LabeledContent("Legal bills", value: bills)
+        }
         LabeledContent("Ethics", value: "\(politics.ethics)")
         LabeledContent("Scandal", value: "\(politics.scandalHeat)")
         LabeledContent("Campaign fund", value: MoneyText.exact(politics.campaignFund))
@@ -2248,6 +2252,19 @@ private struct WorkDetailView: View {
                 let action = DomainActionRegistry.action(for: actionID)
                 Button(action.name) { _ = simulator.execute(actionID) }
                     .disabled(simulator.availability(for: .registered(actionID)) != .available)
+                Group {
+                    if case .locked(let reason) = simulator.availability(for: .registered(actionID)) {
+                        Text(reason)
+                    } else if actionID == .writeTellAllMemoir {
+                        Text("\(MoneyText.exact(PoliticsSystem.presidentialMemoirPayout)) advance. Lose up to 8 reputation. Legal bills: \(MoneyText.exact(politics.annualLegalBill)) a year for \(PoliticsSystem.presidentialMemoirDrainYears) years.")
+                    } else if actionID == .presidentialBookAndSpeaking {
+                        Text("One-time advance of \(MoneyText.exact(PoliticsSystem.presidentialBookPayout)).")
+                    } else {
+                        Text("Gain up to 12 reputation and 6 presidential legacy.")
+                    }
+                }
+                .font(.caption)
+                .foregroundStyle(.secondary)
             }
         } else {
             if politics.highestOffice == .governor {
@@ -2261,6 +2278,12 @@ private struct WorkDetailView: View {
             let consulting = DomainActionRegistry.action(for: .politicalConsulting)
             Button(consulting.name) { _ = simulator.execute(.politicalConsulting) }
                 .disabled(simulator.availability(for: .registered(.politicalConsulting)) != .available)
+            if case .locked(let reason) = simulator.availability(for: .registered(.politicalConsulting)) {
+                Text(reason).font(.caption).foregroundStyle(.secondary)
+            } else {
+                Text("Consulting fee: \(MoneyText.exact(PoliticsSystem.consultingPayout(for: politics)))")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
         }
     }
 

@@ -830,6 +830,10 @@ final class LifeSimulator: ObservableObject {
 
     func availability(for action: DomainAction, allowContextual: Bool = false) -> Availability {
         if state.isGameOver { return .locked("This life has ended") }
+        if let politics = state.career.politics, !politics.active,
+           let reason = PoliticsSystem.postOfficeRestriction(action.id, record: politics) {
+            return .locked(reason)
+        }
         if action.isContextualOnly && !allowContextual {
             switch action.id {
             case .workPoliticalDistrict, .holdCityBriefing, .statewideMediaTour, .switchPoliticalParty,
