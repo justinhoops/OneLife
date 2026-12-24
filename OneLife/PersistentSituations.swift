@@ -1448,7 +1448,7 @@ enum InstantActionCoordinator {
             bond: (state.partner?.bond ?? 0) - (before.partner?.bond ?? 0),
             resentment: (state.partner?.resentment ?? 0) - (before.partner?.resentment ?? 0)
         )
-        let narrative = InstantNarrativeSystem.resolve(action: action, social: socialResolution, deltas: deltas, state: state)
+        let narrative = InstantNarrativeSystem.resolve(action: action, social: socialResolution, deltas: deltas, before: before, state: state)
         let combinedReactionNote = ([narrative.reaction] + reactionPass.visibleLines).compactMap { $0 }.joined(separator: " ")
         let recovery = activeSystems.contains(.recovery) ? HealthSystem.resolveRecoveryIfPossible(state: &state) : nil
         state.flags.seenInstantHint = true
@@ -1456,7 +1456,7 @@ enum InstantActionCoordinator {
             .compactMap { $0 }
             .joined(separator: " · ")
         return InstantActionResolution(
-            headline: domain.resolution.headline ?? socialResolution.headline,
+            headline: domain.resolution.headline ?? InstantMomentPolicy.headline(for: action.id) ?? socialResolution.headline,
             detail: ([domain.resolution.detail ?? narrative.detail] + reactionPass.visibleLines).joined(separator: " "),
             deltas: deltas,
             reactionNote: combinedReactionNote.isEmpty ? nil : combinedReactionNote,

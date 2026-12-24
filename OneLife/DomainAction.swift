@@ -17,10 +17,23 @@ enum Domain: String, Codable, CaseIterable, Identifiable {
         }
     }
 
-    /// Glance tab label — School becomes Skills after leaving education (Codex progressive disclosure).
     func displayTitle(attendsSchool: Bool) -> String {
-        if self == .school && !attendsSchool { return "Skills" }
-        return title
+        switch self {
+        case .school: attendsSchool ? "School" : "Career"
+        case .cash: "Money"
+        case .love: "People"
+        case .play: "Activities"
+        case .health: "Health"
+        }
+    }
+
+    func displaySymbol(attendsSchool: Bool) -> String {
+        switch self {
+        case .school where !attendsSchool: "briefcase.fill"
+        case .love: "person.2.fill"
+        case .play: "bolt.fill"
+        default: symbol
+        }
     }
 
     var symbol: String {
@@ -33,7 +46,7 @@ enum Domain: String, Codable, CaseIterable, Identifiable {
         }
     }
 
-    /// Primary bottom tabs (Health is cross-cutting via stat island / sheet).
+    /// Primary bottom tabs (Health is cross-cutting via the vitality bar).
     static var primaryTabs: [Domain] { [.school, .cash, .love, .play] }
 }
 
@@ -512,6 +525,8 @@ struct SocialActionResolution: Equatable {
     let npcContext: String?
     let npcRapportDelta: Int
     let reactionRules: [ReactionRule]
+    var partnerName: String? = nil
+    var npcReaction: String? = nil
 
     var hasPersonalityResponse: Bool { !appliedBranches.isEmpty || !reactionRules.isEmpty }
 
@@ -652,6 +667,35 @@ struct ActionImpact: Equatable, Identifiable {
     var text: String {
         guard let change else { return label }
         return "\(label) \(change > 0 ? "+" : "")\(change)"
+    }
+}
+
+/// Presentation-only pilot. The existing action registry remains authoritative.
+enum InstantMomentPolicy {
+    static func isPilot(_ id: ActionID) -> Bool {
+        [.seeFriends, .pursueHobby, .reachOut].contains(id)
+    }
+
+    static func headline(for id: ActionID) -> String? {
+        switch id {
+        case .seeFriends: "Time with friends"
+        case .pursueHobby: "Time for a hobby"
+        case .reachOut: "Reached out"
+        default: nil
+        }
+    }
+
+    static func usesSchoolBeat(_ outcome: ActionOutcome) -> Bool {
+        guard let key = outcome.actionKey, let id = ActionID(rawValue: key),
+              [.study, .attendClass, .networkContacts, .developSkill, .skillCourse].contains(id),
+              !outcome.isYearly else { return false }
+        return outcome.severity == .micro || outcome.severity == .minor
+    }
+
+    static func usesLightweightBeat(_ outcome: ActionOutcome) -> Bool {
+        guard let key = outcome.actionKey, let id = ActionID(rawValue: key),
+              isPilot(id), !outcome.isYearly else { return false }
+        return outcome.severity == .micro || outcome.severity == .minor
     }
 }
 
@@ -847,6 +891,14 @@ enum PressureResolver {
     static func pressures(for domain: Domain, in state: LifeState) -> [DomainPressure] {
         switch domain {
         case .school:
+            if !state.flags.attendsSchool && !state.education.college.isEnrolled {
+                return [
+                    pressure("focus", "Skills", "brain", level(for: 100 - state.stats.school),
+                             detail: "Skills \(state.stats.school) · training can improve your prospects."),
+                    pressure("energy", "Energy", "battery.50", level(for: 100 - state.stats.health),
+                             detail: "Health \(state.stats.health)% · allow time to recover.")
+                ]
+            }
             if state.education.college.isEnrolled {
                 return compact([
                     pressure("standing", "Standing", "chart.line.uptrend.xyaxis", level(for: 100 - state.education.college.academicStanding),
@@ -867,13 +919,13 @@ enum PressureResolver {
             ])
         case .cash:
             return compact([
-                pressure("runway", "Runway", "banknote", cashLevel(state.cash),
+                pressure("runway", "Cash reserves", "banknote", cashLevel(state.cash),
                          detail: "Cash \(MoneyText.exact(state.cash)) · debt \(MoneyText.exact(state.totalDebt))."),
                 pressure("workload", "Workload", "calendar.badge.clock", workloadLevel(state.career.workload, burnout: state.career.burnout),
                          detail: "Workload \(state.career.workload) · burnout \(state.career.burnout)."),
                 pressure("job", "Work", "briefcase.fill", state.job.tier == .skilled ? .low : (state.job.tier.isEmployed ? .medium : .high),
                          detail: "\(state.career.level.rawValue.capitalized) work · expected \(MoneyText.exact(EconomyCalculator.forecast(state).detail.expectedNet))/yr"),
-                pressure("burn", "Burn", "flame.fill", state.finance.economy.shortfallYears > 0 ? .high : .low,
+                pressure("burn", "Living costs", "flame.fill", state.finance.economy.shortfallYears > 0 ? .high : .low,
                          detail: "Essential costs \(MoneyText.exact(EconomyCalculator.forecast(state).detail.essentials)) each year.")
             ])
         case .love:
@@ -953,4 +1005,15 @@ enum PressureResolver {
         if pressure >= 45 { return .medium }
         return .low
     }
+}
+
+/// A transient UI execution gate, independent of persisted action cadence.
+struct InstantExecutionGate {
+    private var inFlight = false
+    mutating func begin() -> Bool {
+        guard !inFlight else { return false }
+        inFlight = true
+        return true
+    }
+    mutating func end() { inFlight = false }
 }

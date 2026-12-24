@@ -646,8 +646,15 @@ enum InstantNarrativeSystem {
         action: DomainAction,
         social: SocialActionResolution,
         deltas: DeltaSummary,
+        before: LifeState,
         state: LifeState
     ) -> InstantNarrativeResolution {
+        if InstantMomentPolicy.isPilot(action.id) {
+            let detail = concreteMoment(action: action, social: social, deltas: deltas, before: before, state: state)
+            let contexts = [social.personalityContext, social.npcContext].compactMap { $0 }.joined(separator: " · ")
+            return InstantNarrativeResolution(detail: detail, reaction: detail,
+                personalityContext: contexts.isEmpty ? nil : contexts)
+        }
         let contextual = social.hasPersonalityResponse || social.npcEffect != EffectRange()
         let progressionReaction = reaction(for: action, deltas: deltas, state: state)
         let socialReaction = contextual ? social.narrative : nil
@@ -657,7 +664,11 @@ enum InstantNarrativeSystem {
                 if !unique.contains(line) { unique.append(line) }
             }
         let reaction = reactions.isEmpty ? nil : reactions.joined(separator: " ")
-        let contexts = [social.personalityContext, social.npcContext]
+        let partnerContext = social.partnerName.flatMap { name in
+            (!social.appliedBranches.isEmpty || social.reactionRules.contains { $0.predicate.role == .partner })
+                ? "\(name) · Partner" : nil
+        }
+        let contexts = [partnerContext, social.personalityContext, social.npcContext]
             .compactMap { $0 }
             .joined(separator: " · ")
         let rawDetail: String
@@ -671,6 +682,60 @@ enum InstantNarrativeSystem {
             reaction: reaction,
             personalityContext: contexts.isEmpty ? nil : contexts
         )
+    }
+
+    /// A short account of the action that actually resolved. No invented
+    /// encounter, named person, or mechanical effect.
+    private static func concreteMoment(
+        action: DomainAction, social: SocialActionResolution, deltas: DeltaSummary, before: LifeState, state: LifeState
+    ) -> String {
+        let person = social.npc
+        let opening: String
+        switch action.id {
+        case .seeFriends:
+            if let person, person.role == .friend {
+                opening = "You spent time with \(person.name), your friend."
+            } else { opening = "You made time to see friends." }
+        case .pursueHobby:
+            opening = "You spent time on a hobby of your own."
+        case .reachOut:
+            if let person { opening = "You reached out to \(person.name) (\(person.role.title.lowercased()))." }
+            else if let name = social.partnerName { opening = "You checked in with \(name), your partner." }
+            else { opening = "You reached out to someone in your life." }
+        default: opening = action.narrative
+        }
+        var candidates: [String] = []
+        if let person, let previous = before.npcs.member(id: person.memberID) {
+            let gap = before.character.age - previous.lastInteractionAge
+            if gap > 1 { candidates.append("It's been \(gap) years since your last contact.") }
+            else if gap == 1 { candidates.append("You hadn't connected since last year.") }
+            if let updated = state.npcs.member(id: person.memberID), updated.rapport != previous.rapport {
+                candidates.append(updated.rapport > previous.rapport
+                    ? "You're a little closer than you were before."
+                    : "The distance between you grew.")
+            }
+        }
+        // The authored response belongs to the resolved cast member, not a partner.
+        if person != nil, let response = social.npcReaction { candidates.append(response) }
+        if let partnerName = social.partnerName, person == nil {
+            if let previous = before.partner, before.character.age - previous.lastInteractionAge > 1 {
+                candidates.append("It's been a while since you made time for each other.")
+            }
+            if deltas.resentment < 0 { candidates.append("The tension with \(partnerName) eased.") }
+            if deltas.resentment > 0 { candidates.append("The tension with \(partnerName) hasn't passed.") }
+            if deltas.bond > 0 { candidates.append("You two are closer now.") }
+            if deltas.bond < 0 { candidates.append("You two feel further apart.") }
+        }
+        if action.id == .pursueHobby {
+            if deltas.play > 0 && before.stats.play < 40 { candidates.append("A little enjoyment came back into your life.") }
+            if deltas.play > 0 { candidates.append("It was time for something you actually enjoy.") }
+            if deltas.health < 0 { candidates.append("It took some energy out of you.") }
+        }
+        let recent = before.history.prefix(8).filter { $0.actionKey == action.id.rawValue }
+        // Prefer new grounded phrasing; do not invent a fact merely to vary prose.
+        let line = candidates.first { candidate in !recent.contains { $0.detail.contains(candidate) } }
+        if let line { return opening + " " + line }
+        return opening
     }
 
     private static func reaction(for action: DomainAction, deltas: DeltaSummary, state: LifeState) -> String? {
@@ -2849,19 +2914,20 @@ enum WhatMattersResolver {
         var items: [WhatMattersItem] = []
 
         if state.recovery?.kind == .financial {
-            items.append(item("rec-f", "Cash crisis", "Work a shift", "Stabilize before Age Up ends the life.", .cash, .workShift))
+            items.append(item("rec-f", "Cash crisis", "Work a shift", "Recover before advancing another year.", .cash, .workShift))
         }
         if state.recovery?.kind == .health {
-            items.append(item("rec-h", "Health crisis", "Rest", "Stabilize before Age Up ends the life.", .health, .rest))
+            items.append(item("rec-h", "Health crisis", "Rest", "Recover before advancing another year.", .health, .rest))
         }
         if state.mortalityPressure != .stable {
-            items.append(item("mort", "Mortality \(state.mortalityPressure.title)", "Seek care", state.mortalityPressure.detail, .health, .seekCare))
+            items.append(item("mort", state.mortalityPressure == .critical ? "Critical health" : "Health at risk", "Seek care", state.mortalityPressure.detail, .health, .seekCare))
         }
-        if state.cash < 8000 {
-            items.append(item("cash", "Runway", "Work a shift", "Cash $\(state.cash) is thin.", .cash, .workShift))
+        if state.cash < 8000 && state.lifeStage != .adolescence {
+            let action: ActionID = state.job.tier.isEmployed && state.job.tier != .retired ? .workShift : .budget
+            items.append(item("cash", "Low cash", DomainActionRegistry.action(for: action).name, "You have \(MoneyText.exact(state.cash)) available.", .cash, action))
         }
         if state.stats.health < 45 {
-            items.append(item("health", "Body", "Rest", "Health \(state.stats.health).", .health, .rest))
+            items.append(item("health", "Low health", "Rest", "Health \(state.stats.health).", .health, .rest))
         }
         if let partner = state.partner, partner.resentment >= 40 || partner.bond < 40 {
             let action: ActionID = partner.resentment >= 50 ? .repairConflict : .reachOut
@@ -2869,7 +2935,7 @@ enum WhatMattersResolver {
         }
         if state.flags.attendsSchool, state.stats.school < 50 {
             let action: ActionID = state.lifeStage == .adolescence ? .focusGrades : .study
-            items.append(item("school", "School footing", DomainActionRegistry.action(for: action).name, "Smart \(state.stats.school).", .school, action))
+            items.append(item("school", "Grades slipping", DomainActionRegistry.action(for: action).name, "Smart \(state.stats.school).", .school, action))
         }
         if state.education.phase == .highSchool, state.education.commitment == nil {
             let action: ActionID = state.education.schoolBelonging < state.education.academicStanding ? .findYourPeople : .focusGrades
@@ -2883,10 +2949,10 @@ enum WhatMattersResolver {
             items.append(item("cred", "Credential", "Study", "Progress \(state.education.progress)/12.", .school, .study))
         }
         if !state.flags.attendsSchool, state.stats.school < 55, state.lifeStage != .launch {
-            items.append(item("skills", "Skills edge", "Skill course", "Keep the market from passing you.", .school, .skillCourse))
+            items.append(item("skills", "Build skills", "Skill course", "Learn a skill to improve your job prospects.", .school, .skillCourse))
         }
-        if state.job.tier == .unemployed {
-            items.append(item("job", "Work", "Work a shift", "You need footing again.", .cash, .workShift))
+        if state.job.tier == .unemployed && !state.flags.attendsSchool {
+            items.append(item("job", "Unemployed", "Search for work", "Find a paying job.", .cash, .jobSearch))
         }
         if state.stats.play < 35 {
             let action: ActionID = state.lifeStage == .legacy ? .quietNight : .seeFriends
@@ -2894,7 +2960,7 @@ enum WhatMattersResolver {
         }
 
         var seen = Set<String>()
-        return items.filter { seen.insert($0.id).inserted }.prefix(limit).map { $0 }
+        return Array(items.filter { seen.insert($0.suggestedAction?.rawValue ?? $0.id).inserted }.prefix(limit))
     }
 
     private static func item(

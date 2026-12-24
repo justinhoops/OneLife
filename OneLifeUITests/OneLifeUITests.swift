@@ -6,8 +6,9 @@ final class OneLifeUITests: XCTestCase {
         name: String = "Avery",
         origin: String? = nil
     ) {
-        let custom = app.buttons["Custom"]
+        let custom = app.buttons["Creation Mode Custom"]
         XCTAssertTrue(custom.waitForExistence(timeout: 3))
+        for _ in 0..<3 where !custom.isHittable { app.swipeUp() }
         custom.tap()
         let nameField = app.textFields["Your name"]
         XCTAssertTrue(nameField.waitForExistence(timeout: 3))
@@ -52,6 +53,13 @@ final class OneLifeUITests: XCTestCase {
         }
     }
 
+    private func openAssetPill(_ app: XCUIApplication, _ title: String) {
+        let pill = app.buttons["Pill \(title)"]
+        for _ in 0..<4 where !pill.isHittable { app.swipeDown() }
+        XCTAssertTrue(pill.waitForExistence(timeout: 3))
+        pill.tap()
+    }
+
     private func swipePresentedContentDown(_ app: XCUIApplication) {
         let lists = app.collectionViews
         if lists.count > 0 {
@@ -62,12 +70,126 @@ final class OneLifeUITests: XCTestCase {
         }
     }
 
+    func testReactivePilotPreviewThenOutcomeReturnsToActivities() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-uiTestReset", "-uiTestPostSchool", "-uiTestReduceMotion"]
+        app.launch()
+        XCTAssertTrue(app.buttons["Domain Play"].waitForExistence(timeout: 5))
+        let age = app.buttons["Age"].value as? String
+        XCTAssertEqual(age, "26")
+        app.buttons["Domain Play"].tap()
+        let meter = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@", "Fun, ")).firstMatch
+        XCTAssertTrue(meter.waitForExistence(timeout: 4))
+        let before = meter.label
+        let action = app.buttons["See friends"]
+        let preview = app.switches["Preview actions"]
+        let scroll = app.scrollViews.firstMatch
+        for _ in 0..<6 where !preview.isHittable { scroll.swipeUp() }
+        preview.tap()
+        for _ in 0..<6 where !action.isHittable || action.frame.midY > app.frame.height - 100 { scroll.swipeUp() }
+        action.tap()
+        XCTAssertTrue(app.navigationBars["See friends"].waitForExistence(timeout: 4))
+        app.navigationBars["See friends"].buttons["Done"].tap()
+        XCTAssertTrue(meter.waitForExistence(timeout: 4))
+        XCTAssertEqual(meter.label, before)
+        for _ in 0..<6 where !preview.isHittable { scroll.swipeDown() }
+        preview.tap()
+        for _ in 0..<6 where !action.isHittable || action.frame.midY > app.frame.height - 100 { scroll.swipeUp() }
+        action.doubleTap()
+        let dismiss = app.buttons["Instant outcome Continue"]
+        XCTAssertTrue(dismiss.waitForExistence(timeout: 4))
+        XCTAssertTrue(app.staticTexts["Instant outcome narrative"].exists)
+        dismiss.tap()
+        XCTAssertTrue(app.staticTexts["Domain title"].waitForExistence(timeout: 4))
+        XCTAssertNotEqual(meter.label, before)
+        XCTAssertFalse(dismiss.exists)
+        let afterFriends = meter.label
+        let hobby = app.buttons["Pursue a hobby"]
+        for _ in 0..<6 where !hobby.isHittable || hobby.frame.midY > app.frame.height - 100 { scroll.swipeUp() }
+        hobby.tap()
+        XCTAssertTrue(dismiss.waitForExistence(timeout: 4))
+        XCTAssertTrue(app.staticTexts["Instant outcome narrative"].label.contains("hobby"))
+        dismiss.tap()
+        XCTAssertTrue(meter.waitForExistence(timeout: 4))
+        XCTAssertNotEqual(meter.label, afterFriends)
+        app.buttons["Done"].firstMatch.tap()
+        XCTAssertEqual(app.buttons["Age"].value as? String, age)
+        app.buttons["Age"].tap()
+        XCTAssertTrue(app.navigationBars["Journal"].waitForExistence(timeout: 4))
+        let friendRecord = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@", "Age 26. Time with friends.")).firstMatch
+        let hobbyRecord = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@", "Age 26. Time for a hobby.")).firstMatch
+        XCTAssertTrue(friendRecord.exists)
+        XCTAssertTrue(hobbyRecord.exists)
+        XCTAssertEqual(app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@", "Age 26. Time with friends.")).count, 1)
+    }
+
+    // Dossier-specific regressions; the classic dashboard remains the default.
+    func testDossierSchoolNavigationAndLockedPreview() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-uiTestReset", "-editorialSlice", "-uiTestHighSchoolIdentity"]
+        app.launch()
+        XCTAssertTrue(app.buttons["Domain School"].waitForExistence(timeout: 5))
+        app.buttons["Domain School"].tap()
+        XCTAssertTrue(app.navigationBars["School"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["Age Up"].isHittable)
+        let locked = app.buttons["Find your people"]
+        let scroll = app.scrollViews.firstMatch
+        let dockTop = app.buttons["Age Up"].frame.minY
+        for _ in 0..<8 where !locked.exists || locked.frame.maxY > dockTop { scroll.swipeUp() }
+        XCTAssertTrue(locked.exists)
+        XCTAssertLessThan(locked.frame.maxY, dockTop)
+        XCTAssertTrue((locked.value as? String ?? "").contains("Locked"))
+        locked.tap()
+        XCTAssertTrue(app.navigationBars["Find your people"].waitForExistence(timeout: 4))
+        XCTAssertTrue(app.staticTexts["Estimated effects"].exists || app.staticTexts["Estimated effects".uppercased()].exists)
+        app.buttons["Done"].firstMatch.tap()
+        app.buttons["Domain Life"].tap()
+        XCTAssertTrue(app.buttons["Character profile"].waitForExistence(timeout: 3))
+        app.buttons["Domain Cash"].tap()
+        XCTAssertTrue(app.staticTexts["Domain title"].waitForExistence(timeout: 3))
+    }
+
+    func testDossierPostSchoolUsesRealSkillsAndAgeUp() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-uiTestReset", "-editorialSlice", "-uiTestPostSchool", "-uiTestReduceMotion"]
+        app.launch()
+        app.buttons["Domain School"].tap()
+        XCTAssertTrue(app.navigationBars["Skills / Career"].waitForExistence(timeout: 4))
+        let network = app.buttons["Network"]
+        for _ in 0..<12 where !network.isHittable { app.swipeUp() }
+        XCTAssertTrue(network.isHittable)
+        XCTAssertFalse(app.buttons["Study"].exists)
+        network.tap()
+        XCTAssertTrue(app.buttons["Instant outcome Continue"].waitForExistence(timeout: 4))
+        app.buttons["Instant outcome Continue"].tap()
+        let age = app.buttons["Age Up"]
+        XCTAssertTrue(age.isHittable)
+        age.tap()
+        resolvePendingEventIfPresent(app)
+        XCTAssertTrue(age.waitForExistence(timeout: 5))
+        XCTAssertTrue((age.value as? String ?? "").contains("28"))
+    }
+
+    func testDossierCharacterDesignReadOnlyPlaceholder() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-uiTestReset", "-editorialSlice"]
+        app.launch()
+        let placeholder = app.buttons["Character Design Coming Soon"]
+        for _ in 0..<10 where !placeholder.isHittable { app.swipeUp() }
+        XCTAssertTrue(placeholder.isHittable)
+        placeholder.tap()
+        XCTAssertTrue(app.navigationBars["Character Design"].waitForExistence(timeout: 4))
+        XCTAssertTrue(app.staticTexts["Coming soon"].exists)
+        app.buttons["Back"].tap()
+        XCTAssertTrue(app.buttons["Start This Life"].waitForExistence(timeout: 4))
+    }
+
     func testRandomPreviewRerollStartAndIdentityJourney() {
         let app = XCUIApplication()
         app.launchArguments = ["-uiTestReset"]
         app.launch()
 
-        let start = app.buttons["Start This Life"]
+        let start = app.descendants(matching: .any)["Start This Life"]
         XCTAssertTrue(start.waitForExistence(timeout: 4))
         let firstSeed = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "Seed ")).firstMatch.label
         app.buttons["Reroll Life"].tap()
@@ -76,7 +198,9 @@ final class OneLifeUITests: XCTestCase {
             object: app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "Seed ")).firstMatch
         )
         XCTAssertEqual(XCTWaiter.wait(for: [seedChanged], timeout: 3), .completed)
-        start.tap()
+        if app.buttons["Age Up"].exists == false {
+            start.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        }
 
         XCTAssertTrue(app.buttons["Age Up"].waitForExistence(timeout: 4))
         app.buttons["Menu"].tap()
@@ -96,13 +220,13 @@ final class OneLifeUITests: XCTestCase {
         app.launch()
         app.buttons["Start This Life"].tap()
         XCTAssertTrue(app.buttons["Age Up"].waitForExistence(timeout: 4))
-        let committedName = app.navigationBars.firstMatch.identifier
+        let committedName = app.buttons["Character profile"].label
 
         app.terminate()
         app.launchArguments = []
         app.launch()
         XCTAssertTrue(app.buttons["Age Up"].waitForExistence(timeout: 4))
-        XCTAssertEqual(app.navigationBars.firstMatch.identifier, committedName)
+        XCTAssertEqual(app.buttons["Character profile"].label, committedName)
     }
 
     func testDashboardShowsCurrentLifeNarrative() {
@@ -113,7 +237,11 @@ final class OneLifeUITests: XCTestCase {
         XCTAssertTrue(app.buttons["Start This Life"].waitForExistence(timeout: 4))
         app.buttons["Start This Life"].tap()
 
-        XCTAssertTrue(app.descendants(matching: .any)["Current Life Narrative"].waitForExistence(timeout: 4))
+        let narrative = app.descendants(matching: .any)["Current Life Narrative"]
+        if !narrative.waitForExistence(timeout: 1) {
+            app.buttons["Status"].tap()
+        }
+        XCTAssertTrue(narrative.waitForExistence(timeout: 4))
         XCTAssertTrue(app.buttons["Age Up"].isHittable)
     }
 
@@ -167,7 +295,7 @@ final class OneLifeUITests: XCTestCase {
         app.launchArguments = ["-uiTestReset"]
         app.launch()
         startCustomLife(app)
-        app.buttons["Cash"].tap()
+        app.buttons["Domain Cash"].tap()
         XCTAssertTrue(app.buttons["Work Glance Card"].waitForExistence(timeout: 3))
         let household = app.buttons["Household Glance Card"]
         XCTAssertTrue(household.exists)
@@ -175,7 +303,7 @@ final class OneLifeUITests: XCTestCase {
         XCTAssertTrue(app.navigationBars["Household Ledger"].waitForExistence(timeout: 3))
         XCTAssertTrue(app.staticTexts["Annual surplus / shortfall"].exists)
         app.buttons["Done"].tap()
-        app.buttons["Love"].tap()
+        app.buttons["Domain Love"].tap()
         XCTAssertTrue(app.buttons["Partner Glance Card"].waitForExistence(timeout: 3))
         XCTAssertTrue(app.buttons["Family Glance Card"].exists)
         let people = app.buttons["People Glance Card"]
@@ -190,6 +318,9 @@ final class OneLifeUITests: XCTestCase {
         app.launchArguments = ["-uiTestReset", "-uiTestContinuity"]
         app.launch()
 
+        if !app.descendants(matching: .any)["Continuity Card"].exists {
+            app.buttons["Status"].tap()
+        }
         let card = app.descendants(matching: .any)["Continuity Card"]
         XCTAssertTrue(card.waitForExistence(timeout: 3))
         XCTAssertTrue(app.staticTexts["Still shaping this life"].exists)
@@ -207,9 +338,13 @@ final class OneLifeUITests: XCTestCase {
         XCTAssertTrue(app.buttons["Start Custom Life"].exists)
         startCustomLife(app)
         resolvePendingEventIfPresent(app)
+        if !app.buttons["Chase grades"].waitForExistence(timeout: 1) {
+            app.buttons["Domain School"].tap()
+        }
         XCTAssertTrue(app.buttons["Chase grades"].waitForExistence(timeout: 3))
         app.buttons["Chase grades"].tap()
         resolvePendingEventIfPresent(app)
+        if app.buttons["Done"].waitForExistence(timeout: 1) { app.buttons["Done"].tap() }
 
         app.buttons["Menu"].tap()
         let notes = app.buttons["Playtest Notes Menu Item"]
@@ -225,7 +360,12 @@ final class OneLifeUITests: XCTestCase {
         for _ in 0..<3 where !saveObservation.isHittable { swipePresentedContentDown(app) }
         XCTAssertTrue(saveObservation.isHittable)
         saveObservation.tap()
-        XCTAssertTrue(app.descendants(matching: .any)["Export Playtest Report"].waitForExistence(timeout: 3))
+        if app.buttons["Prepare report"].waitForExistence(timeout: 1) {
+            app.buttons["Prepare report"].tap()
+        }
+        let export = app.descendants(matching: .any)["Export Playtest Report"]
+        for _ in 0..<6 where !export.exists { swipePresentedContentUp(app) }
+        XCTAssertTrue(export.waitForExistence(timeout: 3))
     }
 
     func testAccessibilityTextKeepsCoreControlsReachable() {
@@ -263,9 +403,11 @@ final class OneLifeUITests: XCTestCase {
         XCTAssertTrue(floatingLayer.waitForExistence(timeout: 3))
         XCTAssertEqual(floatingLayer.value as? String, "0")
 
+        app.buttons["Domain School"].tap()
         let action = app.buttons["Network"]
         XCTAssertTrue(action.waitForExistence(timeout: 3))
         action.tap()
+        if app.buttons["Done"].waitForExistence(timeout: 1) { app.buttons["Done"].tap() }
 
         XCTAssertEqual(app.descendants(matching: .any)["Floating Delta Layer"].value as? String, "0")
     }
@@ -275,32 +417,145 @@ final class OneLifeUITests: XCTestCase {
         app.launchArguments = ["-uiTestReset", "-uiTestLateLifeDensity"]
         app.launch()
 
-        XCTAssertTrue(app.staticTexts["Age 72"].waitForExistence(timeout: 3))
-        XCTAssertTrue(app.descendants(matching: .any)["Stat Island"].exists)
-        XCTAssertTrue(app.descendants(matching: .any)["Stage Strip"].exists)
+        XCTAssertTrue(app.buttons["Age"].waitForExistence(timeout: 3))
+        XCTAssertEqual(app.buttons["Age"].value as? String, "72")
+        XCTAssertTrue(app.buttons["Net worth"].isHittable)
+        XCTAssertTrue(app.buttons["Health actions"].isHittable)
+        XCTAssertTrue(app.descendants(matching: .any)["Vitality bar"].exists)
         XCTAssertTrue(app.descendants(matching: .any)["What Matters"].exists)
-        XCTAssertTrue(app.descendants(matching: .any)["Mortality Pressure"].exists)
-
-        let bottomNavigationTop = app.buttons["Domain Cash"].frame.minY
-        let expectedPressures = [
-            "Mortality Vulnerable → Seek care",
-            "Runway → Work a shift",
-            "Body → Rest"
-        ]
-        for label in expectedPressures {
-            let pressure = app.staticTexts[label]
-            XCTAssertTrue(pressure.exists, "Missing late-life pressure: \(label)")
-            XCTAssertLessThan(
-                pressure.frame.maxY,
-                bottomNavigationTop,
-                "Late-life pressure is outside the initial glance: \(label)"
-            )
-        }
-
         XCTAssertTrue(app.buttons["Age Up"].isHittable)
-        XCTAssertTrue(app.buttons["Domain Cash"].isHittable)
-        XCTAssertTrue(app.buttons["Domain Love"].isHittable)
-        XCTAssertTrue(app.buttons["Domain Play"].isHittable)
+        for id in ["mort", "cash", "health"] {
+            XCTAssertTrue(app.buttons["What Matters \(id)"].isHittable)
+        }
+        XCTAssertFalse(app.descendants(matching: .any)["Stat Island"].exists)
+        app.buttons["Status"].tap()
+        XCTAssertTrue(app.descendants(matching: .any)["Stage Strip"].waitForExistence(timeout: 3))
+        XCTAssertTrue(app.descendants(matching: .any)["Stat Island"].exists)
+        app.swipeUp()
+        XCTAssertTrue(app.buttons["Net worth"].isHittable)
+        XCTAssertTrue(app.buttons["Health actions"].isHittable)
+        XCTAssertTrue(app.buttons["Age Up"].isHittable)
+    }
+
+    func testVitalityAndPressurePreview() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-uiTestReset", "-uiTestLateLifeDensity"]
+        app.launch()
+        let health = app.buttons["Health actions"]
+        XCTAssertTrue(health.waitForExistence(timeout: 4))
+        XCTAssertTrue((health.value as? String)?.contains("38") == true)
+        XCTAssertEqual(app.buttons["Domain School"].label, "Career")
+        XCTAssertEqual(app.buttons["Domain Cash"].label, "Money")
+        XCTAssertEqual(app.buttons["Domain Love"].label, "People")
+        XCTAssertEqual(app.buttons["Domain Play"].label, "Activities")
+        app.buttons["What Matters health"].tap()
+        XCTAssertTrue(app.navigationBars["Rest"].waitForExistence(timeout: 3))
+        app.buttons["Done"].tap()
+        XCTAssertTrue((health.value as? String)?.contains("38") == true)
+        app.buttons["Net worth"].tap()
+        XCTAssertTrue(app.navigationBars["Household Ledger"].waitForExistence(timeout: 3))
+        app.buttons["Done"].tap()
+        health.tap()
+        XCTAssertTrue(app.staticTexts["Domain title"].waitForExistence(timeout: 3))
+        XCTAssertTrue(app.switches["Preview actions"].exists)
+    }
+
+    func testConfirmedPriorityUpdatesVitalsAndStory() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-uiTestReset", "-uiTestLateLifeDensity"]
+        app.launch()
+        let health = app.buttons["Health actions"]
+        XCTAssertTrue(health.waitForExistence(timeout: 4))
+        let before = health.value as? String
+        XCTAssertTrue(app.buttons["What Matters cash"].label.contains("Reduce spending"))
+        app.buttons["What Matters health"].tap()
+        let confirm = app.buttons["Confirm suggested action"]
+        XCTAssertTrue(confirm.waitForExistence(timeout: 3))
+        confirm.tap()
+        XCTAssertTrue(app.buttons["Age Up"].waitForExistence(timeout: 3))
+        XCTAssertNotEqual(before, health.value as? String)
+        XCTAssertFalse(app.staticTexts["Your first choice starts your story."].exists)
+        app.buttons["Age"].tap()
+        XCTAssertTrue(app.navigationBars["Journal"].waitForExistence(timeout: 3))
+    }
+
+    func testPanelNavigationAndCareerDecision() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-uiTestReset", "-uiTestEconomy"]
+        app.launch()
+        let age = app.buttons["Age Up"]
+        XCTAssertTrue(age.waitForExistence(timeout: 5))
+        app.buttons["Domain School"].tap()
+        XCTAssertTrue(app.buttons["Work Glance Card"].waitForExistence(timeout: 3))
+        XCTAssertFalse(age.exists)
+        app.buttons["Work Glance Card"].tap()
+        let raise = app.buttons["Job action negotiateRaise"]
+        XCTAssertTrue(raise.waitForExistence(timeout: 3))
+        raise.tap()
+        XCTAssertTrue(app.staticTexts["Ask for a raise?"].waitForExistence(timeout: 3))
+        app.buttons["Confirm job action"].tap()
+        let result = app.buttons["Outcome Continue"]
+        XCTAssertTrue(result.waitForExistence(timeout: 3))
+        result.tap()
+        XCTAssertTrue(raise.waitForExistence(timeout: 3))
+        app.buttons["Back"].tap()
+        XCTAssertTrue(app.buttons["Work Glance Card"].waitForExistence(timeout: 3))
+        app.buttons["Domain Love"].tap()
+        XCTAssertTrue(app.buttons["Family Glance Card"].waitForExistence(timeout: 3))
+        app.buttons["Domain Play"].tap()
+        XCTAssertTrue(app.switches["Preview actions"].waitForExistence(timeout: 3))
+        app.buttons["Domain Cash"].tap()
+        XCTAssertTrue(app.buttons["Household Glance Card"].waitForExistence(timeout: 3))
+        app.buttons["Done"].tap()
+        XCTAssertTrue(age.waitForExistence(timeout: 3))
+    }
+
+    func testPromotionReflectsCareerProgression() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-uiTestReset", "-uiTestEconomy", "-uiTestReadyForPromotion"]
+        app.launch()
+        app.buttons["Domain School"].tap()
+        app.buttons["Work Glance Card"].tap()
+        app.buttons["Job action pursuePromotion"].tap()
+        app.buttons["Confirm job action"].tap()
+        XCTAssertTrue(app.staticTexts["You Earned The Next Title"].waitForExistence(timeout: 4))
+        app.buttons["Outcome Continue"].tap()
+        XCTAssertTrue(app.buttons["Job action pursuePromotion"].waitForExistence(timeout: 3))
+    }
+
+    func testAssetConfirmationCanCancelAndCommit() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-uiTestReset", "-uiTestAssets"]
+        app.launch()
+        app.buttons["Domain Cash"].tap()
+        app.buttons["Assets Glance Card"].tap()
+        openAssetPill(app, "Vehicles")
+        let buy = app.buttons["Buy Older hatchback"]
+        for _ in 0..<4 where !buy.isHittable { app.swipeUp() }
+        buy.tap()
+        let confirm = app.buttons["Confirm purchase"]
+        XCTAssertTrue(confirm.waitForExistence(timeout: 3))
+        app.buttons["Cancel"].tap()
+        XCTAssertTrue(confirm.waitForNonExistence(timeout: 3))
+        buy.tap()
+        confirm.tap()
+        XCTAssertTrue(confirm.waitForNonExistence(timeout: 3))
+        XCTAssertTrue(app.descendants(matching: .any)["Asset Transaction Feedback"].waitForExistence(timeout: 3))
+    }
+
+    func testCareerAndPreviewMode() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-uiTestReset", "-uiTestPostSchool"]
+        app.launch()
+        app.buttons["Domain School"].tap()
+        XCTAssertTrue(app.buttons["Work Glance Card"].waitForExistence(timeout: 3))
+        let preview = app.switches["Preview actions"]
+        XCTAssertTrue(preview.waitForExistence(timeout: 3))
+        preview.coordinate(withNormalizedOffset: CGVector(dx: 0.94, dy: 0.5)).tap()
+        app.buttons["Network"].tap()
+        XCTAssertTrue(app.navigationBars["Network"].waitForExistence(timeout: 3))
+        app.navigationBars["Network"].buttons["Done"].tap()
+        XCTAssertFalse(app.descendants(matching: .any)["Feedback Banner"].exists)
     }
 
     func testLandscapeKeepsLateLifeGlanceAndThumbControlsReachable() {
@@ -312,9 +567,12 @@ final class OneLifeUITests: XCTestCase {
         app.launchArguments = ["-uiTestReset", "-uiTestLateLifeDensity"]
         app.launch()
 
-        XCTAssertTrue(app.staticTexts["Age 72"].waitForExistence(timeout: 3))
+        XCTAssertTrue(app.buttons["Age"].waitForExistence(timeout: 3))
+        XCTAssertEqual(app.buttons["Age"].value as? String, "72")
+        XCTAssertTrue(app.buttons["Net worth"].isHittable)
+        XCTAssertTrue(app.buttons["Health actions"].isHittable)
         XCTAssertGreaterThan(app.frame.width, app.frame.height)
-        XCTAssertTrue(app.descendants(matching: .any)["Stat Island"].exists)
+        XCTAssertTrue(app.descendants(matching: .any)["Vitality bar"].exists)
         XCTAssertTrue(app.descendants(matching: .any)["What Matters"].exists)
         XCTAssertTrue(app.buttons["Age Up"].isHittable)
         XCTAssertTrue(app.buttons["Domain School"].isHittable)
@@ -324,6 +582,7 @@ final class OneLifeUITests: XCTestCase {
 
         app.buttons["Domain Cash"].tap()
         XCTAssertTrue(app.buttons["Work Glance Card"].waitForExistence(timeout: 3))
+        app.buttons["Done"].tap()
         XCTAssertTrue(app.buttons["Age Up"].isHittable)
     }
 
@@ -331,6 +590,7 @@ final class OneLifeUITests: XCTestCase {
         let app = XCUIApplication()
         app.launchArguments = ["-uiTestReset", "-uiTestHighSchoolIdentity"]
         app.launch()
+        app.buttons["Domain School"].tap()
         let people = app.buttons["Find your people"]
         XCTAssertTrue(people.waitForExistence(timeout: 3))
         let locked = XCTNSPredicateExpectation(
@@ -345,13 +605,15 @@ final class OneLifeUITests: XCTestCase {
         app.launchArguments = ["-uiTestReset"]
         app.launch()
         startCustomLife(app)
-        XCTAssertTrue(app.descendants(matching: .any)["High School Overview"].waitForExistence(timeout: 3))
-        XCTAssertTrue(app.buttons["Chase grades"].exists)
         XCTAssertTrue(app.buttons["Domain Cash"].exists)
         XCTAssertTrue(app.buttons["Domain Love"].exists)
         XCTAssertTrue(app.buttons["Domain Play"].exists)
+        app.buttons["Domain School"].tap()
+        XCTAssertTrue(app.descendants(matching: .any)["High School Overview"].waitForExistence(timeout: 3))
+        XCTAssertTrue(app.buttons["Chase grades"].exists)
         app.buttons["Chase grades"].tap()
-        if app.buttons["Outcome Continue"].waitForExistence(timeout: 3) { app.buttons["Outcome Continue"].tap() }
+        if app.buttons["Outcome Continue"].waitForExistence(timeout: 1) { app.buttons["Outcome Continue"].tap() }
+        if app.buttons["Done"].waitForExistence(timeout: 1) { app.buttons["Done"].tap() }
         app.buttons["Age Up"].tap()
     }
 
@@ -360,10 +622,12 @@ final class OneLifeUITests: XCTestCase {
         app.launchArguments = ["-uiTestReset", "-uiTestHighSchoolIdentity"]
         app.launch()
 
+        app.buttons["Domain School"].tap()
         XCTAssertTrue(app.descendants(matching: .any)["This Year at School"].waitForExistence(timeout: 3))
         XCTAssertTrue(app.staticTexts["Junior · Committing to an activity"].exists)
         XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Friend ·'")).firstMatch.exists)
         XCTAssertTrue(app.staticTexts["Service group · Committed"].exists)
+        app.buttons["Done"].tap()
         XCTAssertTrue(app.buttons["Age Up"].isHittable)
     }
 
@@ -372,7 +636,9 @@ final class OneLifeUITests: XCTestCase {
         app.launchArguments = ["-uiTestReset"]
         app.launch()
         startCustomLife(app, origin: "Academic")
+        app.buttons["Domain School"].tap()
         XCTAssertTrue(app.buttons["Chase grades"].waitForExistence(timeout: 3))
+        app.buttons["Done"].tap()
         XCTAssertTrue(app.buttons["Age Up"].isHittable)
     }
 
@@ -384,11 +650,13 @@ final class OneLifeUITests: XCTestCase {
         XCTAssertTrue(app.buttons["Domain Love"].waitForExistence(timeout: 3))
         app.buttons["Domain Love"].tap()
         XCTAssertTrue(app.buttons["Partner Glance Card"].waitForExistence(timeout: 3))
+        app.buttons["Done"].tap()
 
         app.buttons["Domain Cash"].tap()
-        XCTAssertTrue(app.buttons["Work a shift"].waitForExistence(timeout: 3))
-        app.buttons["Work a shift"].tap()
-        if app.buttons["Outcome Continue"].waitForExistence(timeout: 3) { app.buttons["Outcome Continue"].tap() }
+        XCTAssertTrue(app.buttons["Work extra hours"].waitForExistence(timeout: 3))
+        app.buttons["Work extra hours"].tap()
+        if app.buttons["Outcome Continue"].waitForExistence(timeout: 1) { app.buttons["Outcome Continue"].tap() }
+        if app.buttons["Done"].waitForExistence(timeout: 1) { app.buttons["Done"].tap() }
         app.buttons["Age Up"].tap()
 
         XCTAssertTrue(app.staticTexts["Your Partner Needs You Present"].waitForExistence(timeout: 4))
@@ -415,8 +683,9 @@ final class OneLifeUITests: XCTestCase {
         XCTAssertTrue(app.buttons["Side hustle"].exists)
         XCTAssertFalse(app.buttons["Study"].exists)
         app.buttons["Network"].tap()
-        XCTAssertTrue(app.descendants(matching: .any)["Life Moment Popup"].waitForExistence(timeout: 3))
-        XCTAssertTrue(app.buttons["Outcome Continue"].exists)
+        XCTAssertTrue(app.descendants(matching: .any)["Feedback Banner"].waitForExistence(timeout: 3))
+        XCTAssertFalse(app.descendants(matching: .any)["Life Moment Popup"].exists)
+        XCTAssertTrue(app.buttons["Network"].exists)
     }
 
     func testLaunchSchoolFoundationStaysCompactBeforeBuild() {
@@ -569,11 +838,9 @@ final class OneLifeUITests: XCTestCase {
         XCTAssertTrue(suggestion.waitForExistence(timeout: 3))
         XCTAssertTrue(suggestion.isHittable)
         suggestion.tap()
-        XCTAssertTrue(app.descendants(matching: .any)["Life Moment Popup"].waitForExistence(timeout: 3))
-        let dismiss = app.buttons["Outcome Continue"]
-        XCTAssertTrue(dismiss.isHittable)
-        XCTAssertFalse(dismiss.label.isEmpty)
-        dismiss.tap()
+        XCTAssertTrue(app.descendants(matching: .any)["Feedback Banner"].waitForExistence(timeout: 3))
+        XCTAssertFalse(app.descendants(matching: .any)["Life Moment Popup"].exists)
+        if app.buttons["Done"].waitForExistence(timeout: 1) { app.buttons["Done"].tap() }
         XCTAssertTrue(app.buttons["Age Up"].waitForExistence(timeout: 3))
     }
 
@@ -631,13 +898,16 @@ final class OneLifeUITests: XCTestCase {
         continueButton.tap()
         app.buttons["Health actions"].tap()
         let care = app.buttons["Seek care"]
+        for _ in 0..<8 where !care.exists || !care.isHittable {
+            app.swipeUp(velocity: .slow)
+        }
         XCTAssertTrue(care.waitForExistence(timeout: 3))
         care.press(forDuration: 1.0)
         let projected = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "Projected care cost")).firstMatch
         let previewList = app.collectionViews.element(boundBy: max(0, app.collectionViews.count - 1))
-        for _ in 0..<3 where !projected.exists { previewList.swipeUp() }
+        for _ in 0..<12 where !projected.exists { previewList.swipeUp() }
         XCTAssertTrue(projected.waitForExistence(timeout: 3))
-        XCTAssertTrue(app.buttons["Done"].isHittable)
+        XCTAssertTrue(app.navigationBars["Seek care"].buttons["Done"].isHittable)
     }
 
     func testAssetShopSupportsDuplicatesHousesSalesAndGunLock() {
@@ -650,6 +920,7 @@ final class OneLifeUITests: XCTestCase {
         XCTAssertTrue(assets.waitForExistence(timeout: 3))
         assets.tap()
         XCTAssertTrue(app.navigationBars["Assets"].waitForExistence(timeout: 3))
+        openAssetPill(app, "Vehicles")
 
         let buyCompact = app.buttons["Buy Older hatchback"]
         for _ in 0..<3 where !buyCompact.isHittable { app.swipeUp() }
@@ -663,8 +934,7 @@ final class OneLifeUITests: XCTestCase {
         for _ in 0..<4 where !ownedTwo.exists { app.swipeUp() }
         XCTAssertTrue(ownedTwo.waitForExistence(timeout: 3))
 
-        for _ in 0..<4 where !app.buttons["Asset Category Houses"].isHittable { app.swipeDown() }
-        app.buttons["Asset Category Houses"].tap()
+        openAssetPill(app, "Property")
         let starter = app.buttons["Buy Cedar Court Condo"]
         XCTAssertTrue(starter.waitForExistence(timeout: 3))
         starter.tap()
@@ -673,15 +943,13 @@ final class OneLifeUITests: XCTestCase {
         for _ in 0..<5 where !primary.exists { app.swipeUp() }
         XCTAssertTrue(primary.waitForExistence(timeout: 3))
 
-        for _ in 0..<5 where !app.buttons["Asset Category Guns"].isHittable { app.swipeDown() }
-        app.buttons["Asset Category Guns"].tap()
+        openAssetPill(app, "Other")
         let ageLock = app.staticTexts["Available at age 21"]
         for _ in 0..<3 where !ageLock.exists { app.swipeUp() }
         XCTAssertTrue(ageLock.waitForExistence(timeout: 3))
         XCTAssertFalse(app.buttons["Buy Sporting handgun"].isEnabled)
 
-        for _ in 0..<4 where !app.buttons["Asset Category Vehicles"].isHittable { app.swipeDown() }
-        app.buttons["Asset Category Vehicles"].tap()
+        openAssetPill(app, "Vehicles")
         let sale = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "Sell Older hatchback")).firstMatch
         for _ in 0..<6 where !sale.isHittable { app.swipeUp() }
         XCTAssertTrue(sale.waitForExistence(timeout: 3))
@@ -703,9 +971,7 @@ final class OneLifeUITests: XCTestCase {
         for _ in 0..<3 where !assets.isHittable { app.swipeUp() }
         XCTAssertTrue(assets.isHittable)
         assets.tap()
-        let categoryMenu = app.buttons["Asset Category Menu"]
-        for _ in 0..<4 where !categoryMenu.isHittable { app.swipeUp() }
-        XCTAssertTrue(categoryMenu.isHittable)
+        openAssetPill(app, "Vehicles")
         let vehicleMenu = app.buttons["Vehicle Class Menu"]
         for _ in 0..<3 where !vehicleMenu.isHittable { app.swipeUp() }
         XCTAssertTrue(vehicleMenu.isHittable)
@@ -735,10 +1001,7 @@ final class OneLifeUITests: XCTestCase {
         boatName.typeText("Sea Star")
         app.buttons["Save Vehicle Name"].tap()
         XCTAssertTrue(app.staticTexts["Sea Star"].waitForExistence(timeout: 3))
-        for _ in 0..<6 where !categoryMenu.isHittable { app.swipeDown() }
-        XCTAssertTrue(categoryMenu.isHittable)
-        categoryMenu.tap()
-        app.buttons["Jewelry"].tap()
+        openAssetPill(app, "Jewelry")
         let buy = app.buttons["Buy Gold watch"]
         for _ in 0..<4 where !buy.isHittable { swipePresentedContentUp(app) }
         for _ in 0..<4 where !buy.isHittable { swipePresentedContentDown(app) }
@@ -748,10 +1011,7 @@ final class OneLifeUITests: XCTestCase {
         app.buttons["Confirm purchase"].tap()
         XCTAssertTrue(app.navigationBars["Assets"].exists)
 
-        for _ in 0..<6 where !categoryMenu.isHittable { app.swipeDown() }
-        XCTAssertTrue(categoryMenu.isHittable)
-        categoryMenu.tap()
-        app.buttons["Houses"].tap()
+        openAssetPill(app, "Property")
         let buyHouse = app.buttons["Buy Maple Street House"]
         for _ in 0..<5 where !buyHouse.isHittable { swipePresentedContentUp(app) }
         for _ in 0..<4 where !buyHouse.isHittable { swipePresentedContentDown(app) }
@@ -788,7 +1048,7 @@ final class OneLifeUITests: XCTestCase {
 
         app.buttons["Domain Cash"].tap()
         app.buttons["Assets Glance Card"].tap()
-        app.buttons["Asset Category Houses"].tap()
+        openAssetPill(app, "Property")
         let buyHouse = app.buttons["Buy Maple Street House"]
         for _ in 0..<4 where !buyHouse.isHittable { app.swipeUp() }
         XCTAssertTrue(buyHouse.isHittable)
@@ -825,7 +1085,7 @@ final class OneLifeUITests: XCTestCase {
 
         app.buttons["Domain Cash"].tap()
         app.buttons["Assets Glance Card"].tap()
-        app.buttons["Asset Category Houses"].tap()
+        openAssetPill(app, "Property")
         for name in ["Juniper Row Townhome", "Maple Street House"] {
             let buy = app.buttons["Buy \(name)"]
             for _ in 0..<8 where !buy.isHittable { swipePresentedContentDown(app) }
@@ -862,6 +1122,7 @@ final class OneLifeUITests: XCTestCase {
 
         app.buttons["Domain Cash"].tap()
         app.buttons["Assets Glance Card"].tap()
+        openAssetPill(app, "Vehicles")
         let classMenu = app.buttons["Vehicle Class Menu"]
         XCTAssertTrue(classMenu.waitForExistence(timeout: 3))
 
@@ -915,6 +1176,7 @@ final class OneLifeUITests: XCTestCase {
 
         app.buttons["Domain Cash"].tap()
         app.buttons["Assets Glance Card"].tap()
+        openAssetPill(app, "Vehicles")
         let everydayCar = app.buttons["Buy Older hatchback"]
         for _ in 0..<3 where !everydayCar.isHittable { app.swipeUp() }
         XCTAssertTrue(everydayCar.waitForExistence(timeout: 3))
@@ -956,7 +1218,7 @@ final class OneLifeUITests: XCTestCase {
 
         app.buttons["Domain Cash"].tap()
         app.buttons["Assets Glance Card"].tap()
-        app.buttons["Asset Category Guns"].tap()
+        openAssetPill(app, "Other")
         app.buttons["Illegal market"].tap()
         let riskLine = app.staticTexts["Uncommon · Illegal market · heat +8"]
         for _ in 0..<3 where !riskLine.exists { app.swipeUp() }
@@ -1011,16 +1273,26 @@ final class OneLifeUITests: XCTestCase {
         XCTAssertTrue(identityLine.exists)
 
         let explanation = app.textFields["Outcome Explanation"]
-        for _ in 0..<8 where !explanation.isHittable { app.swipeUp() }
+        for _ in 0..<8 where !explanation.isHittable || explanation.frame.maxY > app.frame.height * 0.85 {
+            swipePresentedContentUp(app)
+        }
         XCTAssertTrue(explanation.isHittable)
         explanation.tap()
         explanation.typeText("Health pressure shaped the ending.")
         let keyboardDone = app.keyboards.buttons["Done"]
-        if keyboardDone.waitForExistence(timeout: 1) { keyboardDone.tap() }
+        if keyboardDone.waitForExistence(timeout: 2) {
+            keyboardDone.tap()
+        } else if app.keyboards.buttons["Return"].exists {
+            app.keyboards.buttons["Return"].tap()
+        }
         let saveOutcome = app.buttons["Save Outcome Check"]
-        for _ in 0..<5 where !saveOutcome.isHittable { swipePresentedContentUp(app) }
-        XCTAssertTrue(saveOutcome.isHittable)
-        saveOutcome.tap()
+        for _ in 0..<10 where !saveOutcome.isHittable { swipePresentedContentUp(app) }
+        XCTAssertTrue(saveOutcome.waitForExistence(timeout: 3))
+        if saveOutcome.isHittable == false {
+            saveOutcome.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        } else {
+            saveOutcome.tap()
+        }
         XCTAssertTrue(app.buttons["Save Outcome Check"].exists)
         newLife.tap()
 

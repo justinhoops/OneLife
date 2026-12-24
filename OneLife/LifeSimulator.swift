@@ -902,7 +902,17 @@ final class LifeSimulator: ObservableObject {
     }
 
     func whatMatters(limit: Int = 3) -> [WhatMattersItem] {
-        WhatMattersResolver.items(for: state, limit: limit)
+        let ranked = WhatMattersResolver.items(for: state, limit: .max)
+        return Array(ranked.compactMap { item -> WhatMattersItem? in
+            guard let id = item.suggestedAction else { return item }
+            let action = DomainActionRegistry.action(for: id)
+            if availability(for: action) == .available { return item }
+            // Keep an urgent warning visible when its usual response is unavailable.
+            guard ["mort", "health", "cash", "job"].contains(item.id) else { return nil }
+            return WhatMattersItem(id: item.id, pressureLabel: item.pressureLabel,
+                                   actionName: "Review", reason: item.reason,
+                                   domain: item.domain, suggestedAction: nil)
+        }.prefix(limit))
     }
 
     func lifeReview() -> LifeReviewModel {
@@ -2338,7 +2348,11 @@ final class LifeSimulator: ObservableObject {
         impacts: [ActionImpact] = [],
         actionKey: String? = nil
     ) {
-        let resolvedDetail = NarrativeFlavorSystem.compose(detail: detail, key: actionKey ?? headline, state: &state)
+        let composedDetail = NarrativeFlavorSystem.compose(detail: detail, key: actionKey ?? headline, state: &state)
+        // Keep the existing narrative lane bookkeeping, but don't append
+        // unrelated generic mood filler to the three concrete pilot moments.
+        let resolvedDetail = actionKey.flatMap(ActionID.init(rawValue:)).map(InstantMomentPolicy.isPilot) == true
+            ? detail : composedDetail
         state.historySequence &+= 1
         let entry = HistoryEntry(
             id: state.historySequence,

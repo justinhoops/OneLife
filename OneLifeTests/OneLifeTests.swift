@@ -2345,6 +2345,154 @@ struct OneLifeTests {
         return LifeSimulator(state: state, store: LifePersistence(saveURL: url))
     }
 
+    @Test func pilotPreviewReadsEntireStateWithoutMutation() throws {
+        let simulator = isolatedSimulator(state: partneredState(seed: 811))
+        let before = simulator.state
+        for id in [ActionID.seeFriends, .pursueHobby, .reachOut, .study] {
+            let action = DomainActionRegistry.action(for: id)
+            _ = simulator.availability(for: .registered(id))
+            _ = SocialReactivitySystem().preview(action: action, state: simulator.state)
+            _ = TalentSystem.modifiedEffects(for: action, state: simulator.state)
+            _ = TalentSystem.context(for: action, state: simulator.state)
+            _ = simulator.worldPreviewLines(for: action)
+        }
+        #expect(simulator.state == before)
+        #expect(simulator.lastOutcome == nil)
+    }
+
+    @Test func instantGateRejectsReentrantExecution() {
+        var gate = InstantExecutionGate()
+        let first = gate.begin()
+        let reentrant = gate.begin()
+        gate.end()
+        let next = gate.begin()
+        #expect(first)
+        #expect(!reentrant)
+        #expect(next)
+    }
+
+    @Test func dossierCuratesRepeatedActionsWithoutChangingHistory() {
+        let entries = [
+            HistoryEntry(id: 5, age: 20, headline: "A hobby", detail: "New", deltas: DeltaSummary(), actionKey: ActionID.pursueHobby.rawValue),
+            HistoryEntry(id: 4, age: 20, headline: "A hobby", detail: "Old", deltas: DeltaSummary(), actionKey: ActionID.pursueHobby.rawValue),
+            HistoryEntry(id: 3, age: 20, headline: "Graduated", detail: "School", deltas: DeltaSummary()),
+            HistoryEntry(id: 2, age: 19, headline: "A hobby", detail: "Earlier", deltas: DeltaSummary(), actionKey: ActionID.pursueHobby.rawValue)
+        ]
+        #expect(DossierStorySelector.entries(entries).map(\.id) == [5, 3, 2])
+        #expect(entries.count == 4)
+    }
+
+    @Test func pilotNarrativeUsesActualGapAndAvoidsRecentLine() throws {
+        var state = LifeState(name: "Pilot", seed: 802)
+        state.character.age = 20
+        state.lifeStage = LifeStage.stage(for: 20)
+        state.flags.attendsSchool = false
+        state.npcs[.friend] = NPCState(name: "Jamie", role: .friend, importance: .recurring,
+            coreFlags: [.sociable, .dependable], lastInteractionAge: 17)
+        let simulator = isolatedSimulator(state: state)
+        let first = try #require(simulator.execute(.seeFriends))
+        #expect(first.narrative.contains("Jamie"))
+        #expect(first.narrative.contains("3 years"))
+        if simulator.availability(for: .registered(.seeFriends)) == .available {
+            let second = try #require(simulator.execute(.seeFriends))
+            #expect(second.narrative != first.narrative)
+        }
+    }
+
+    @Test func dossierEventCuePreservesKindAndUnknownProvenance() throws {
+        let state = LifeState(name: "Pilot", seed: 801)
+        let authored = PresentedEvent(try #require(LifeEventRegistry.all.first), kind: .yearly)
+        #expect(DossierEventCue.resolve(authored, state: state)?.isStatic == true)
+        #expect(authored.kind == .yearly)
+        let unknown = PresentedEvent(id: "unknown", headline: "Unknown", detail: "", choices: [],
+            yearDeltas: DeltaSummary(), isPartnerEvent: false, kind: .instant)
+        #expect(DossierEventCue.resolve(unknown, state: state) == nil)
+        #expect(unknown.kind == .instant)
+    }
+
+    @Test func reactivePilotActionsResolveOnceAtCurrentAge() throws {
+        var state = LifeState(name: "Pilot", seed: 802)
+        state.character.age = 20
+        state.lifeStage = LifeStage.stage(for: 20)
+        state.flags.attendsSchool = false
+        state.stats.play = 74
+        state.npcs[.friend] = NPCState(name: "Jamie", role: .friend, importance: .recurring,
+            coreFlags: [.sociable, .dependable], lastInteractionAge: 20)
+        let simulator = isolatedSimulator(state: state)
+        let before = simulator.state
+        let action = DomainActionRegistry.action(for: .seeFriends)
+        _ = SocialReactivitySystem().preview(action: action, state: simulator.state)
+        #expect(simulator.state == before)
+        let result = try #require(simulator.execute(.seeFriends))
+        #expect(simulator.state.character.age == 20)
+        #expect(simulator.state.actionUseCount(for: ActionID.seeFriends.rawValue) == 1)
+        #expect(simulator.state.historySequence == before.historySequence + 1)
+        #expect(simulator.state.stats.play - before.stats.play == result.deltas.play)
+        #expect(result.deltas.play > 0)
+        #expect(result.narrative.contains("Jamie"))
+        #expect(!result.narrative.contains("Standing still feels less natural"))
+        #expect(simulator.state.history.first?.detail == result.narrative)
+        #expect(InstantMomentPolicy.usesLightweightBeat(result))
+
+        let hobby = try #require(simulator.execute(.pursueHobby))
+        #expect(simulator.state.character.age == 20)
+        #expect(simulator.state.actionUseCount(for: ActionID.pursueHobby.rawValue) == 1)
+        #expect(hobby.narrative.contains("hobby"))
+        #expect(!hobby.narrative.contains("Standing still feels less natural"))
+        #expect(simulator.state.historySequence == before.historySequence + 2)
+    }
+
+    @Test func reactivePilotReachOutBindsSelectedTeacherNotPartner() throws {
+        var state = partneredState(seed: 804, flags: [.supportive, .loyal])
+        let teacher = NPCState(name: "Dr. Patel", role: .teacher, importance: .pivotal,
+            coreFlags: [.encouraging], lastInteractionAge: state.character.age)
+        state.npcs[.teacher] = teacher
+        let simulator = isolatedSimulator(state: state)
+        // The cast store assigns the stable identity when the NPC is inserted.
+        let storedTeacher = try #require(simulator.state.npcs[.teacher])
+        let target = PersonReference.cast(storedTeacher.memberID)
+        let before = simulator.state
+        let preview = SocialReactivitySystem().preview(action: DomainActionRegistry.action(for: .reachOut),
+            target: target, state: before)
+        #expect(preview.npc?.name == "Dr. Patel")
+        #expect(preview.partnerName == nil)
+        #expect(simulator.state == before)
+        let result = try #require(simulator.execute(.registered(.reachOut, target: target)))
+        #expect(result.headline == "Reached out")
+        #expect(result.narrative.contains("Dr. Patel (teacher)"))
+        #expect(!result.narrative.contains("Morgan"))
+        #expect(simulator.state.partner == before.partner)
+        #expect(simulator.state.character.age == before.character.age)
+    }
+
+    @Test func reactiveMixedTeacherAndPartnerKeepSeparateRoles() throws {
+        var state = partneredState(seed: 805)
+        state.partner?.personality = .neutral
+        state.partner?.personality.current[.drive] = 85
+        state.partner?.personality.refreshEstablishedFlags()
+        state.npcs[.teacher] = NPCState(name: "Dr. Patel", role: .teacher, importance: .pivotal,
+            coreFlags: [.encouraging], lastInteractionAge: state.character.age)
+        let action = DomainActionRegistry.action(for: .study)
+        let preview = SocialReactivitySystem().preview(action: action, state: state)
+        #expect(preview.reactionRules.contains { $0.predicate.role == .partner })
+        #expect(preview.headline == action.name)
+        #expect(preview.partnerName == "Morgan")
+        #expect(preview.npcContext == "Dr. Patel · Teacher")
+        #expect(preview.narrative.contains("Morgan (partner):"))
+    }
+
+    @Test func reactivePilotDoesNotReplaceMajorOrYearlyOutcomes() {
+        let minor = ActionOutcome(headline: "Friends", narrative: "Time together.", deltas: DeltaSummary(play: 4),
+                                  actionKey: ActionID.seeFriends.rawValue)
+        #expect(InstantMomentPolicy.usesLightweightBeat(minor))
+        var major = minor
+        major.severity = .major
+        #expect(!InstantMomentPolicy.usesLightweightBeat(major))
+        var yearly = minor
+        yearly.isYearly = true
+        #expect(!InstantMomentPolicy.usesLightweightBeat(yearly))
+    }
+
     @Test func lifeMomentPresentationStylesUseExistingEventContext() {
         func event(_ id: String, partner: Bool = false, kind: PresentedEvent.Kind = .instant) -> PresentedEvent {
             PresentedEvent(
