@@ -39,8 +39,15 @@ final class OneLifeUITests: XCTestCase {
             guard choice.waitForExistence(timeout: 1) else { break }
             choice.tap()
         }
-        let continueButton = app.buttons["Year Recap Continue"]
-        if continueButton.waitForExistence(timeout: 1) { continueButton.tap() }
+    }
+
+    private func assertYearInFeed(_ app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line) {
+        let summary = app.descendants(matching: .any).matching(
+            NSPredicate(format: "identifier BEGINSWITH %@", "Year Summary ")).firstMatch
+        XCTAssertTrue(summary.waitForExistence(timeout: 4), file: file, line: line)
+        XCTAssertFalse(app.buttons["Year Recap Continue"].exists, file: file, line: line)
+        XCTAssertFalse(app.descendants(matching: .any)["Life Moment Popup"].exists, file: file, line: line)
+        XCTAssertTrue(app.buttons["Age Up"].waitForExistence(timeout: 3), file: file, line: line)
     }
 
     private func swipePresentedContentUp(_ app: XCUIApplication) {
@@ -70,6 +77,91 @@ final class OneLifeUITests: XCTestCase {
         }
     }
 
+    func testActivitiesCategoriesOpenFocusedCrimeAndSchoolRoutes() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-uiTestReset", "-uiTestPostSchool", "-uiTestReduceMotion"]
+        app.launch()
+        app.buttons["Domain Play"].tap()
+        XCTAssertTrue(app.buttons["Activity category leisure"].waitForExistence(timeout: 4))
+        XCTAssertFalse(app.buttons["Activity category creative"].exists)
+        let crime = app.buttons["Activity category crime"]
+        for _ in 0..<6 where !crime.isHittable { app.swipeUp() }
+        XCTAssertTrue(crime.isHittable)
+        crime.tap()
+        XCTAssertTrue(app.navigationBars["Crime & trouble"].waitForExistence(timeout: 4))
+        XCTAssertTrue(app.staticTexts["Criminal career"].exists)
+        XCTAssertFalse(app.staticTexts["Special career"].exists)
+        app.buttons["Back"].tap()
+        XCTAssertTrue(app.buttons["Activity category leisure"].waitForExistence(timeout: 4))
+        let wellness = app.buttons["Activity category wellness"]
+        for _ in 0..<6 where !wellness.isHittable { app.swipeUp() }
+        wellness.tap()
+        XCTAssertTrue(app.buttons["Exercise"].waitForExistence(timeout: 4))
+        XCTAssertTrue(app.buttons["Age Up"].isHittable)
+    }
+
+    func testSideIncomeShowsRecordAndSharedExhaustion() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-uiTestReset", "-uiTestPostSchool", "-uiTestReduceMotion"]
+        app.launch()
+        XCTAssertTrue(app.buttons["Domain Play"].waitForExistence(timeout: 5))
+        app.buttons["Domain Play"].tap()
+        let income = app.buttons["Activity category income"]
+        let scroll = app.scrollViews.firstMatch
+        for _ in 0..<8 where !income.isHittable || income.frame.midY > app.frame.height - 110 { scroll.swipeUp() }
+        XCTAssertTrue(income.isHittable)
+        income.tap()
+        let hustle = app.buttons["Side hustle"]
+        XCTAssertTrue(hustle.waitForExistence(timeout: 4))
+        for _ in 0..<6 where !hustle.isHittable || hustle.frame.midY > app.frame.height - 110 { scroll.swipeUp() }
+        XCTAssertTrue((hustle.value as? String)?.contains("Fresh") == true)
+        hustle.tap()
+        if app.buttons["Outcome Continue"].waitForExistence(timeout: 1) { app.buttons["Outcome Continue"].tap() }
+        XCTAssertTrue(app.staticTexts["Side work record"].waitForExistence(timeout: 4))
+        for _ in 0..<6 where !hustle.isHittable || hustle.frame.midY > app.frame.height - 110 { scroll.swipeUp() }
+        XCTAssertTrue((hustle.value as? String)?.contains("Productive") == true)
+        hustle.tap()
+        if app.buttons["Outcome Continue"].waitForExistence(timeout: 1) { app.buttons["Outcome Continue"].tap() }
+        XCTAssertTrue((hustle.value as? String)?.contains("Enough") == true)
+        XCTAssertTrue(app.staticTexts["2 paid commitments · 1 active year"].exists)
+    }
+
+    func testAthletePracticeUpdatesSharedSkillAndStatus() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-uiTestReset", "-uiTestAthletePractice", "-uiTestReduceMotion"]
+        app.launch()
+        XCTAssertTrue(app.buttons["Domain Play"].waitForExistence(timeout: 5))
+        app.buttons["Domain Play"].tap()
+        let wellness = app.buttons["Activity category wellness"]
+        for _ in 0..<6 where !wellness.isHittable { app.swipeUp() }
+        wellness.tap()
+        let card = app.buttons["High School Athlete Profile"]
+        XCTAssertTrue(card.waitForExistence(timeout: 4))
+        XCTAssertTrue(card.label.contains("Skill 40"))
+        let practice = app.buttons["Extra practice"]
+        let scroll = app.scrollViews.firstMatch
+        for _ in 0..<8 where !practice.isHittable || practice.frame.midY > app.frame.height - 100 { scroll.swipeUp() }
+        XCTAssertTrue((practice.value as? String)?.contains("Fresh") == true)
+        practice.tap()
+        if app.buttons["Outcome Continue"].waitForExistence(timeout: 1) { app.buttons["Outcome Continue"].tap() }
+        for _ in 0..<8 where !card.isHittable { scroll.swipeDown() }
+        XCTAssertTrue(card.waitForExistence(timeout: 4))
+        XCTAssertFalse(card.label.contains("Skill 40"))
+        XCTAssertTrue(card.label.contains("Skill"))
+        let allActivities = app.buttons["All activities"]
+        for _ in 0..<6 where !allActivities.isHittable { scroll.swipeDown() }
+        allActivities.tap()
+        let learning = app.buttons["Activity category learning"]
+        XCTAssertTrue(learning.waitForExistence(timeout: 4))
+        for _ in 0..<6 where !learning.isHittable || learning.frame.midY > app.frame.height - 110 { scroll.swipeUp() }
+        XCTAssertTrue(learning.isHittable)
+        learning.tap()
+        let film = app.buttons["Study the film"]
+        for _ in 0..<6 where !film.isHittable { scroll.swipeUp() }
+        XCTAssertTrue(film.waitForExistence(timeout: 4))
+        XCTAssertFalse((film.value as? String)?.contains("Fresh") == true)
+    }
+
     func testReactivePilotPreviewThenOutcomeReturnsToActivities() {
         let app = XCUIApplication()
         app.launchArguments = ["-uiTestReset", "-uiTestPostSchool", "-uiTestReduceMotion"]
@@ -81,6 +173,10 @@ final class OneLifeUITests: XCTestCase {
         let meter = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@", "Fun, ")).firstMatch
         XCTAssertTrue(meter.waitForExistence(timeout: 4))
         let before = meter.label
+        let social = app.buttons["Activity category social"]
+        XCTAssertTrue(social.waitForExistence(timeout: 4))
+        for _ in 0..<6 where !social.isHittable { app.swipeUp() }
+        social.tap()
         let action = app.buttons["See friends"]
         let preview = app.switches["Preview actions"]
         let scroll = app.scrollViews.firstMatch
@@ -96,23 +192,31 @@ final class OneLifeUITests: XCTestCase {
         preview.tap()
         for _ in 0..<6 where !action.isHittable || action.frame.midY > app.frame.height - 100 { scroll.swipeUp() }
         action.doubleTap()
-        let dismiss = app.buttons["Instant outcome Continue"]
-        XCTAssertTrue(dismiss.waitForExistence(timeout: 4))
-        XCTAssertTrue(app.staticTexts["Instant outcome narrative"].exists)
-        dismiss.tap()
-        XCTAssertTrue(app.staticTexts["Domain title"].waitForExistence(timeout: 4))
+        let feedback = app.descendants(matching: .any)["Feedback Banner"]
+        XCTAssertTrue(feedback.waitForExistence(timeout: 4))
+        XCTAssertTrue(app.staticTexts["Committed feedback narrative"].exists)
+        XCTAssertTrue(app.staticTexts["Domain title"].exists)
+        XCTAssertTrue(app.buttons["Age Up"].isHittable)
         XCTAssertNotEqual(meter.label, before)
-        XCTAssertFalse(dismiss.exists)
+        XCTAssertFalse(app.descendants(matching: .any)["Life Moment Popup"].exists)
         let afterFriends = meter.label
+        let allActivities = app.buttons["All activities"]
+        for _ in 0..<6 where !allActivities.isHittable { app.swipeDown() }
+        allActivities.tap()
+        let leisure = app.buttons["Activity category leisure"]
+        for _ in 0..<6 where !leisure.isHittable { app.swipeUp() }
+        leisure.tap()
         let hobby = app.buttons["Pursue a hobby"]
         for _ in 0..<6 where !hobby.isHittable || hobby.frame.midY > app.frame.height - 100 { scroll.swipeUp() }
+        XCTAssertTrue((hobby.value as? String)?.contains("Fresh") == true)
         hobby.tap()
-        XCTAssertTrue(dismiss.waitForExistence(timeout: 4))
-        XCTAssertTrue(app.staticTexts["Instant outcome narrative"].label.contains("hobby"))
-        dismiss.tap()
+        XCTAssertTrue(feedback.waitForExistence(timeout: 4))
+        XCTAssertFalse((hobby.value as? String)?.contains("Fresh") == true)
+        XCTAssertTrue(app.staticTexts["Committed feedback narrative"].label.lowercased().contains("hobby"))
+        XCTAssertFalse(app.descendants(matching: .any)["Life Moment Popup"].exists)
         XCTAssertTrue(meter.waitForExistence(timeout: 4))
         XCTAssertNotEqual(meter.label, afterFriends)
-        app.buttons["Done"].firstMatch.tap()
+        app.buttons["Domain Life"].tap()
         XCTAssertEqual(app.buttons["Age"].value as? String, age)
         app.buttons["Age"].tap()
         XCTAssertTrue(app.navigationBars["Journal"].waitForExistence(timeout: 4))
@@ -120,17 +224,111 @@ final class OneLifeUITests: XCTestCase {
         let hobbyRecord = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@", "Age 26. Time for a hobby.")).firstMatch
         XCTAssertTrue(friendRecord.exists)
         XCTAssertTrue(hobbyRecord.exists)
-        XCTAssertEqual(app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@", "Age 26. Time with friends.")).count, 1)
+        // The Life feed remains mounted behind the journal. Count only distinct
+        // persisted journal entries, not duplicate accessible views of a record.
+        let journalRecords = app.descendants(matching: .any).matching(NSPredicate(
+            format: "identifier BEGINSWITH %@ AND label BEGINSWITH %@", "journal-history-", "Age 26. Time with friends."))
+        XCTAssertEqual(Set(journalRecords.allElementsBoundByIndex.map(\.identifier)).count, 1)
     }
 
-    // Dossier-specific regressions; the classic dashboard remains the default.
+    // Phase 1 shell regressions (new dashboard is the default).
+    func testPhaseOneAllPagesSharePersistentDockAndAgeUp() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-uiTestReset", "-uiTestEconomy", "-uiTestReduceMotion"]
+        app.launch()
+
+        let ageUp = app.buttons["Age Up"]
+        XCTAssertTrue(ageUp.waitForExistence(timeout: 5))
+        let originalAge = app.buttons["Age"].value as? String
+        XCTAssertFalse((ageUp.value as? String ?? "").contains("forecast"))
+        XCTAssertTrue(app.buttons["Character profile"].label.contains("Character design coming soon"))
+        let pages = [("Domain School", "Career"), ("Domain Cash", "Money"),
+                     ("Domain Love", "People"), ("Domain Play", "Activities")]
+        for (identifier, title) in pages {
+            let tab = app.buttons[identifier]
+            XCTAssertTrue(tab.isHittable)
+            tab.tap()
+            XCTAssertTrue(app.staticTexts["Domain title"].waitForExistence(timeout: 3))
+            XCTAssertEqual(app.staticTexts["Domain title"].label, title)
+            XCTAssertTrue(tab.isSelected)
+            XCTAssertTrue(ageUp.isHittable)
+            XCTAssertEqual(app.buttons["Age"].value as? String, originalAge)
+            XCTAssertFalse(app.buttons["Done"].exists)
+        }
+        app.buttons["Domain Cash"].tap()
+        XCTAssertEqual(app.staticTexts["Money cash balance"].label, "$5,000")
+        app.buttons["Household Glance Card"].tap()
+        XCTAssertTrue(app.navigationBars["Household Ledger"].waitForExistence(timeout: 3))
+        XCTAssertFalse(ageUp.isHittable)
+        app.buttons["Done"].tap()
+        XCTAssertEqual(app.staticTexts["Domain title"].label, "Money")
+        XCTAssertTrue(ageUp.isHittable)
+        app.buttons["Domain Life"].tap()
+        XCTAssertTrue(app.buttons["Character profile"].waitForExistence(timeout: 3))
+    }
+
+    func testDossierShowsDistinctPriorityDomains() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-uiTestReset", "-uiTestLateLifeDensity"]
+        app.launch()
+        XCTAssertTrue(app.buttons["What Matters mort"].waitForExistence(timeout: 4))
+        XCTAssertTrue(app.buttons["What Matters cash"].exists)
+        XCTAssertFalse(app.buttons["What Matters health"].exists)
+        XCTAssertTrue(app.buttons["Age Up"].isHittable)
+        XCTAssertTrue(app.buttons["Health actions"].isHittable)
+    }
+
+    func testDossierDomainOverviewPrecedesActions() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-uiTestReset", "-uiTestLateLifeDensity"]
+        app.launch()
+        app.buttons["Domain Cash"].tap()
+        XCTAssertTrue(app.staticTexts["Domain title"].waitForExistence(timeout: 4))
+        XCTAssertTrue(app.staticTexts["At a glance"].exists)
+        for title in ["Cash", "Monthly net", "Debt"] {
+            XCTAssertTrue(app.descendants(matching: .any)["Overview \(title)"].exists)
+        }
+        app.buttons["Domain Love"].tap()
+        XCTAssertTrue(app.descendants(matching: .any)["Overview Connection"].waitForExistence(timeout: 4))
+        XCTAssertTrue(app.descendants(matching: .any)["Overview Care load"].exists)
+        app.buttons["Domain Life"].tap()
+        XCTAssertTrue(app.buttons["Age Up"].isHittable)
+    }
+
+    func testPhaseFourPeoplePortraitsShowRealBondAndMoodAndSelectFocus() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-uiTestReset", "-uiTestVisualPeople", "-uiTestReduceMotion"]
+        app.launch()
+        app.buttons["Domain Love"].tap()
+        let partner = app.buttons["Person focus partner"]
+        XCTAssertTrue(partner.waitForExistence(timeout: 4))
+        XCTAssertTrue(partner.label.contains("Fractured"))
+        XCTAssertTrue(partner.label.contains("bond 85 percent"))
+        let friend = app.buttons["Person focus cast-friend"]
+        XCTAssertTrue(friend.waitForExistence(timeout: 3))
+        XCTAssertTrue(friend.label.contains("Strained"))
+        XCTAssertTrue(friend.label.contains("bond 74 percent"))
+        partner.tap()
+        XCTAssertTrue(partner.isSelected)
+        XCTAssertEqual(app.buttons["Person Focus"].value as? String, "Morgan")
+        friend.tap()
+        XCTAssertTrue(friend.isSelected)
+        XCTAssertFalse(partner.isSelected)
+        XCTAssertEqual(app.buttons["Person Focus"].value as? String, "Jamie")
+        friend.tap()
+        XCTAssertFalse(friend.isSelected)
+        XCTAssertEqual(app.buttons["Person Focus"].value as? String, "General")
+        XCTAssertTrue(app.buttons["Age Up"].isHittable)
+    }
+
     func testDossierSchoolNavigationAndLockedPreview() {
         let app = XCUIApplication()
-        app.launchArguments = ["-uiTestReset", "-editorialSlice", "-uiTestHighSchoolIdentity"]
+        app.launchArguments = ["-uiTestReset", "-uiTestHighSchoolIdentity"]
         app.launch()
         XCTAssertTrue(app.buttons["Domain School"].waitForExistence(timeout: 5))
         app.buttons["Domain School"].tap()
-        XCTAssertTrue(app.navigationBars["School"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Domain title"].waitForExistence(timeout: 5))
+        XCTAssertEqual(app.staticTexts["Domain title"].label, "School")
         XCTAssertTrue(app.buttons["Age Up"].isHittable)
         let locked = app.buttons["Find your people"]
         let scroll = app.scrollViews.firstMatch
@@ -141,6 +339,7 @@ final class OneLifeUITests: XCTestCase {
         XCTAssertTrue((locked.value as? String ?? "").contains("Locked"))
         locked.tap()
         XCTAssertTrue(app.navigationBars["Find your people"].waitForExistence(timeout: 4))
+        XCTAssertTrue(app.descendants(matching: .any)["Locked action reason"].exists)
         XCTAssertTrue(app.staticTexts["Estimated effects"].exists || app.staticTexts["Estimated effects".uppercased()].exists)
         app.buttons["Done"].firstMatch.tap()
         app.buttons["Domain Life"].tap()
@@ -151,23 +350,55 @@ final class OneLifeUITests: XCTestCase {
 
     func testDossierPostSchoolUsesRealSkillsAndAgeUp() {
         let app = XCUIApplication()
-        app.launchArguments = ["-uiTestReset", "-editorialSlice", "-uiTestPostSchool", "-uiTestReduceMotion"]
+        app.launchArguments = ["-uiTestReset", "-uiTestPostSchool", "-uiTestReduceMotion"]
         app.launch()
         app.buttons["Domain School"].tap()
-        XCTAssertTrue(app.navigationBars["Skills / Career"].waitForExistence(timeout: 4))
+        XCTAssertTrue(app.staticTexts["Domain title"].waitForExistence(timeout: 4))
+        XCTAssertEqual(app.staticTexts["Domain title"].label, "Career")
         let network = app.buttons["Network"]
         for _ in 0..<12 where !network.isHittable { app.swipeUp() }
         XCTAssertTrue(network.isHittable)
         XCTAssertFalse(app.buttons["Study"].exists)
         network.tap()
-        XCTAssertTrue(app.buttons["Instant outcome Continue"].waitForExistence(timeout: 4))
-        app.buttons["Instant outcome Continue"].tap()
+        XCTAssertTrue(app.descendants(matching: .any)["Feedback Banner"].waitForExistence(timeout: 4))
+        XCTAssertFalse(app.descendants(matching: .any)["Life Moment Popup"].exists)
         let age = app.buttons["Age Up"]
         XCTAssertTrue(age.isHittable)
         age.tap()
         resolvePendingEventIfPresent(app)
         XCTAssertTrue(age.waitForExistence(timeout: 5))
         XCTAssertTrue((age.value as? String ?? "").contains("28"))
+    }
+
+    func testPhaseTwoCashFeedbackUsesExactCommittedBalanceAndDoesNotBlock() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-uiTestReset", "-uiTestEconomy", "-uiTestReduceMotion"]
+        app.launch()
+        app.buttons["Domain Cash"].tap()
+        let balance = app.staticTexts["Money cash balance"]
+        XCTAssertTrue(balance.waitForExistence(timeout: 3))
+        XCTAssertEqual(balance.label, "$5,000")
+        // Work extra hours schedules yearly income, rather than paying immediately.
+        // Networking incurs an immediate cost in this fixture.
+        app.buttons["Domain School"].tap()
+        let action = app.buttons["Network"]
+        let scroll = app.scrollViews.firstMatch
+        for _ in 0..<8 where !action.isHittable || action.frame.midY > app.frame.height - 220 {
+            scroll.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.55))
+                .press(forDuration: 0.05, thenDragTo: scroll.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.15)))
+        }
+        XCTAssertTrue(action.isHittable)
+        action.tap()
+        let cue = app.descendants(matching: .any)["Committed cash change"]
+        guard cue.waitForExistence(timeout: 3) else { XCTFail("Missing immediate cash cue"); return }
+        let committedCue = cue.label
+        XCTAssertFalse(app.descendants(matching: .any)["Life Moment Popup"].exists)
+        XCTAssertTrue(app.buttons["Age Up"].isHittable)
+        app.buttons["Domain Cash"].tap()
+        XCTAssertNotEqual(balance.label, "$5,000")
+        XCTAssertTrue(committedCue.contains(balance.label))
+        app.buttons["Domain Play"].tap()
+        XCTAssertEqual(app.staticTexts["Domain title"].label, "Activities")
     }
 
     func testDossierCharacterDesignReadOnlyPlaceholder() {
@@ -250,6 +481,10 @@ final class OneLifeUITests: XCTestCase {
         app.launchArguments = ["-uiTestReset", "-uiTestPartnerConfrontation"]
         app.launch()
         app.buttons["Domain Play"].tap()
+        let social = app.buttons["Activity category social"]
+        XCTAssertTrue(social.waitForExistence(timeout: 3))
+        for _ in 0..<6 where !social.isHittable { app.swipeUp() }
+        social.tap()
         let party = app.buttons["Party"]
         XCTAssertTrue(party.waitForExistence(timeout: 3))
         party.press(forDuration: 0.7)
@@ -381,9 +616,21 @@ final class OneLifeUITests: XCTestCase {
 
         XCTAssertTrue(app.buttons["Age Up"].waitForExistence(timeout: 3))
         XCTAssertTrue(app.buttons["Age Up"].isHittable)
-        XCTAssertTrue(app.buttons["Domain Cash"].isHittable)
-        XCTAssertTrue(app.buttons["Domain Love"].isHittable)
-        XCTAssertTrue(app.buttons["Domain Play"].isHittable)
+        // At accessibility sizes the pill scrolls horizontally instead of
+        // shrinking labels. Every tab must remain reachable and usable.
+        let navigation = app.scrollViews["Primary navigation scroll"]
+        for (id, title) in [("Domain Cash", "Money"), ("Domain Love", "People"), ("Domain Play", "Activities")] {
+            let tab = app.buttons[id]
+            for _ in 0..<4 where !tab.isHittable {
+                XCTAssertTrue(navigation.exists)
+                navigation.swipeLeft()
+            }
+            XCTAssertTrue(tab.isHittable)
+            tab.tap()
+            XCTAssertTrue(app.staticTexts["Domain title"].waitForExistence(timeout: 3))
+            XCTAssertEqual(app.staticTexts["Domain title"].label, title)
+            XCTAssertTrue(app.buttons["Age Up"].isHittable)
+        }
     }
 
     func testReduceMotionSuppressesFloatingDeltasOnSmallScreen() {
@@ -406,6 +653,12 @@ final class OneLifeUITests: XCTestCase {
         app.buttons["Domain School"].tap()
         let action = app.buttons["Network"]
         XCTAssertTrue(action.waitForExistence(timeout: 3))
+        let scroll = app.scrollViews.firstMatch
+        for _ in 0..<8 where !action.isHittable || action.frame.midY > app.frame.height - 220 {
+            scroll.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.55))
+                .press(forDuration: 0.05, thenDragTo: scroll.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.15)))
+        }
+        XCTAssertTrue(action.isHittable)
         action.tap()
         if app.buttons["Done"].waitForExistence(timeout: 1) { app.buttons["Done"].tap() }
 
@@ -414,7 +667,7 @@ final class OneLifeUITests: XCTestCase {
 
     func testLateLifePressureKeepsGlanceSummaryAndControlsVisibleOnSmallScreen() {
         let app = XCUIApplication()
-        app.launchArguments = ["-uiTestReset", "-uiTestLateLifeDensity"]
+        app.launchArguments = ["-uiTestReset", "-classicDashboard", "-uiTestLateLifeDensity"]
         app.launch()
 
         XCTAssertTrue(app.buttons["Age"].waitForExistence(timeout: 3))
@@ -439,7 +692,7 @@ final class OneLifeUITests: XCTestCase {
 
     func testVitalityAndPressurePreview() {
         let app = XCUIApplication()
-        app.launchArguments = ["-uiTestReset", "-uiTestLateLifeDensity"]
+        app.launchArguments = ["-uiTestReset", "-classicDashboard", "-uiTestLateLifeDensity"]
         app.launch()
         let health = app.buttons["Health actions"]
         XCTAssertTrue(health.waitForExistence(timeout: 4))
@@ -462,7 +715,7 @@ final class OneLifeUITests: XCTestCase {
 
     func testConfirmedPriorityUpdatesVitalsAndStory() {
         let app = XCUIApplication()
-        app.launchArguments = ["-uiTestReset", "-uiTestLateLifeDensity"]
+        app.launchArguments = ["-uiTestReset", "-classicDashboard", "-uiTestLateLifeDensity"]
         app.launch()
         let health = app.buttons["Health actions"]
         XCTAssertTrue(health.waitForExistence(timeout: 4))
@@ -487,7 +740,6 @@ final class OneLifeUITests: XCTestCase {
         XCTAssertTrue(age.waitForExistence(timeout: 5))
         app.buttons["Domain School"].tap()
         XCTAssertTrue(app.buttons["Work Glance Card"].waitForExistence(timeout: 3))
-        XCTAssertFalse(age.exists)
         app.buttons["Work Glance Card"].tap()
         let raise = app.buttons["Job action negotiateRaise"]
         XCTAssertTrue(raise.waitForExistence(timeout: 3))
@@ -500,13 +752,17 @@ final class OneLifeUITests: XCTestCase {
         XCTAssertTrue(raise.waitForExistence(timeout: 3))
         app.buttons["Back"].tap()
         XCTAssertTrue(app.buttons["Work Glance Card"].waitForExistence(timeout: 3))
-        app.buttons["Domain Love"].tap()
+        app.buttons.matching(NSPredicate(format: "identifier == %@", "Domain Love")).firstMatch.tap()
         XCTAssertTrue(app.buttons["Family Glance Card"].waitForExistence(timeout: 3))
-        app.buttons["Domain Play"].tap()
+        app.buttons.matching(NSPredicate(format: "identifier == %@", "Domain Play")).firstMatch.tap()
+        let leisure = app.buttons["Activity category leisure"]
+        XCTAssertTrue(leisure.waitForExistence(timeout: 3))
+        for _ in 0..<6 where !leisure.isHittable { app.swipeUp() }
+        leisure.tap()
         XCTAssertTrue(app.switches["Preview actions"].waitForExistence(timeout: 3))
-        app.buttons["Domain Cash"].tap()
+        app.buttons.matching(NSPredicate(format: "identifier == %@", "Domain Cash")).firstMatch.tap()
         XCTAssertTrue(app.buttons["Household Glance Card"].waitForExistence(timeout: 3))
-        app.buttons["Done"].tap()
+        app.buttons["Domain Life"].tap()
         XCTAssertTrue(age.waitForExistence(timeout: 3))
     }
 
@@ -514,13 +770,21 @@ final class OneLifeUITests: XCTestCase {
         let app = XCUIApplication()
         app.launchArguments = ["-uiTestReset", "-uiTestEconomy", "-uiTestReadyForPromotion"]
         app.launch()
-        app.buttons["Domain School"].tap()
-        app.buttons["Work Glance Card"].tap()
-        app.buttons["Job action pursuePromotion"].tap()
+        let school = app.buttons.matching(NSPredicate(format: "identifier == %@", "Domain School")).firstMatch
+        XCTAssertTrue(school.waitForExistence(timeout: 5))
+        school.tap()
+        let job = app.buttons["Work Glance Card"]
+        XCTAssertTrue(job.waitForExistence(timeout: 5))
+        for _ in 0..<4 where !job.isHittable { app.swipeUp() }
+        job.coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: 0.5)).tap()
+        let promotion = app.buttons["Job action pursuePromotion"]
+        XCTAssertTrue(promotion.waitForExistence(timeout: 5))
+        guard promotion.exists else { return }
+        promotion.tap()
         app.buttons["Confirm job action"].tap()
         XCTAssertTrue(app.staticTexts["You Earned The Next Title"].waitForExistence(timeout: 4))
         app.buttons["Outcome Continue"].tap()
-        XCTAssertTrue(app.buttons["Job action pursuePromotion"].waitForExistence(timeout: 3))
+        XCTAssertTrue(promotion.waitForExistence(timeout: 3))
     }
 
     func testAssetConfirmationCanCancelAndCommit() {
@@ -564,7 +828,7 @@ final class OneLifeUITests: XCTestCase {
         addTeardownBlock { device.orientation = .portrait }
 
         let app = XCUIApplication()
-        app.launchArguments = ["-uiTestReset", "-uiTestLateLifeDensity"]
+        app.launchArguments = ["-uiTestReset", "-classicDashboard", "-uiTestLateLifeDensity"]
         app.launch()
 
         XCTAssertTrue(app.buttons["Age"].waitForExistence(timeout: 3))
@@ -627,7 +891,7 @@ final class OneLifeUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Junior · Committing to an activity"].exists)
         XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Friend ·'")).firstMatch.exists)
         XCTAssertTrue(app.staticTexts["Service group · Committed"].exists)
-        app.buttons["Done"].tap()
+        app.buttons["Domain Life"].tap()
         XCTAssertTrue(app.buttons["Age Up"].isHittable)
     }
 
@@ -638,7 +902,7 @@ final class OneLifeUITests: XCTestCase {
         startCustomLife(app, origin: "Academic")
         app.buttons["Domain School"].tap()
         XCTAssertTrue(app.buttons["Chase grades"].waitForExistence(timeout: 3))
-        app.buttons["Done"].tap()
+        app.buttons["Domain Life"].tap()
         XCTAssertTrue(app.buttons["Age Up"].isHittable)
     }
 
@@ -650,23 +914,26 @@ final class OneLifeUITests: XCTestCase {
         XCTAssertTrue(app.buttons["Domain Love"].waitForExistence(timeout: 3))
         app.buttons["Domain Love"].tap()
         XCTAssertTrue(app.buttons["Partner Glance Card"].waitForExistence(timeout: 3))
-        app.buttons["Done"].tap()
+        app.buttons["Domain Life"].tap()
 
         app.buttons["Domain Cash"].tap()
         XCTAssertTrue(app.buttons["Work extra hours"].waitForExistence(timeout: 3))
         app.buttons["Work extra hours"].tap()
         if app.buttons["Outcome Continue"].waitForExistence(timeout: 1) { app.buttons["Outcome Continue"].tap() }
-        if app.buttons["Done"].waitForExistence(timeout: 1) { app.buttons["Done"].tap() }
+        if app.buttons["Done"].waitForExistence(timeout: 1) { app.buttons["Domain Life"].tap() }
         app.buttons["Age Up"].tap()
 
         XCTAssertTrue(app.staticTexts["Your Partner Needs You Present"].waitForExistence(timeout: 4))
         let dismiss = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Dismiss it")).firstMatch
         XCTAssertTrue(dismiss.waitForExistence(timeout: 3))
         dismiss.tap()
+        // A year can contain a second required decision before returning to Life Story.
+        for _ in 0..<2 {
+            let choice = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "Event Choice ")).firstMatch
+            if choice.waitForExistence(timeout: 1), choice.isHittable { choice.tap() }
+        }
 
-        XCTAssertTrue(app.descendants(matching: .any)["Year Summary"].waitForExistence(timeout: 3))
-        XCTAssertTrue(app.buttons["Year Recap Continue"].isHittable)
-        app.buttons["Year Recap Continue"].tap()
+        assertYearInFeed(app)
         XCTAssertTrue(app.buttons["Age Up"].waitForExistence(timeout: 3))
         XCTAssertTrue(app.buttons["Age Up"].isEnabled)
     }
@@ -711,7 +978,6 @@ final class OneLifeUITests: XCTestCase {
         app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Take the scholarship")).firstMatch.tap()
         XCTAssertTrue(app.staticTexts["Choose What You Will Study"].waitForExistence(timeout: 3))
         app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Applied & technical")).firstMatch.tap()
-        if app.buttons["Year Recap Continue"].waitForExistence(timeout: 3) { app.buttons["Year Recap Continue"].tap() }
         XCTAssertTrue(app.buttons["Domain School"].waitForExistence(timeout: 3))
         app.buttons["Domain School"].tap()
         XCTAssertTrue(app.descendants(matching: .any)["College Foundation"].waitForExistence(timeout: 3))
@@ -765,25 +1031,73 @@ final class OneLifeUITests: XCTestCase {
         for _ in 0..<3 where !headline.exists { app.swipeUp() }
         XCTAssertTrue(headline.waitForExistence(timeout: 3))
         XCTAssertFalse(app.navigationBars["Price Pressure Finally Begins Easing"].exists)
-        XCTAssertTrue(app.buttons["Year Recap Continue"].isHittable)
-        app.buttons["Year Recap Continue"].tap()
+        assertYearInFeed(app)
         XCTAssertTrue(app.buttons["Age Up"].isHittable)
     }
 
-    func testQuietYearUsesCompactRecapAndReturnsToDashboard() {
+    func testPhaseThreeGroupsArchivedRoutineActionsAndKeepsAuthoredChoice() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-uiTestReset", "-uiTestLifeFeed", "-uiTestReduceMotion"]
+        app.launch()
+        let group = app.descendants(matching: .any)["Life feed beat 45"]
+        XCTAssertTrue(group.waitForExistence(timeout: 4))
+        XCTAssertTrue(group.label.contains("44"))
+        let authored = app.descendants(matching: .any)["Life feed beat 1"]
+        XCTAssertTrue(authored.waitForExistence(timeout: 3))
+        XCTAssertTrue(authored.label.contains("Negotiate the rota"))
+        XCTAssertFalse(app.descendants(matching: .any)["Life Moment Popup"].exists)
+        XCTAssertTrue(app.buttons["Age Up"].isHittable)
+    }
+
+    func testPhaseFiveAgeUpDoubleTapSkipsWithoutAdvancingTwice() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-uiTestReset", "-uiTestAgeTurn"]
+        app.launch()
+        let age = app.buttons["Age"]
+        XCTAssertTrue(age.waitForExistence(timeout: 4))
+        XCTAssertEqual(age.value as? String, "30")
+        app.buttons["Domain Cash"].tap()
+        app.buttons["Age Up"].doubleTap()
+        XCTAssertTrue(age.waitForExistence(timeout: 4))
+        XCTAssertEqual(age.value as? String, "31")
+        assertYearInFeed(app)
+        XCTAssertTrue(app.buttons["Age Up"].isHittable)
+        XCTAssertTrue((app.buttons["Age Up"].value as? String ?? "").contains("32"))
+    }
+
+    func testPhaseFiveReducedMotionShowsFinalYearAndExactCash() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-uiTestReset", "-uiTestAgeTurn", "-uiTestReduceMotion"]
+        app.launch()
+        let age = app.buttons["Age"]
+        XCTAssertTrue(age.waitForExistence(timeout: 4))
+        app.buttons["Age Up"].tap()
+        XCTAssertEqual(age.value as? String, "31")
+        let transition = app.descendants(matching: .any)["Year transition"]
+        XCTAssertTrue(transition.waitForExistence(timeout: 3))
+        let finalLabel = transition.label
+        XCTAssertTrue(finalLabel.contains("31"))
+        XCTAssertFalse(app.buttons["Skip year animation"].exists)
+        assertYearInFeed(app)
+        app.buttons["Domain Cash"].tap()
+        let balance = app.staticTexts["Money cash balance"]
+        XCTAssertTrue(balance.waitForExistence(timeout: 3))
+        XCTAssertTrue(finalLabel.contains(balance.label))
+    }
+
+    func testQuietYearUsesInlineHighlightsAndReturnsToDashboard() {
         let app = XCUIApplication()
         app.launchArguments = ["-uiTestReset", "-uiTestQuietRecap"]
         app.launch()
 
         XCTAssertTrue(app.staticTexts["Another Year"].waitForExistence(timeout: 3))
         XCTAssertTrue(app.staticTexts["Quiet year"].exists)
-        XCTAssertTrue(app.buttons["Year Recap Continue"].isHittable)
-        app.buttons["Year Recap Continue"].tap()
+        assertYearInFeed(app)
         XCTAssertTrue(app.buttons["Age Up"].waitForExistence(timeout: 3))
         XCTAssertTrue(app.buttons["Age Up"].isHittable)
     }
 
-    func testYearlyDecisionCannotDismissAndTransitionsToRecapInPlace() {
+    func testYearlyDecisionCannotDismissAndReturnsToFeed() {
         let app = XCUIApplication()
         app.launchArguments = ["-uiTestReset", "-uiTestYearlyDecisionFlow"]
         app.launch()
@@ -795,11 +1109,9 @@ final class OneLifeUITests: XCTestCase {
         XCTAssertTrue(popup.exists)
 
         app.buttons["Event Choice accept"].tap()
-        XCTAssertTrue(app.descendants(matching: .any)["Year Summary"].waitForExistence(timeout: 3))
-        XCTAssertTrue(app.staticTexts["Cash +30"].exists)
-        XCTAssertTrue(app.staticTexts["Health -6"].exists)
-        XCTAssertTrue(app.buttons["Year Recap Continue"].isHittable)
-        app.buttons["Year Recap Continue"].tap()
+        assertYearInFeed(app)
+        XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(
+            format: "label CONTAINS %@", "Chose: Keep carrying it")).firstMatch.exists)
         XCTAssertTrue(app.buttons["Age Up"].waitForExistence(timeout: 3))
     }
 
@@ -815,9 +1127,9 @@ final class OneLifeUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["A Friend Offered Another Way"].waitForExistence(timeout: 3))
         XCTAssertTrue(popup.exists)
         app.buttons["Event Choice accept"].tap()
-        XCTAssertTrue(app.descendants(matching: .any)["Year Summary"].waitForExistence(timeout: 3))
-        XCTAssertTrue(app.staticTexts["A Friend Offered Another Way"].exists)
-        app.buttons["Year Recap Continue"].tap()
+        assertYearInFeed(app)
+        XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(
+            format: "label CONTAINS %@", "A Friend Offered Another Way")).firstMatch.exists)
         XCTAssertTrue(app.buttons["Age Up"].waitForExistence(timeout: 3))
     }
 
@@ -857,9 +1169,7 @@ final class OneLifeUITests: XCTestCase {
         let headline = app.staticTexts["Price Pressure Finally Begins Easing"]
         for _ in 0..<5 where !headline.exists { app.swipeUp() }
         XCTAssertTrue(headline.waitForExistence(timeout: 3))
-        for _ in 0..<5 where !app.buttons["Year Recap Continue"].isHittable { app.swipeUp() }
-        XCTAssertTrue(app.buttons["Year Recap Continue"].isHittable)
-        app.buttons["Year Recap Continue"].tap()
+        assertYearInFeed(app)
         XCTAssertTrue(app.buttons["Age Up"].isHittable)
     }
 
@@ -871,7 +1181,7 @@ final class OneLifeUITests: XCTestCase {
         let headline = app.staticTexts["A Public-Health Outbreak Escalates"]
         for _ in 0..<3 where !headline.exists { app.swipeUp() }
         XCTAssertTrue(headline.waitForExistence(timeout: 3))
-        app.buttons["Year Recap Continue"].tap()
+        assertYearInFeed(app)
 
         app.buttons["Health actions"].tap()
         let care = app.buttons["Seek care"]
@@ -893,9 +1203,7 @@ final class OneLifeUITests: XCTestCase {
         ]
         app.launch()
 
-        let continueButton = app.buttons["Year Recap Continue"]
-        XCTAssertTrue(continueButton.waitForExistence(timeout: 3))
-        continueButton.tap()
+        assertYearInFeed(app)
         app.buttons["Health actions"].tap()
         let care = app.buttons["Seek care"]
         for _ in 0..<8 where !care.exists || !care.isHittable {
@@ -1300,4 +1608,31 @@ final class OneLifeUITests: XCTestCase {
         XCTAssertTrue(app.descendants(matching: .any)["Playtest Cohort Target"].exists)
         XCTAssertTrue(app.buttons["Custom"].exists)
     }
+    func testDomainPackEventUsesLifeMomentAndReturnsToPlay() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-uiTestDomainEvent"]
+        app.launch()
+        XCTAssertTrue(app.staticTexts["The Rota Changes Without Warning"].waitForExistence(timeout: 5))
+        for id in ["accept", "compromise", "decline"] {
+            XCTAssertTrue(app.buttons["Event Choice \(id)"].exists)
+        }
+        app.buttons["Event Choice compromise"].tap()
+        assertYearInFeed(app)
+        XCTAssertTrue(app.buttons["Age Up"].waitForExistence(timeout: 5))
+    }
+
+    func testPromotionCareStoryShowsThreeChoicesAndReturnsToPlay() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-uiTestStoryArc"]
+        app.launch()
+
+        XCTAssertTrue(app.staticTexts["A Promotion Competes With Care"].waitForExistence(timeout: 5))
+        for id in ["accept", "compromise", "decline"] {
+            XCTAssertTrue(app.buttons["Event Choice \(id)"].exists)
+        }
+        app.buttons["Event Choice compromise"].tap()
+        assertYearInFeed(app)
+        XCTAssertTrue(app.buttons["Age Up"].waitForExistence(timeout: 5))
+    }
+
 }

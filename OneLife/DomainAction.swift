@@ -382,6 +382,19 @@ struct EffectRange: Equatable {
             return "\(label) \(lo)…\(hi)"
         }
     }
+
+    /// Qualitative UI forecasts leave the exact roll to the simulation.
+    var directionalPreviewLines: [String] {
+        [
+            ("Smart", school), ("Cash", cash), ("Happy", love), ("Fun", play),
+            ("Health", health), ("Looks", looks), ("Rep", rep)
+        ].compactMap { label, range in
+            guard range != 0...0 else { return nil }
+            if range.lowerBound >= 0 { return "\(label) may rise" }
+            if range.upperBound <= 0 { return "\(label) may fall" }
+            return "\(label) may change"
+        }
+    }
 }
 
 extension EffectRange {
@@ -475,6 +488,15 @@ struct PartnerEffect: Codable, Equatable {
         var lines: [String] = []
         if bond != 0 { lines.append("Bond \(bond > 0 ? "+" : "")\(bond)") }
         if resentment != 0 { lines.append("Resentment \(resentment > 0 ? "+" : "")\(resentment)") }
+        if endRelationship { lines.append("May end the relationship") }
+        if committed == true { lines.append("Deepens commitment") }
+        return lines
+    }
+
+    var directionalPreviewLines: [String] {
+        var lines: [String] = []
+        if bond != 0 { lines.append("Bond may \(bond > 0 ? "rise" : "fall")") }
+        if resentment != 0 { lines.append("Resentment may \(resentment > 0 ? "rise" : "fall")") }
         if endRelationship { lines.append("May end the relationship") }
         if committed == true { lines.append("Deepens commitment") }
         return lines
@@ -643,6 +665,7 @@ struct SemanticDelta: Identifiable, Equatable {
     let beneficial: Bool
 
     var text: String { "\(label) \(value > 0 ? "+" : "")\(value)" }
+    var directionDescription: String { "\(label) \(value > 0 ? "increased" : "decreased")" }
 }
 
 struct ActionOutcome: Equatable {
@@ -657,6 +680,97 @@ struct ActionOutcome: Equatable {
     var actionKey: String? = nil
     var followUp: PresentedEvent? = nil
     var impacts: [ActionImpact] = []
+}
+
+/// Non-persistent, presentation-facing receipt. Values are measured from
+/// completed commits rather than action estimates or intermediate mutations.
+struct ActionFeedbackSnapshot: Equatable {
+    let cash: Int
+    let stats: LifeStats
+    let bond: Int?
+    let resentment: Int?
+
+    init(state: LifeState) {
+        cash = state.cash
+        stats = state.stats
+        bond = state.partner?.bond
+        resentment = state.partner?.resentment
+    }
+
+    func changes(since before: Self) -> DeltaSummary {
+        DeltaSummary(
+            school: stats.school - before.stats.school,
+            cash: cash - before.cash,
+            love: stats.love - before.stats.love,
+            play: stats.play - before.stats.play,
+            health: stats.health - before.stats.health,
+            looks: stats.looks - before.stats.looks,
+            rep: stats.rep - before.stats.rep,
+            bond: bond.map { $0 - (before.bond ?? $0) } ?? 0,
+            resentment: resentment.map { $0 - (before.resentment ?? $0) } ?? 0
+        )
+    }
+}
+
+struct CommittedActionFeedback: Equatable, Identifiable {
+    let id: UInt64
+    let outcome: ActionOutcome
+    let before: ActionFeedbackSnapshot
+    let after: ActionFeedbackSnapshot
+    let hasPendingDecision: Bool
+    let requiresRecovery: Bool
+    let isGameOver: Bool
+    let milestone: Bool
+
+    var deltas: DeltaSummary { after.changes(since: before) }
+    var cashChanged: Bool { before.cash != after.cash }
+}
+
+enum ActionFeedbackWeight: Equatable {
+    case routine, reaction, turningPoint, critical, decision, yearly
+}
+
+enum ActionFeedbackStrength: Int, Comparable {
+    case light, medium, heavy
+
+    static func < (lhs: Self, rhs: Self) -> Bool { lhs.rawValue < rhs.rawValue }
+}
+
+/// A single presentation policy for all domains. Large spending alone isn't
+/// a life-changing event; confirmation and the actual financial cue suffice.
+enum ActionFeedbackPolicy {
+    static func weight(for receipt: CommittedActionFeedback) -> ActionFeedbackWeight {
+        if receipt.isGameOver || receipt.requiresRecovery || receipt.outcome.severity == .critical { return .critical }
+        if receipt.hasPendingDecision { return .decision }
+        if receipt.outcome.isYearly { return .yearly }
+        let outcome = receipt.outcome
+        let careerDecision = [ActionID.pursuePromotion.rawValue, ActionID.negotiateRaise.rawValue].contains(outcome.actionKey ?? "")
+        if careerDecision || (receipt.milestone && outcome.severity == .major) || receipt.deltas.health <= -12 || receipt.deltas.bond <= -12 {
+            return .turningPoint
+        }
+        if outcome.reactionNote != nil || !outcome.impacts.isEmpty { return .reaction }
+        return .routine
+    }
+
+    static func strength(for receipt: CommittedActionFeedback) -> ActionFeedbackStrength {
+        let weight = weight(for: receipt)
+        if weight == .critical || weight == .turningPoint { return .heavy }
+        let cash = cashStrength(for: receipt)
+        if cash == .heavy { return .heavy }
+        if cash == .medium || weight == .decision || weight == .yearly || receipt.outcome.severity == .major {
+            return .medium
+        }
+        return .light
+    }
+
+    /// Financial emphasis is independent of narrative importance.
+    static func cashStrength(for receipt: CommittedActionFeedback) -> ActionFeedbackStrength {
+        let swing = abs(Double(receipt.after.cash) - Double(receipt.before.cash))
+        let ratio = swing / max(1_000, abs(Double(receipt.before.cash)))
+        if swing >= 10_000 || (swing >= 1_000 && ratio >= 0.5) { return .heavy }
+        if swing >= 500 || (swing >= 100 && ratio >= 0.1) { return .medium }
+        return .light
+    }
 }
 
 struct ActionImpact: Equatable, Identifiable {
@@ -795,6 +909,12 @@ enum ActionRepeatPolicy: Equatable {
 
 // MARK: - Domain action
 
+/// Determines who applies the cash shown in an action's effect preview.
+enum ActionCashSettlement: String, Codable {
+    case immediate
+    case domainOwned
+}
+
 struct DomainAction: Codable, Equatable, Identifiable {
     let id: ActionID
     let domain: Domain
@@ -817,6 +937,7 @@ struct DomainAction: Codable, Equatable, Identifiable {
     var personalityImpulse: PersonalityImpulse? = nil
     var reactionRules: [ReactionRule] = []
     var domainEffects: DomainActionEffects? = nil
+    var cashSettlement: ActionCashSettlement? = nil
     /// Explicit effort cost for the current year's burnout resolution.
     var decisionEffort: BurnoutDecisionEffort? = nil
 
@@ -851,6 +972,11 @@ struct DomainAction: Codable, Equatable, Identifiable {
         if domainEffects.family != nil { return ["Changes partner or family"] }
         if domainEffects.health != nil { return ["Changes health management"] }
         return []
+    }
+
+    var displayEffectPreviewLines: [String] {
+        if !effects.directionalPreviewLines.isEmpty { return effects.directionalPreviewLines }
+        return effectPreviewLines
     }
 }
 
@@ -1010,6 +1136,18 @@ enum PressureResolver {
 /// A transient UI execution gate, independent of persisted action cadence.
 struct InstantExecutionGate {
     private var inFlight = false
+    private var lastKey: String?
+    private var lastTapAt: TimeInterval = -.infinity
+
+    /// Suppress an incidental double tap of the same action while leaving
+    /// different actions immediately available. The simulation owns cadence.
+    mutating func begin(key: String, now: TimeInterval = ProcessInfo.processInfo.systemUptime) -> Bool {
+        guard lastKey != key || now - lastTapAt >= 0.75, begin() else { return false }
+        lastKey = key
+        lastTapAt = now
+        return true
+    }
+
     mutating func begin() -> Bool {
         guard !inFlight else { return false }
         inFlight = true

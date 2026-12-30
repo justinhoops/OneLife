@@ -95,8 +95,8 @@ enum DomainPillCatalog {
     static let specialEmptyState = "A proven record opens a special track."
     static let assetEmptyState = "Nothing owned in this category."
 
-    static var careerTabs: [DomainPillTab] { CareerDomainPill.allCases.map(tab) }
-    static var assetTabs: [DomainPillTab] { AssetDomainPill.allCases.map(tab) }
+    static var careerTabs: [DomainPillTab] { CareerDomainPill.allCases.map { tab($0) } }
+    static var assetTabs: [DomainPillTab] { AssetDomainPill.allCases.map { tab($0) } }
 
     static func careerPage(in state: LifeState, selected: CareerDomainPill) -> DomainPillPage {
         let entries: [DomainPillEntry]
@@ -373,7 +373,7 @@ struct DomainPillBar: View {
                             .background {
                                 if selected {
                                     Capsule()
-                                        .fill(Color.accentColor)
+                                        .fill(.tint)
                                         .matchedGeometryEffect(id: "domain-pill", in: selectionSpace)
                                 }
                             }
@@ -386,7 +386,7 @@ struct DomainPillBar: View {
             }
             .padding(4)
         }
-        .background(.ultraThinMaterial, in: Capsule())
+        .background(GamePalette.surface, in: Capsule())
         .accessibilityIdentifier("Domain Pill Bar")
     }
 }
@@ -437,7 +437,7 @@ struct LifeConsoleView: View {
                 if let outcome = simulator.lastOutcome {
                     Section(outcome.headline) {
                         Text(outcome.narrative)
-                        if !outcome.deltas.lines.isEmpty { Text(outcome.deltas.lines.joined(separator: " · ")).foregroundStyle(.secondary) }
+                        if !outcome.deltas.isEmpty { CommittedImpactIcons(deltas: outcome.deltas.semanticLines) }
                     }
                 }
                 Section("Recent history") {
@@ -453,13 +453,14 @@ struct LifeConsoleView: View {
             .safeAreaInset(edge: .bottom) {
                 VStack { HStack { TextField("help · actions · do study · age", text: $command).textFieldStyle(.roundedBorder).onSubmit(runCommand); Button("Run") { runCommand() } }; Button("AGE UP") { simulator.ageUp(); transcript.append("AGE \(simulator.state.character.age) · seed \(simulator.state.runSeed)") }.buttonStyle(.borderedProminent).disabled(simulator.state.pendingEvent != nil).padding(.top, 4) }.padding()
             }
-            .sheet(item: Binding(get: { simulator.state.pendingEvent }, set: { _ in })) { event in
-                NavigationStack {
-                    List(event.choices) { choice in
-                        Button(choice.title) { simulator.execute(choice.id) }
+            .accessibilityElement(children: .contain)
+            .allowsHitTesting(simulator.state.pendingEvent == nil)
+            .accessibilityHidden(simulator.state.pendingEvent != nil)
+            .overlay {
+                if let event = simulator.state.pendingEvent {
+                    DecisionMomentView(event: event, availability: { simulator.choiceAvailability($0, eventID: event.id) }) {
+                        simulator.execute($0)
                     }
-                    .navigationTitle(event.headline)
-                    .toolbar { ToolbarItem(placement: .topBarTrailing) { Text(event.detail).font(.caption) } }
                 }
             }
         }

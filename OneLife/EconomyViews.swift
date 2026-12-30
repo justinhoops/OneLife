@@ -2,7 +2,7 @@ import SwiftUI
 
 struct EconomyHouseholdView: View {
     @ObservedObject var simulator: LifeSimulator
-    @Environment(\.dismiss) private var dismiss
+    @Environment(\.gameDismiss) private var dismiss
     private var state: LifeState { simulator.state }
     private var forecast: EconomyAnnualDetail { EconomyCalculator.forecast(state).detail }
 
@@ -10,9 +10,17 @@ struct EconomyHouseholdView: View {
         NavigationStack {
             List {
                 Section("Expected next year") {
-                    LabeledContent("Available cash", value: MoneyText.exact(state.cash))
-                    LabeledContent("Monthly surplus / shortfall", value: MoneyText.exact(forecast.expectedNet / 12))
-                        .foregroundStyle(forecast.expectedNet < 0 ? .red : .primary)
+                    HStack(spacing: 12) {
+                        GameEmblem(symbol: "banknote.fill", size: 48)
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text("Monthly surplus / shortfall").font(.subheadline.bold())
+                            Text(MoneyText.exact(forecast.expectedNet / 12))
+                                .font(.title2.bold().monospacedDigit())
+                                .foregroundStyle(forecast.expectedNet < 0 ? Color.red : forecast.expectedNet > 0 ? Color.green : GamePalette.ink)
+                        }
+                    }.frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(14).gameWash().listRowInsets(EdgeInsets())
+                    LabeledContent("Available cash") { CashCountingText(amount: state.cash) }
                     LabeledContent("Annual surplus / shortfall", value: MoneyText.exact(forecast.expectedNet))
                     if state.career.track == .freelance {
                         let range = EconomyCalculator.earningsRange(state)
@@ -63,8 +71,8 @@ struct EconomyHouseholdView: View {
                     Text("Money trouble does not end a life. Missed obligations remain recorded.").font(.caption)
                 }
             }
-            .navigationTitle("Household Ledger")
-            .toolbar { Button("Done") { dismiss() } }
+            .gameTitle("Household Ledger")
+            .toolbar { GameClose() }
         }
     }
     private func recoveryButton(_ id: ActionID) -> some View {
@@ -80,7 +88,7 @@ struct EconomyHouseholdView: View {
 
 struct EconomyConversionView: View {
     @ObservedObject var simulator: LifeSimulator
-    @Environment(\.dismiss) private var dismiss
+    @Environment(\.gameDismiss) private var dismiss
     var body: some View {
         NavigationStack {
             List {
@@ -93,7 +101,7 @@ struct EconomyConversionView: View {
                     Text("Mortgage payments were recalculated over 30 years. Old journal entries retain their original amounts and are labelled Before economy update.")
                 }
             }
-            .navigationTitle("Economy Updated")
+            .gameTitle("Economy Updated")
             .toolbar { Button("Continue") { simulator.acknowledgeEconomyConversion(); dismiss() } }
         }
         .interactiveDismissDisabled()

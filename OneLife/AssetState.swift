@@ -1352,7 +1352,7 @@ enum PropertyEventAction: String, Codable {
 }
 
 enum VehicleEventAction: String, Codable {
-    case repair, deferRepair, sell, keepSettlement, replace
+    case repair, routineService, deferRepair, sell, keepSettlement, replace
 }
 
 struct VehicleEventEffect: Codable, Equatable {
@@ -2035,6 +2035,8 @@ enum AssetSystem {
         world: WorldModifierSnapshot,
         age: Int
     ) -> PropertyYearPreparation {
+        let trace = SimulationTrace.begin("Asset Preparation")
+        defer { SimulationTrace.end("Asset Preparation", trace) }
         var outcome = AssetYearOutcome()
         var collectedRent = 0
         var eventCandidates: [(String, UInt64)] = []
@@ -2433,6 +2435,8 @@ enum AssetSystem {
         receipts: [MortgageReceipt] = [],
         age: Int? = nil
     ) -> AssetYearOutcome {
+        let trace = SimulationTrace.begin("Asset Settlement")
+        defer { SimulationTrace.end("Asset Settlement", trace) }
         var result = AssetYearOutcome()
         var paidPrincipalTotal = 0
         for receipt in receipts {
@@ -2769,8 +2773,8 @@ enum AssetSystem {
         guard let owned = state.assets.movableAssets.first(where: { $0.id == ownershipID }),
               let vehicle = owned.vehicle else { return .locked("Requires an owned vehicle") }
         if vehicle.repairState == .totaled { return .locked("This vehicle was totaled") }
-        if vehicle.lastMaintenanceAge == state.character.age { return .locked("Already serviced this year") }
         if kind == .breakdown, vehicle.repairState != .needsRepair { return .locked("No breakdown requires repair") }
+        if vehicle.lastMaintenanceAge == state.character.age { return .locked("Already serviced this year") }
         if kind == .routine, vehicle.repairState != .healthy {
             return .locked("Breakdown repair is required")
         }
@@ -2811,6 +2815,12 @@ enum AssetSystem {
     static func applyVehicleEventEffect(_ effect: VehicleEventEffect, assets: inout AssetState, age: Int) {
         guard let index = assets.movableAssets.firstIndex(where: { $0.id == effect.vehicleID }) else { return }
         switch effect.action {
+        case .routineService:
+            if var vehicle = assets.movableAssets[index].vehicle {
+                vehicle.condition = min(100, vehicle.condition + VehicleMaintenanceKind.routine.conditionGain)
+                vehicle.lastMaintenanceAge = age
+                assets.movableAssets[index].vehicle = vehicle
+            }
         case .repair:
             if var vehicle = assets.movableAssets[index].vehicle {
                 vehicle.condition = min(100, vehicle.condition + VehicleMaintenanceKind.breakdown.conditionGain)

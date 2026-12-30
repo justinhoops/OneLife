@@ -799,6 +799,8 @@ enum RelationshipSignalStance: String, Codable, CaseIterable {
 
 enum ContentDomainState: String, Codable, CaseIterable {
     case attendsSchool, employed, partnered, inRecovery, hasDebt, hasDependents, hasCondition
+    case ownsProperty, ownsVehicle
+    case retired
 
     func matches(_ state: LifeState) -> Bool {
         switch self {
@@ -809,6 +811,9 @@ enum ContentDomainState: String, Codable, CaseIterable {
         case .hasDebt: state.finance.totalDebt > 0
         case .hasDependents: state.family.dependentLoad > 0
         case .hasCondition: !state.health.conditions.isEmpty
+        case .ownsProperty: !state.assets.properties.isEmpty
+        case .ownsVehicle: state.assets.movableAssets.contains { $0.vehicle != nil }
+        case .retired: state.career.level == .retired
         }
     }
 }

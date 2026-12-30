@@ -1,0 +1,1303 @@
+{
+  "schemaVersion": 1,
+  "events": [
+    {
+      "id": "domain-career-credit",
+      "headline": "Your Work Has Another Name",
+      "detail": "A colleague presented your work as a joint effort. Your name never made the slide.",
+      "baseWeight": 5,
+      "cooldown": 6,
+      "stages": [
+        "build",
+        "pressure"
+      ],
+      "predicate": {
+        "requiredDomainStates": [
+          "employed"
+        ]
+      },
+      "choices": [
+        {
+          "title": "Ask for the record",
+          "detail": "Protect your standing and spend effort on the dispute.",
+          "narrative": "You asked for the project record to reflect your contribution.",
+          "effects": {
+            "rep": 2,
+            "play": -1
+          },
+          "domainAdjustment": {
+            "careerPerformance": 3,
+            "careerBurnout": 2
+          },
+          "id": "accept"
+        },
+        {
+          "title": "Speak to the colleague",
+          "detail": "Keep the conversation private and reduce friction.",
+          "narrative": "You made the correction directly with your colleague.",
+          "effects": {
+            "play": 1
+          },
+          "domainAdjustment": {
+            "careerWorkload": -2
+          },
+          "id": "compromise"
+        },
+        {
+          "title": "Let this one pass",
+          "detail": "Save your energy while the credit stays elsewhere.",
+          "narrative": "You left the slide alone and moved on to the next task.",
+          "effects": {
+            "rep": -2,
+            "play": 2
+          },
+          "id": "decline"
+        }
+      ]
+    },
+    {
+      "id": "domain-career-schedule",
+      "headline": "The Rota Changes Without Warning",
+      "detail": "Your manager needs a new schedule by Friday. The proposed hours cut across your usual routines.",
+      "baseWeight": 5,
+      "cooldown": 6,
+      "stages": [
+        "build",
+        "pressure"
+      ],
+      "predicate": {
+        "requiredDomainStates": [
+          "employed"
+        ]
+      },
+      "choices": [
+        {
+          "title": "Take the extra hours",
+          "detail": "Gain visibility at the cost of recovery time.",
+          "narrative": "You accepted the hours. The longer week started immediately.",
+          "effects": {
+            "rep": 2,
+            "health": -2
+          },
+          "domainAdjustment": {
+            "careerPerformance": 4,
+            "careerWorkload": 6,
+            "careerBurnout": 3
+          },
+          "id": "accept"
+        },
+        {
+          "title": "Negotiate the rota",
+          "detail": "Ask for a steadier schedule with less visibility.",
+          "narrative": "You found a workable compromise on the rota.",
+          "effects": {
+            "play": 1
+          },
+          "domainAdjustment": {
+            "careerFlexibility": 5,
+            "careerPerformance": -1
+          },
+          "id": "compromise"
+        },
+        {
+          "title": "Keep your hours",
+          "detail": "Protect your routine and risk disappointing the team.",
+          "narrative": "You kept your hours and let the team find another solution.",
+          "effects": {
+            "play": 2,
+            "rep": -1
+          },
+          "domainAdjustment": {
+            "careerBurnout": -3
+          },
+          "id": "decline"
+        }
+      ]
+    },
+    {
+      "id": "domain-career-training",
+      "headline": "A Training Seat Opens Up",
+      "detail": "A colleague withdrew from a training course. Your manager offers you the place.",
+      "baseWeight": 5,
+      "cooldown": 6,
+      "stages": [
+        "build",
+        "pressure"
+      ],
+      "predicate": {
+        "requiredDomainStates": [
+          "employed"
+        ]
+      },
+      "choices": [
+        {
+          "title": "Take the course",
+          "detail": "Build performance while making the week heavier.",
+          "narrative": "You took the seat and brought the training back to work.",
+          "effects": {
+            "school": 3,
+            "play": -2
+          },
+          "domainAdjustment": {
+            "careerPerformance": 5,
+            "careerWorkload": 3
+          },
+          "id": "accept"
+        },
+        {
+          "title": "Ask for a later session",
+          "detail": "Seek flexibility with less immediate progress.",
+          "narrative": "You asked for the next session and received a tentative place.",
+          "effects": {
+            "play": 1
+          },
+          "domainAdjustment": {
+            "careerFlexibility": 3
+          },
+          "id": "compromise"
+        },
+        {
+          "title": "Pass the seat along",
+          "detail": "Give someone else the opportunity and keep your time.",
+          "narrative": "You recommended a colleague and kept your week intact.",
+          "effects": {
+            "rep": 1,
+            "play": 2
+          },
+          "id": "decline"
+        }
+      ]
+    },
+    {
+      "id": "domain-career-boundary",
+      "headline": "The Inbox Follows You Home",
+      "detail": "Late messages have become routine. A request arrives just as you are settling in.",
+      "baseWeight": 5,
+      "cooldown": 6,
+      "stages": [
+        "build",
+        "pressure"
+      ],
+      "predicate": {
+        "requiredDomainStates": [
+          "employed"
+        ]
+      },
+      "choices": [
+        {
+          "title": "Answer tonight",
+          "detail": "Show availability while adding work pressure.",
+          "narrative": "You answered and cleared one more request before bed.",
+          "effects": {
+            "rep": 1,
+            "health": -2
+          },
+          "domainAdjustment": {
+            "careerPerformance": 2,
+            "careerWorkload": 5,
+            "careerBurnout": 4
+          },
+          "id": "accept"
+        },
+        {
+          "title": "Set a reply window",
+          "detail": "Build a boundary with a small work trade-off.",
+          "narrative": "You told the team when they could expect a reply.",
+          "effects": {
+            "play": 2
+          },
+          "domainAdjustment": {
+            "careerFlexibility": 4,
+            "careerBurnout": -3
+          },
+          "id": "compromise"
+        },
+        {
+          "title": "Mute until morning",
+          "detail": "Take the evening back and accept the delay.",
+          "narrative": "The message waited until morning.",
+          "effects": {
+            "health": 2,
+            "rep": -1
+          },
+          "domainAdjustment": {
+            "careerBurnout": -4
+          },
+          "id": "decline"
+        }
+      ]
+    },
+    {
+      "id": "domain-finance-statement",
+      "headline": "Your Statement Needs A Second Look",
+      "detail": "The balance is larger than you expected. Interest has taken a quiet bite out of the month.",
+      "baseWeight": 5,
+      "cooldown": 6,
+      "stages": [
+        "build",
+        "pressure",
+        "legacy"
+      ],
+      "predicate": {
+        "requiredDomainStates": [
+          "hasDebt"
+        ]
+      },
+      "choices": [
+        {
+          "title": "Review the budget",
+          "detail": "Spend time reducing financial stress.",
+          "narrative": "You laid out the balances and found room in the budget.",
+          "effects": {
+            "play": -1
+          },
+          "domainAdjustment": {
+            "financialStress": -5
+          },
+          "id": "accept"
+        },
+        {
+          "title": "Keep a cash cushion",
+          "detail": "Leave the balance in place while protecting cash.",
+          "narrative": "You kept your cash ready for the next unexpected bill.",
+          "effects": {
+            "play": 1
+          },
+          "domainAdjustment": {
+            "financialStress": 1
+          },
+          "id": "compromise"
+        },
+        {
+          "title": "Avoid the statement",
+          "detail": "Put off the review and let uncertainty grow.",
+          "narrative": "You closed the statement without checking the details.",
+          "effects": {
+            "play": 2
+          },
+          "domainAdjustment": {
+            "financialStress": 4
+          },
+          "id": "decline"
+        }
+      ]
+    },
+    {
+      "id": "domain-finance-reminder",
+      "headline": "A Payment Reminder Arrives Early",
+      "detail": "A reminder lands before the due date. You have time to decide how to respond.",
+      "baseWeight": 5,
+      "cooldown": 6,
+      "stages": [
+        "launch",
+        "build",
+        "pressure",
+        "legacy"
+      ],
+      "predicate": {
+        "requiredDomainStates": [
+          "hasDebt"
+        ]
+      },
+      "choices": [
+        {
+          "title": "Call the lender",
+          "detail": "Reduce uncertainty through a careful review.",
+          "narrative": "You clarified the terms and wrote down the due date.",
+          "effects": {
+            "play": -1
+          },
+          "domainAdjustment": {
+            "financialStress": -4
+          },
+          "id": "accept"
+        },
+        {
+          "title": "Set a calendar alert",
+          "detail": "Spend little time and keep the date visible.",
+          "narrative": "You added a reminder for the payment date.",
+          "effects": {
+            "play": 1
+          },
+          "domainAdjustment": {
+            "financialStress": -1
+          },
+          "id": "compromise"
+        },
+        {
+          "title": "Leave it unread",
+          "detail": "Save the time today at the cost of stress.",
+          "narrative": "You left the reminder in the inbox.",
+          "effects": {
+            "play": 1
+          },
+          "domainAdjustment": {
+            "financialStress": 3
+          },
+          "id": "decline"
+        }
+      ]
+    },
+    {
+      "id": "domain-finance-price",
+      "headline": "The Grocery Total Jumps Again",
+      "detail": "The same basket costs more this week. Your usual budget needs another look.",
+      "baseWeight": 5,
+      "cooldown": 6,
+      "stages": [
+        "launch",
+        "build",
+        "pressure",
+        "legacy"
+      ],
+      "predicate": {
+        "requiredDomainStates": []
+      },
+      "choices": [
+        {
+          "title": "Rework the shopping list",
+          "detail": "Spend time adjusting to the higher cost.",
+          "narrative": "You built a list around the essentials.",
+          "effects": {
+            "play": -1,
+            "health": 1
+          },
+          "domainAdjustment": {
+            "financialStress": -3
+          },
+          "id": "accept"
+        },
+        {
+          "title": "Keep the usual basket",
+          "detail": "Pay the extra cost for continuity.",
+          "narrative": "You paid for the usual basket and carried it home.",
+          "effects": {
+            "cash": -90,
+            "play": 1
+          },
+          "financialPurpose": "household",
+          "id": "compromise"
+        },
+        {
+          "title": "Skip a few extras",
+          "detail": "Keep cash available with a smaller basket.",
+          "narrative": "You left the extras on the shelf.",
+          "effects": {
+            "play": -1
+          },
+          "domainAdjustment": {
+            "financialStress": -1
+          },
+          "id": "decline"
+        }
+      ]
+    },
+    {
+      "id": "domain-finance-fee",
+      "headline": "A Bank Fee Breaks Cover",
+      "detail": "An account fee appears on your statement. The amount is small enough to ignore.",
+      "baseWeight": 5,
+      "cooldown": 6,
+      "stages": [
+        "launch",
+        "build",
+        "pressure",
+        "legacy"
+      ],
+      "predicate": {
+        "requiredDomainStates": []
+      },
+      "choices": [
+        {
+          "title": "Ask for a review",
+          "detail": "Spend time checking whether the fee can be reversed.",
+          "narrative": "The bank waived the fee after you requested a review.",
+          "effects": {
+            "play": -1
+          },
+          "id": "accept"
+        },
+        {
+          "title": "Change the account plan",
+          "detail": "Accept a small inconvenience for less uncertainty.",
+          "narrative": "You moved to a simpler account plan.",
+          "effects": {
+            "play": -1
+          },
+          "domainAdjustment": {
+            "financialStress": -2
+          },
+          "id": "compromise"
+        },
+        {
+          "title": "Leave it alone",
+          "detail": "Keep your time and absorb the fee.",
+          "narrative": "You let the fee stand.",
+          "effects": {
+            "cash": -45,
+            "play": 1
+          },
+          "id": "decline"
+        }
+      ]
+    },
+    {
+      "id": "domain-family-school",
+      "headline": "A School Call Interrupts Work",
+      "detail": "Your child's school calls about a difficult afternoon. Someone needs to come in.",
+      "baseWeight": 5,
+      "cooldown": 6,
+      "stages": [
+        "build",
+        "pressure"
+      ],
+      "predicate": {
+        "requiredDomainStates": [
+          "hasDependents",
+          "employed"
+        ]
+      },
+      "choices": [
+        {
+          "title": "Leave work early",
+          "detail": "Make time for your child while work waits.",
+          "narrative": "You went to the school and listened to your child.",
+          "effects": {
+            "love": 3,
+            "play": -1
+          },
+          "domainAdjustment": {
+            "careLoad": -3,
+            "careerWorkload": 3
+          },
+          "id": "accept"
+        },
+        {
+          "title": "Arrange shared care",
+          "detail": "Coordinate help if another adult is available.",
+          "narrative": "You arranged a pickup and followed up after work.",
+          "effects": {
+            "love": 2
+          },
+          "domainAdjustment": {
+            "careLoad": -2
+          },
+          "id": "compromise"
+        },
+        {
+          "title": "Ask for a later meeting",
+          "detail": "Keep your work commitment and make time later.",
+          "narrative": "You scheduled a later conversation with the school.",
+          "effects": {
+            "rep": 1,
+            "love": -2
+          },
+          "domainAdjustment": {
+            "careLoad": 2
+          },
+          "id": "decline"
+        }
+      ]
+    },
+    {
+      "id": "domain-family-relative",
+      "headline": "A Relative Needs A Hand",
+      "detail": "A relative asks for help getting through a busy week. The request would take real time.",
+      "baseWeight": 5,
+      "cooldown": 6,
+      "stages": [
+        "build",
+        "pressure",
+        "legacy"
+      ],
+      "predicate": {
+        "requiredDomainStates": []
+      },
+      "choices": [
+        {
+          "title": "Make time this week",
+          "detail": "Offer practical help at a cost to your rest.",
+          "narrative": "You spent the week helping with the immediate errands.",
+          "effects": {
+            "love": 3,
+            "play": -2
+          },
+          "domainAdjustment": {
+            "careLoad": 4
+          },
+          "id": "accept"
+        },
+        {
+          "title": "Offer one afternoon",
+          "detail": "Set a manageable limit on your help.",
+          "narrative": "You agreed to one afternoon and kept the boundary.",
+          "effects": {
+            "love": 2,
+            "play": -1
+          },
+          "domainAdjustment": {
+            "careLoad": 1
+          },
+          "id": "compromise"
+        },
+        {
+          "title": "Decline this week",
+          "detail": "Protect your time while acknowledging the strain.",
+          "narrative": "You said you could not take this on right now.",
+          "effects": {
+            "love": -2,
+            "play": 2
+          },
+          "id": "decline"
+        }
+      ]
+    },
+    {
+      "id": "domain-family-handoff",
+      "headline": "The Care Schedule Needs Reworking",
+      "detail": "Care arrangements have become uneven. The people involved need a clearer schedule.",
+      "baseWeight": 5,
+      "cooldown": 6,
+      "stages": [
+        "build",
+        "pressure",
+        "legacy"
+      ],
+      "predicate": {
+        "requiredDomainStates": [
+          "hasDependents"
+        ]
+      },
+      "choices": [
+        {
+          "title": "Write a shared schedule",
+          "detail": "Reduce care pressure with a planning session.",
+          "narrative": "You wrote down the handoffs and made them visible.",
+          "effects": {
+            "love": 2,
+            "play": -1
+          },
+          "domainAdjustment": {
+            "careLoad": -5
+          },
+          "id": "accept"
+        },
+        {
+          "title": "Cover the next shift",
+          "detail": "Help now while keeping the longer plan open.",
+          "narrative": "You covered the next shift yourself.",
+          "effects": {
+            "love": 1,
+            "health": -1
+          },
+          "domainAdjustment": {
+            "careLoad": 3
+          },
+          "id": "compromise"
+        },
+        {
+          "title": "Keep the arrangement",
+          "detail": "Avoid another meeting while pressure stays uneven.",
+          "narrative": "You left the schedule as it was.",
+          "effects": {
+            "play": 1,
+            "love": -2
+          },
+          "domainAdjustment": {
+            "careLoad": 2
+          },
+          "id": "decline"
+        }
+      ]
+    },
+    {
+      "id": "domain-family-weekend",
+      "headline": "Everyone Wants The Same Weekend",
+      "detail": "Family plans overlap with the only free weekend on your calendar.",
+      "baseWeight": 5,
+      "cooldown": 6,
+      "stages": [
+        "launch",
+        "build",
+        "pressure",
+        "legacy"
+      ],
+      "predicate": {
+        "requiredDomainStates": [
+          "hasDependents"
+        ]
+      },
+      "choices": [
+        {
+          "title": "Join the family plan",
+          "detail": "Spend the weekend together and give up some rest.",
+          "narrative": "You joined the outing and made room for the family.",
+          "effects": {
+            "love": 3,
+            "play": -2
+          },
+          "domainAdjustment": {
+            "careLoad": 2
+          },
+          "id": "accept"
+        },
+        {
+          "title": "Plan a shorter visit",
+          "detail": "Share some time while preserving recovery.",
+          "narrative": "You agreed on a shorter visit that everyone could manage.",
+          "effects": {
+            "love": 2,
+            "health": 1
+          },
+          "domainAdjustment": {
+            "careLoad": -2
+          },
+          "id": "compromise"
+        },
+        {
+          "title": "Keep the weekend free",
+          "detail": "Take time alone and explain the choice.",
+          "narrative": "You kept the weekend clear. The disappointment was visible.",
+          "effects": {
+            "health": 2,
+            "love": -2
+          },
+          "domainAdjustment": {
+            "careLoad": -3
+          },
+          "id": "decline"
+        }
+      ]
+    },
+    {
+      "id": "domain-relationship-silence",
+      "headline": "A Quiet Evening Feels Different",
+      "detail": "Your partner notices how little you have talked lately. The room goes quiet again.",
+      "baseWeight": 5,
+      "cooldown": 6,
+      "stages": [
+        "launch",
+        "build",
+        "pressure",
+        "legacy"
+      ],
+      "predicate": {
+        "requiredDomainStates": [
+          "partnered"
+        ]
+      },
+      "choices": [
+        {
+          "title": "Ask what is wrong",
+          "detail": "Open a difficult conversation and build trust.",
+          "narrative": "You listened through the awkward parts of the conversation.",
+          "effects": {
+            "love": 2,
+            "play": -1
+          },
+          "partnerEffect": {
+            "bond": 4,
+            "resentment": -3
+          },
+          "id": "accept"
+        },
+        {
+          "title": "Suggest a shared evening",
+          "detail": "Reconnect without trying to solve everything at once.",
+          "narrative": "You made a simple plan for the next evening together.",
+          "effects": {
+            "play": 2
+          },
+          "partnerEffect": {
+            "bond": 2
+          },
+          "id": "compromise"
+        },
+        {
+          "title": "Change the subject",
+          "detail": "Keep the evening easy while the distance remains.",
+          "narrative": "You changed the subject and let the silence return later.",
+          "effects": {
+            "play": 1,
+            "love": -1
+          },
+          "partnerEffect": {
+            "resentment": 3
+          },
+          "id": "decline"
+        }
+      ]
+    },
+    {
+      "id": "domain-relationship-plans",
+      "headline": "Your Plans Are Going Separate Ways",
+      "detail": "You and your partner have made different plans for next month. Neither wants to give theirs up.",
+      "baseWeight": 5,
+      "cooldown": 6,
+      "stages": [
+        "launch",
+        "build",
+        "pressure",
+        "legacy"
+      ],
+      "predicate": {
+        "requiredDomainStates": [
+          "partnered"
+        ]
+      },
+      "choices": [
+        {
+          "title": "Discuss the conflict",
+          "detail": "Work toward a shared plan with some honest friction.",
+          "narrative": "You talked through the dates and found a compromise.",
+          "effects": {
+            "love": 2,
+            "play": -1
+          },
+          "partnerEffect": {
+            "bond": 3,
+            "resentment": -2
+          },
+          "id": "accept"
+        },
+        {
+          "title": "Keep separate plans",
+          "detail": "Respect the difference while keeping a shared check-in.",
+          "narrative": "You agreed to separate plans and a time to reconnect.",
+          "effects": {
+            "play": 2
+          },
+          "partnerEffect": {
+            "bond": 1
+          },
+          "id": "compromise"
+        },
+        {
+          "title": "Assume they will adjust",
+          "detail": "Avoid the discussion and risk resentment.",
+          "narrative": "You made your plan without checking theirs.",
+          "effects": {
+            "play": 1
+          },
+          "partnerEffect": {
+            "resentment": 4
+          },
+          "id": "decline"
+        }
+      ]
+    },
+    {
+      "id": "domain-relationship-credit",
+      "headline": "An Apology Finally Reaches Home",
+      "detail": "Your partner brings up an old disagreement. They want to know whether anything has changed.",
+      "baseWeight": 5,
+      "cooldown": 6,
+      "stages": [
+        "launch",
+        "build",
+        "pressure",
+        "legacy"
+      ],
+      "predicate": {
+        "requiredDomainStates": [
+          "partnered"
+        ]
+      },
+      "choices": [
+        {
+          "title": "Own your part",
+          "detail": "Strengthen trust through a direct apology.",
+          "narrative": "You named what you did and listened to the answer.",
+          "effects": {
+            "love": 2
+          },
+          "partnerEffect": {
+            "bond": 4,
+            "resentment": -4
+          },
+          "id": "accept"
+        },
+        {
+          "title": "Offer a practical change",
+          "detail": "Commit to one behavior you can follow through on.",
+          "narrative": "You agreed on one specific change for the coming weeks.",
+          "effects": {
+            "play": 1
+          },
+          "partnerEffect": {
+            "bond": 2,
+            "resentment": -2
+          },
+          "id": "compromise"
+        },
+        {
+          "title": "Ask to talk later",
+          "detail": "Take a pause while the question remains open.",
+          "narrative": "You asked for more time. Your partner was still unsettled.",
+          "effects": {
+            "play": 1
+          },
+          "partnerEffect": {
+            "resentment": 2
+          },
+          "id": "decline"
+        }
+      ]
+    },
+    {
+      "id": "domain-relationship-money",
+      "headline": "Money Comes Up Over Dinner",
+      "detail": "A routine expense turns into a conversation about how you share money.",
+      "baseWeight": 5,
+      "cooldown": 6,
+      "stages": [
+        "launch",
+        "build",
+        "pressure",
+        "legacy"
+      ],
+      "predicate": {
+        "requiredDomainStates": [
+          "partnered"
+        ]
+      },
+      "choices": [
+        {
+          "title": "Share the numbers",
+          "detail": "Make the household finances more transparent.",
+          "narrative": "You laid out the numbers together without rushing.",
+          "effects": {
+            "love": 2,
+            "play": -1
+          },
+          "domainAdjustment": {
+            "financialStress": -3
+          },
+          "partnerEffect": {
+            "bond": 4,
+            "resentment": -2
+          },
+          "id": "accept"
+        },
+        {
+          "title": "Set a time to review",
+          "detail": "Give the discussion a specific place on the calendar.",
+          "narrative": "You set a time to review the bills together.",
+          "effects": {
+            "play": 1
+          },
+          "partnerEffect": {
+            "bond": 1
+          },
+          "id": "compromise"
+        },
+        {
+          "title": "Dismiss the question",
+          "detail": "End the discussion with trust left strained.",
+          "narrative": "You brushed off the question and finished dinner quietly.",
+          "effects": {
+            "love": -2
+          },
+          "domainAdjustment": {
+            "financialStress": 2
+          },
+          "partnerEffect": {
+            "resentment": 4
+          },
+          "id": "decline"
+        }
+      ]
+    },
+    {
+      "id": "domain-health-sleep",
+      "headline": "Sleep Has Become Harder Lately",
+      "detail": "Several nights of broken sleep have started showing up in your day.",
+      "baseWeight": 5,
+      "cooldown": 6,
+      "stages": [
+        "launch",
+        "build",
+        "pressure",
+        "legacy"
+      ],
+      "predicate": {
+        "requiredDomainStates": []
+      },
+      "choices": [
+        {
+          "title": "Protect a regular bedtime",
+          "detail": "Trade some leisure for recovery time.",
+          "narrative": "You kept a steadier bedtime over the next few weeks.",
+          "effects": {
+            "health": 3,
+            "play": -2
+          },
+          "id": "accept"
+        },
+        {
+          "title": "Arrange a checkup",
+          "detail": "Spend money to discuss the pattern with a clinician.",
+          "narrative": "You booked a checkup and described the sleep changes.",
+          "effects": {
+            "cash": -180,
+            "health": 3
+          },
+          "financialPurpose": "medical",
+          "id": "compromise"
+        },
+        {
+          "title": "Keep the routine",
+          "detail": "Keep your evenings open while fatigue continues.",
+          "narrative": "You kept the routine and felt the tiredness linger.",
+          "effects": {
+            "play": 1,
+            "health": -2
+          },
+          "id": "decline"
+        }
+      ]
+    },
+    {
+      "id": "domain-health-pacing",
+      "headline": "Your Body Asks For A Pause",
+      "detail": "A demanding week leaves you sore. You have another full calendar ahead.",
+      "baseWeight": 5,
+      "cooldown": 6,
+      "stages": [
+        "launch",
+        "build",
+        "pressure",
+        "legacy"
+      ],
+      "predicate": {
+        "requiredDomainStates": []
+      },
+      "choices": [
+        {
+          "title": "Take a recovery day",
+          "detail": "Make room for rest at a small social cost.",
+          "narrative": "You cleared a day and let your body recover.",
+          "effects": {
+            "health": 4,
+            "play": -1
+          },
+          "id": "accept"
+        },
+        {
+          "title": "Pace the week",
+          "detail": "Spread the demands across more days.",
+          "narrative": "You divided the week into smaller commitments.",
+          "effects": {
+            "health": 2,
+            "play": 1
+          },
+          "id": "compromise"
+        },
+        {
+          "title": "Push through the week",
+          "detail": "Keep the calendar and accept more strain.",
+          "narrative": "You finished the week with the soreness still there.",
+          "effects": {
+            "health": -3,
+            "rep": 1
+          },
+          "id": "decline"
+        }
+      ]
+    },
+    {
+      "id": "domain-health-followup",
+      "headline": "A Clinic Followup Is Due",
+      "detail": "Your clinic has a followup slot available. You need to decide whether to take it.",
+      "baseWeight": 5,
+      "cooldown": 6,
+      "stages": [
+        "launch",
+        "build",
+        "pressure",
+        "legacy"
+      ],
+      "predicate": {
+        "requiredDomainStates": [
+          "hasCondition"
+        ]
+      },
+      "choices": [
+        {
+          "title": "Attend the followup",
+          "detail": "Pay for a review of your existing condition.",
+          "narrative": "You reviewed the condition with your clinician.",
+          "effects": {
+            "cash": -220,
+            "health": 3,
+            "play": -1
+          },
+          "financialPurpose": "medical",
+          "id": "accept"
+        },
+        {
+          "title": "Prepare questions first",
+          "detail": "Take time to track symptoms before the visit.",
+          "narrative": "You recorded your symptoms and prepared questions.",
+          "effects": {
+            "health": 1,
+            "play": -1
+          },
+          "id": "compromise"
+        },
+        {
+          "title": "Put off the review",
+          "detail": "Keep the time today while uncertainty remains.",
+          "narrative": "You postponed the review and kept the symptoms in mind.",
+          "effects": {
+            "play": 1,
+            "health": -1
+          },
+          "id": "decline"
+        }
+      ]
+    },
+    {
+      "id": "domain-health-walking",
+      "headline": "The Walk Home Feels Longer",
+      "detail": "Your usual walk feels unusually tiring. You have been skipping breaks lately.",
+      "baseWeight": 5,
+      "cooldown": 6,
+      "stages": [
+        "launch",
+        "build",
+        "pressure",
+        "legacy"
+      ],
+      "predicate": {
+        "requiredDomainStates": []
+      },
+      "choices": [
+        {
+          "title": "Slow down and rest",
+          "detail": "Make space for recovery in the daily routine.",
+          "narrative": "You took regular breaks on the way home.",
+          "effects": {
+            "health": 3,
+            "play": -1
+          },
+          "id": "accept"
+        },
+        {
+          "title": "Ask for a checkup",
+          "detail": "Spend money to get the fatigue assessed.",
+          "narrative": "You arranged a visit to discuss the change.",
+          "effects": {
+            "cash": -150,
+            "health": 2
+          },
+          "financialPurpose": "medical",
+          "id": "compromise"
+        },
+        {
+          "title": "Ignore the change",
+          "detail": "Keep moving at the usual pace.",
+          "narrative": "You maintained the pace and felt the fatigue persist.",
+          "effects": {
+            "health": -2,
+            "play": 1
+          },
+          "id": "decline"
+        }
+      ]
+    },
+    {
+      "id": "domain-asset-property",
+      "headline": "Your Property Needs An Inspection",
+      "detail": "An inspection reminder arrives for a property you own. The appointment takes time and money.",
+      "baseWeight": 5,
+      "cooldown": 6,
+      "stages": [
+        "build",
+        "pressure",
+        "legacy"
+      ],
+      "predicate": {
+        "requiredDomainStates": [
+          "ownsProperty"
+        ]
+      },
+      "choices": [
+        {
+          "title": "Book the inspection",
+          "detail": "Pay for an independent look at the property.",
+          "narrative": "You booked and paid for the inspection.",
+          "effects": {
+            "cash": -350,
+            "play": -1
+          },
+          "financialPurpose": "optionalPurchase",
+          "id": "accept"
+        },
+        {
+          "title": "Review the paperwork",
+          "detail": "Spend time checking the existing records first.",
+          "narrative": "You reviewed the paperwork and noted questions for later.",
+          "effects": {
+            "play": -1
+          },
+          "id": "compromise"
+        },
+        {
+          "title": "Wait for the next notice",
+          "detail": "Keep the cash and defer the review.",
+          "narrative": "You set the notice aside for now.",
+          "effects": {
+            "play": 1
+          },
+          "id": "decline"
+        }
+      ]
+    },
+    {
+      "id": "domain-asset-property-cost",
+      "headline": "The Property Bill Comes Due",
+      "detail": "A routine property expense lands alongside your other household costs.",
+      "baseWeight": 5,
+      "cooldown": 6,
+      "stages": [
+        "build",
+        "pressure",
+        "legacy"
+      ],
+      "predicate": {
+        "requiredDomainStates": [
+          "ownsProperty"
+        ]
+      },
+      "choices": [
+        {
+          "title": "Pay the expense",
+          "detail": "Cover the bill from available cash.",
+          "narrative": "You paid the property expense.",
+          "effects": {
+            "cash": -240
+          },
+          "financialPurpose": "optionalPurchase",
+          "id": "accept"
+        },
+        {
+          "title": "Review the invoice",
+          "detail": "Check the details before paying anything extra.",
+          "narrative": "You checked the invoice and set aside time for the paperwork.",
+          "effects": {
+            "play": -1
+          },
+          "id": "compromise"
+        },
+        {
+          "title": "Leave it for now",
+          "detail": "Defer the review and retain cash today.",
+          "narrative": "You left the invoice in your files.",
+          "effects": {
+            "play": 1
+          },
+          "id": "decline"
+        }
+      ]
+    },
+    {
+      "id": "domain-asset-vehicle",
+      "headline": "Your Vehicle Needs Routine Service",
+      "detail": "The service reminder on your vehicle is overdue. A garage has an appointment this week.",
+      "baseWeight": 5,
+      "cooldown": 6,
+      "stages": [
+        "launch",
+        "build",
+        "pressure",
+        "legacy"
+      ],
+      "predicate": {
+        "requiredDomainStates": [
+          "ownsVehicle"
+        ]
+      },
+      "choices": [
+        {
+          "title": "Book routine service",
+          "detail": "Pay the maintenance cost for routine service.",
+          "narrative": "You took the vehicle in for routine service.",
+          "effects": {
+            "play": -1
+          },
+          "financialPurpose": "optionalPurchase",
+          "id": "accept",
+          "vehicleAction": "service"
+        },
+        {
+          "title": "Compare local quotes",
+          "detail": "Spend time looking for a better price.",
+          "narrative": "You compared quotes and kept the estimates.",
+          "effects": {
+            "play": -1
+          },
+          "id": "compromise"
+        },
+        {
+          "title": "Wait another week",
+          "detail": "Keep the cash available for now.",
+          "narrative": "You postponed the service appointment.",
+          "effects": {
+            "play": 1
+          },
+          "id": "decline"
+        }
+      ]
+    },
+    {
+      "id": "domain-asset-travel",
+      "headline": "The Travel Plan Costs More",
+      "detail": "A planned outing will put extra miles on your vehicle. Parking and travel costs add up.",
+      "baseWeight": 5,
+      "cooldown": 6,
+      "stages": [
+        "launch",
+        "build",
+        "pressure",
+        "legacy"
+      ],
+      "predicate": {
+        "requiredDomainStates": [
+          "ownsVehicle"
+        ]
+      },
+      "choices": [
+        {
+          "title": "Keep the full plan",
+          "detail": "Pay the extra travel costs for the outing.",
+          "narrative": "You paid for the trip and kept the original plan.",
+          "effects": {
+            "cash": -120,
+            "play": 3
+          },
+          "financialPurpose": "optionalPurchase",
+          "id": "accept"
+        },
+        {
+          "title": "Choose a closer stop",
+          "detail": "Save money with a shorter outing.",
+          "narrative": "You chose a nearby stop and still made time to go out.",
+          "effects": {
+            "play": 2
+          },
+          "id": "compromise"
+        },
+        {
+          "title": "Stay close to home",
+          "detail": "Protect cash and give the outing a miss.",
+          "narrative": "You stayed home and kept the travel money.",
+          "effects": {
+            "play": 1
+          },
+          "id": "decline"
+        }
+      ]
+    }
+  ]
+}

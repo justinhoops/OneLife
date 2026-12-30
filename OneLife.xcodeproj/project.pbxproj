@@ -8,6 +8,9 @@
 
 /* Begin PBXBuildFile section */
 		A10000012F386F7600C04A6F /* ContentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000012F386F7600C04A6F /* ContentView.swift */; };
+		A10000A12F386F7600C04A6F /* VitalityBar.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000A12F386F7600C04A6F /* VitalityBar.swift */; };
+		A10000A22F386F7600C04A6F /* GameDesign.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000A22F386F7600C04A6F /* GameDesign.swift */; };
+		A10000A32F386F7600C04A6F /* GamePresentation.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000A32F386F7600C04A6F /* GamePresentation.swift */; };
 		A10000462F386F7600C04A6F /* DomainAction.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000462F386F7600C04A6F /* DomainAction.swift */; };
 		A10000472F386F7600C04A6F /* SeededRandom.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000472F386F7600C04A6F /* SeededRandom.swift */; };
 		A100004E2F386F7600C04A6F /* LifeState.swift in Sources */ = {isa = PBXBuildFile; fileRef = A200004E2F386F7600C04A6F /* LifeState.swift */; };
@@ -32,6 +35,8 @@
 		EC1000012AA0000000C04A6F /* EconomyPolicy.swift in Sources */ = {isa = PBXBuildFile; fileRef = EC2000012AA0000000C04A6F /* EconomyPolicy.swift */; };
 		EV1000012AA0000000C04A6F /* EconomyViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = EV2000012AA0000000C04A6F /* EconomyViews.swift */; };
 		PE1000012AA0000000C04A6F /* PersonalityEvents.json in Resources */ = {isa = PBXBuildFile; fileRef = PE2000012AA0000000C04A6F /* PersonalityEvents.json */; };
+		DE1000012AA0000000C04A6F /* DomainEvents.json in Resources */ = {isa = PBXBuildFile; fileRef = DE2000012AA0000000C04A6F /* DomainEvents.json */; };
+		C51000012AA0000000C04A6F /* ConnectedStories.json in Resources */ = {isa = PBXBuildFile; fileRef = C52000012AA0000000C04A6F /* ConnectedStories.json */; };
 		LG1000012FF0000000C04A6F /* LegalState.swift in Sources */ = {isa = PBXBuildFile; fileRef = LG2000012FF0000000C04A6F /* LegalState.swift */; };
 		PR1000012FF0000000C04A6F /* PrisonState.swift in Sources */ = {isa = PBXBuildFile; fileRef = PR2000012FF0000000C04A6F /* PrisonState.swift */; };
 		CR1000012FF0000000C04A6F /* CriminalPathState.swift in Sources */ = {isa = PBXBuildFile; fileRef = CR2000012FF0000000C04A6F /* CriminalPathState.swift */; };
@@ -67,6 +72,9 @@
 		0E8FF6482F386F7600C04A6F /* OneLifeTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = OneLifeTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		0E8FF6522F386F7600C04A6F /* OneLifeUITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = OneLifeUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		A20000012F386F7600C04A6F /* ContentView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContentView.swift; sourceTree = "<group>"; };
+		A20000A12F386F7600C04A6F /* VitalityBar.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VitalityBar.swift; sourceTree = "<group>"; };
+		A20000A22F386F7600C04A6F /* GameDesign.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GameDesign.swift; sourceTree = "<group>"; };
+		A20000A32F386F7600C04A6F /* GamePresentation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GamePresentation.swift; sourceTree = "<group>"; };
 		A20000462F386F7600C04A6F /* DomainAction.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DomainAction.swift; sourceTree = "<group>"; };
 		SZ2000012FF0000000C04A6F /* PersistentSituations.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PersistentSituations.swift; sourceTree = "<group>"; };
 		SV2000012FF0000000C04A6F /* SituationViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SituationViews.swift; sourceTree = "<group>"; };
@@ -93,6 +101,8 @@
 		EC2000012AA0000000C04A6F /* EconomyPolicy.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EconomyPolicy.swift; sourceTree = "<group>"; };
 		EV2000012AA0000000C04A6F /* EconomyViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EconomyViews.swift; sourceTree = "<group>"; };
 		PE2000012AA0000000C04A6F /* PersonalityEvents.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = PersonalityEvents.json; sourceTree = "<group>"; };
+		DE2000012AA0000000C04A6F /* DomainEvents.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = DomainEvents.json; sourceTree = "<group>"; };
+		C52000012AA0000000C04A6F /* ConnectedStories.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = ConnectedStories.json; sourceTree = "<group>"; };
 		LG2000012FF0000000C04A6F /* LegalState.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LegalState.swift; sourceTree = "<group>"; };
 		PR2000012FF0000000C04A6F /* PrisonState.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PrisonState.swift; sourceTree = "<group>"; };
 		CR2000012FF0000000C04A6F /* CriminalPathState.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CriminalPathState.swift; sourceTree = "<group>"; };
@@ -154,6 +164,9 @@
 			children = (
 				A200000B2F386F7600C04A6F /* Assets.xcassets */,
 				A20000012F386F7600C04A6F /* ContentView.swift */,
+				A20000A12F386F7600C04A6F /* VitalityBar.swift */,
+				A20000A22F386F7600C04A6F /* GameDesign.swift */,
+				A20000A32F386F7600C04A6F /* GamePresentation.swift */,
 				A20000472F386F7600C04A6F /* GameViewModel.swift */,
 				A200004E2F386F7600C04A6F /* RuntimePerformanceMonitor.swift */,
 				A20000462F386F7600C04A6F /* PlannerUIModels.swift */,
@@ -189,6 +202,9 @@
 			children = (
 				A200000B2F386F7600C04A6F /* Assets.xcassets */,
 				A20000012F386F7600C04A6F /* ContentView.swift */,
+				A20000A12F386F7600C04A6F /* VitalityBar.swift */,
+				A20000A22F386F7600C04A6F /* GameDesign.swift */,
+				A20000A32F386F7600C04A6F /* GamePresentation.swift */,
 				A20000462F386F7600C04A6F /* DomainAction.swift */,
 				A20000242F386F7600C04A6F /* DomainActionRegistry.swift */,
 				A20000232F386F7600C04A6F /* LifeConsoleView.swift */,
@@ -209,6 +225,8 @@
 				EC2000012AA0000000C04A6F /* EconomyPolicy.swift */,
 				EV2000012AA0000000C04A6F /* EconomyViews.swift */,
 				PE2000012AA0000000C04A6F /* PersonalityEvents.json */,
+				DE2000012AA0000000C04A6F /* DomainEvents.json */,
+				C52000012AA0000000C04A6F /* ConnectedStories.json */,
 				LG2000012FF0000000C04A6F /* LegalState.swift */,
 				PR2000012FF0000000C04A6F /* PrisonState.swift */,
 				CR2000012FF0000000C04A6F /* CriminalPathState.swift */,
@@ -350,6 +368,8 @@
 			files = (
 				A100000B2F386F7600C04A6F /* Assets.xcassets in Resources */,
 				PE1000012AA0000000C04A6F /* PersonalityEvents.json in Resources */,
+				DE1000012AA0000000C04A6F /* DomainEvents.json in Resources */,
+				C51000012AA0000000C04A6F /* ConnectedStories.json in Resources */,
 				RX10000022F99000000C04A6F /* ReactionLines.json in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
@@ -376,6 +396,9 @@
 			buildActionMask = 2147483647;
 			files = (
 				A10000012F386F7600C04A6F /* ContentView.swift in Sources */,
+				A10000A12F386F7600C04A6F /* VitalityBar.swift in Sources */,
+				A10000A22F386F7600C04A6F /* GameDesign.swift in Sources */,
+				A10000A32F386F7600C04A6F /* GamePresentation.swift in Sources */,
 				A10000462F386F7600C04A6F /* DomainAction.swift in Sources */,
 				A10000472F386F7600C04A6F /* SeededRandom.swift in Sources */,
 				A100004E2F386F7600C04A6F /* LifeState.swift in Sources */,

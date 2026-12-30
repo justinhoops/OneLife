@@ -1,0 +1,1001 @@
+{
+  "failures" : 0,
+  "runs" : [
+    {
+      "completedArcs" : [
+
+      ],
+      "ended" : true,
+      "endingAge" : 69,
+      "failures" : [
+
+      ],
+      "longestQuietStreak" : 1,
+      "openedArcs" : [
+
+      ],
+      "origin" : "balanced",
+      "policy" : "balanced",
+      "quietYears" : 5,
+      "recentHeadlineRepeats" : 7,
+      "replayMatches" : true,
+      "saveRoundTrip" : true,
+      "seed" : 300001,
+      "years" : 52
+    },
+    {
+      "completedArcs" : [
+
+      ],
+      "ended" : true,
+      "endingAge" : 56,
+      "failures" : [
+
+      ],
+      "longestQuietStreak" : 0,
+      "openedArcs" : [
+
+      ],
+      "origin" : "balanced",
+      "policy" : "grind",
+      "quietYears" : 0,
+      "recentHeadlineRepeats" : 5,
+      "replayMatches" : true,
+      "saveRoundTrip" : true,
+      "seed" : 300001,
+      "years" : 39
+    },
+    {
+      "completedArcs" : [
+        "debtTrust"
+      ],
+      "ended" : true,
+      "endingAge" : 78,
+      "failures" : [
+
+      ],
+      "longestQuietStreak" : 1,
+      "openedArcs" : [
+        "debtTrust"
+      ],
+      "origin" : "balanced",
+      "policy" : "social",
+      "quietYears" : 3,
+      "recentHeadlineRepeats" : 10,
+      "replayMatches" : true,
+      "saveRoundTrip" : true,
+      "seed" : 300001,
+      "years" : 60
+    },
+    {
+      "completedArcs" : [
+        "retirementIdentity"
+      ],
+      "ended" : true,
+      "endingAge" : 86,
+      "failures" : [
+
+      ],
+      "longestQuietStreak" : 4,
+      "openedArcs" : [
+        "retirementIdentity"
+      ],
+      "origin" : "balanced",
+      "policy" : "survival",
+      "quietYears" : 22,
+      "recentHeadlineRepeats" : 9,
+      "replayMatches" : true,
+      "saveRoundTrip" : true,
+      "seed" : 300001,
+      "years" : 68
+    },
+    {
+      "completedArcs" : [
+
+      ],
+      "ended" : true,
+      "endingAge" : 65,
+      "failures" : [
+
+      ],
+      "longestQuietStreak" : 2,
+      "openedArcs" : [
+
+      ],
+      "origin" : "balanced",
+      "policy" : "specialist",
+      "quietYears" : 2,
+      "recentHeadlineRepeats" : 8,
+      "replayMatches" : true,
+      "saveRoundTrip" : true,
+      "seed" : 300001,
+      "years" : 47
+    },
+    {
+      "completedArcs" : [
+
+      ],
+      "ended" : true,
+      "endingAge" : 69,
+      "failures" : [
+
+      ],
+      "longestQuietStreak" : 2,
+      "openedArcs" : [
+
+      ],
+      "origin" : "balanced",
+      "policy" : "balanced",
+      "quietYears" : 3,
+      "recentHeadlineRepeats" : 6,
+      "replayMatches" : true,
+      "saveRoundTrip" : true,
+      "seed" : 300002,
+      "years" : 51
+    },
+    {
+      "completedArcs" : [
+
+      ],
+      "ended" : true,
+      "endingAge" : 54,
+      "failures" : [
+
+      ],
+      "longestQuietStreak" : 2,
+      "openedArcs" : [
+
+      ],
+      "origin" : "balanced",
+      "policy" : "grind",
+      "quietYears" : 2,
+      "recentHeadlineRepeats" : 4,
+      "replayMatches" : true,
+      "saveRoundTrip" : true,
+      "seed" : 300002,
+      "years" : 37
+    },
+    {
+      "completedArcs" : [
+
+      ],
+      "ended" : true,
+      "endingAge" : 69,
+      "failures" : [
+
+      ],
+      "longestQuietStreak" : 2,
+      "openedArcs" : [
+
+      ],
+      "origin" : "balanced",
+      "policy" : "social",
+      "quietYears" : 2,
+      "recentHeadlineRepeats" : 6,
+      "replayMatches" : true,
+      "saveRoundTrip" : true,
+      "seed" : 300002,
+      "years" : 51
+    },
+    {
+      "completedArcs" : [
+        "retirementIdentity"
+      ],
+      "ended" : true,
+      "endingAge" : 88,
+      "failures" : [
+
+      ],
+      "longestQuietStreak" : 4,
+      "openedArcs" : [
+        "retirementIdentity"
+      ],
+      "origin" : "balanced",
+      "policy" : "survival",
+      "quietYears" : 30,
+      "recentHeadlineRepeats" : 12,
+      "replayMatches" : true,
+      "saveRoundTrip" : true,
+      "seed" : 300002,
+      "years" : 70
+    },
+    {
+      "completedArcs" : [
+
+      ],
+      "ended" : true,
+      "endingAge" : 57,
+      "failures" : [
+
+      ],
+      "longestQuietStreak" : 0,
+      "openedArcs" : [
+
+      ],
+      "origin" : "balanced",
+      "policy" : "specialist",
+      "quietYears" : 0,
+      "recentHeadlineRepeats" : 7,
+      "replayMatches" : true,
+      "saveRoundTrip" : true,
+      "seed" : 300002,
+      "years" : 40
+    },
+    {
+      "completedArcs" : [
+
+      ],
+      "ended" : true,
+      "endingAge" : 56,
+      "failures" : [
+
+      ],
+      "longestQuietStreak" : 2,
+      "openedArcs" : [
+
+      ],
+      "origin" : "balanced",
+      "policy" : "balanced",
+      "quietYears" : 3,
+      "recentHeadlineRepeats" : 1,
+      "replayMatches" : true,
+      "saveRoundTrip" : true,
+      "seed" : 300003,
+      "years" : 39
+    },
+    {
+      "completedArcs" : [
+
+      ],
+      "ended" : true,
+      "endingAge" : 54,
+      "failures" : [
+
+      ],
+      "longestQuietStreak" : 3,
+      "openedArcs" : [
+
+      ],
+      "origin" : "balanced",
+      "policy" : "grind",
+      "quietYears" : 3,
+      "recentHeadlineRepeats" : 1,
+      "replayMatches" : true,
+      "saveRoundTrip" : true,
+      "seed" : 300003,
+      "years" : 37
+    },
+    {
+      "completedArcs" : [
+        "debtTrust",
+        "retirementIdentity"
+      ],
+      "ended" : true,
+      "endingAge" : 80,
+      "failures" : [
+
+      ],
+      "longestQuietStreak" : 2,
+      "openedArcs" : [
+        "debtTrust",
+        "retirementIdentity"
+      ],
+      "origin" : "balanced",
+      "policy" : "social",
+      "quietYears" : 2,
+      "recentHeadlineRepeats" : 10,
+      "replayMatches" : true,
+      "saveRoundTrip" : true,
+      "seed" : 300003,
+      "years" : 62
+    },
+    {
+      "completedArcs" : [
+        "retirementIdentity"
+      ],
+      "ended" : true,
+      "endingAge" : 83,
+      "failures" : [
+
+      ],
+      "longestQuietStreak" : 4,
+      "openedArcs" : [
+        "retirementIdentity"
+      ],
+      "origin" : "balanced",
+      "policy" : "survival",
+      "quietYears" : 19,
+      "recentHeadlineRepeats" : 8,
+      "replayMatches" : true,
+      "saveRoundTrip" : true,
+      "seed" : 300003,
+      "years" : 65
+    },
+    {
+      "completedArcs" : [
+
+      ],
+      "ended" : true,
+      "endingAge" : 52,
+      "failures" : [
+
+      ],
+      "longestQuietStreak" : 0,
+      "openedArcs" : [
+
+      ],
+      "origin" : "balanced",
+      "policy" : "specialist",
+      "quietYears" : 0,
+      "recentHeadlineRepeats" : 5,
+      "replayMatches" : true,
+      "saveRoundTrip" : true,
+      "seed" : 300003,
+      "years" : 35
+    },
+    {
+      "completedArcs" : [
+
+      ],
+      "ended" : true,
+      "endingAge" : 72,
+      "failures" : [
+
+      ],
+      "longestQuietStreak" : 1,
+      "openedArcs" : [
+
+      ],
+      "origin" : "academic",
+      "policy" : "balanced",
+      "quietYears" : 4,
+      "recentHeadlineRepeats" : 7,
+      "replayMatches" : true,
+      "saveRoundTrip" : true,
+      "seed" : 310001,
+      "years" : 54
+    },
+    {
+      "completedArcs" : [
+
+      ],
+      "ended" : true,
+      "endingAge" : 64,
+      "failures" : [
+
+      ],
+      "longestQuietStreak" : 1,
+      "openedArcs" : [
+
+      ],
+      "origin" : "academic",
+      "policy" : "grind",
+      "quietYears" : 1,
+      "recentHeadlineRepeats" : 5,
+      "replayMatches" : true,
+      "saveRoundTrip" : true,
+      "seed" : 310001,
+      "years" : 47
+    },
+    {
+      "completedArcs" : [
+        "retirementIdentity"
+      ],
+      "ended" : true,
+      "endingAge" : 72,
+      "failures" : [
+
+      ],
+      "longestQuietStreak" : 1,
+      "openedArcs" : [
+        "retirementIdentity"
+      ],
+      "origin" : "academic",
+      "policy" : "social",
+      "quietYears" : 1,
+      "recentHeadlineRepeats" : 8,
+      "replayMatches" : true,
+      "saveRoundTrip" : true,
+      "seed" : 310001,
+      "years" : 54
+    },
+    {
+      "completedArcs" : [
+
+      ],
+      "ended" : true,
+      "endingAge" : 72,
+      "failures" : [
+
+      ],
+      "longestQuietStreak" : 2,
+      "openedArcs" : [
+
+      ],
+      "origin" : "academic",
+      "policy" : "survival",
+      "quietYears" : 13,
+      "recentHeadlineRepeats" : 6,
+      "replayMatches" : true,
+      "saveRoundTrip" : true,
+      "seed" : 310001,
+      "years" : 54
+    },
+    {
+      "completedArcs" : [
+
+      ],
+      "ended" : true,
+      "endingAge" : 51,
+      "failures" : [
+
+      ],
+      "longestQuietStreak" : 0,
+      "openedArcs" : [
+
+      ],
+      "origin" : "academic",
+      "policy" : "specialist",
+      "quietYears" : 0,
+      "recentHeadlineRepeats" : 8,
+      "replayMatches" : true,
+      "saveRoundTrip" : true,
+      "seed" : 310001,
+      "years" : 34
+    },
+    {
+      "completedArcs" : [
+
+      ],
+      "ended" : true,
+      "endingAge" : 69,
+      "failures" : [
+
+      ],
+      "longestQuietStreak" : 1,
+      "openedArcs" : [
+        "retirementIdentity"
+      ],
+      "origin" : "academic",
+      "policy" : "balanced",
+      "quietYears" : 2,
+      "recentHeadlineRepeats" : 5,
+      "replayMatches" : true,
+      "saveRoundTrip" : true,
+      "seed" : 310002,
+      "years" : 51
+    },
+    {
+      "completedArcs" : [
+
+      ],
+      "ended" : true,
+      "endingAge" : 51,
+      "failures" : [
+
+      ],
+      "longestQuietStreak" : 0,
+      "openedArcs" : [
+
+      ],
+      "origin" : "academic",
+      "policy" : "grind",
+      "quietYears" : 0,
+      "recentHeadlineRepeats" : 1,
+      "replayMatches" : true,
+      "saveRoundTrip" : true,
+      "seed" : 310002,
+      "years" : 34
+    },
+    {
+      "completedArcs" : [
+
+      ],
+      "ended" : true,
+      "endingAge" : 69,
+      "failures" : [
+
+      ],
+      "longestQuietStreak" : 1,
+      "openedArcs" : [
+        "retirementIdentity"
+      ],
+      "origin" : "academic",
+      "policy" : "social",
+      "quietYears" : 1,
+      "recentHeadlineRepeats" : 5,
+      "replayMatches" : true,
+      "saveRoundTrip" : true,
+      "seed" : 310002,
+      "years" : 51
+    },
+    {
+      "completedArcs" : [
+        "retirementIdentity"
+      ],
+      "ended" : true,
+      "endingAge" : 87,
+      "failures" : [
+
+      ],
+      "longestQuietStreak" : 3,
+      "openedArcs" : [
+        "retirementIdentity"
+      ],
+      "origin" : "academic",
+      "policy" : "survival",
+      "quietYears" : 25,
+      "recentHeadlineRepeats" : 9,
+      "replayMatches" : true,
+      "saveRoundTrip" : true,
+      "seed" : 310002,
+      "years" : 69
+    },
+    {
+      "completedArcs" : [
+
+      ],
+      "ended" : true,
+      "endingAge" : 61,
+      "failures" : [
+
+      ],
+      "longestQuietStreak" : 0,
+      "openedArcs" : [
+
+      ],
+      "origin" : "academic",
+      "policy" : "specialist",
+      "quietYears" : 0,
+      "recentHeadlineRepeats" : 10,
+      "replayMatches" : true,
+      "saveRoundTrip" : true,
+      "seed" : 310002,
+      "years" : 44
+    },
+    {
+      "completedArcs" : [
+        "retirementIdentity"
+      ],
+      "ended" : true,
+      "endingAge" : 75,
+      "failures" : [
+
+      ],
+      "longestQuietStreak" : 1,
+      "openedArcs" : [
+        "retirementIdentity"
+      ],
+      "origin" : "academic",
+      "policy" : "balanced",
+      "quietYears" : 8,
+      "recentHeadlineRepeats" : 7,
+      "replayMatches" : true,
+      "saveRoundTrip" : true,
+      "seed" : 310003,
+      "years" : 57
+    },
+    {
+      "completedArcs" : [
+
+      ],
+      "ended" : true,
+      "endingAge" : 66,
+      "failures" : [
+
+      ],
+      "longestQuietStreak" : 1,
+      "openedArcs" : [
+
+      ],
+      "origin" : "academic",
+      "policy" : "grind",
+      "quietYears" : 1,
+      "recentHeadlineRepeats" : 6,
+      "replayMatches" : true,
+      "saveRoundTrip" : true,
+      "seed" : 310003,
+      "years" : 48
+    },
+    {
+      "completedArcs" : [
+
+      ],
+      "ended" : true,
+      "endingAge" : 75,
+      "failures" : [
+
+      ],
+      "longestQuietStreak" : 1,
+      "openedArcs" : [
+        "retirementIdentity"
+      ],
+      "origin" : "academic",
+      "policy" : "social",
+      "quietYears" : 2,
+      "recentHeadlineRepeats" : 10,
+      "replayMatches" : true,
+      "saveRoundTrip" : true,
+      "seed" : 310003,
+      "years" : 57
+    },
+    {
+      "completedArcs" : [
+        "retirementIdentity"
+      ],
+      "ended" : true,
+      "endingAge" : 75,
+      "failures" : [
+
+      ],
+      "longestQuietStreak" : 6,
+      "openedArcs" : [
+        "retirementIdentity"
+      ],
+      "origin" : "academic",
+      "policy" : "survival",
+      "quietYears" : 21,
+      "recentHeadlineRepeats" : 5,
+      "replayMatches" : true,
+      "saveRoundTrip" : true,
+      "seed" : 310003,
+      "years" : 57
+    },
+    {
+      "completedArcs" : [
+
+      ],
+      "ended" : true,
+      "endingAge" : 48,
+      "failures" : [
+
+      ],
+      "longestQuietStreak" : 0,
+      "openedArcs" : [
+
+      ],
+      "origin" : "academic",
+      "policy" : "specialist",
+      "quietYears" : 0,
+      "recentHeadlineRepeats" : 7,
+      "replayMatches" : true,
+      "saveRoundTrip" : true,
+      "seed" : 310003,
+      "years" : 31
+    },
+    {
+      "completedArcs" : [
+
+      ],
+      "ended" : true,
+      "endingAge" : 66,
+      "failures" : [
+
+      ],
+      "longestQuietStreak" : 1,
+      "openedArcs" : [
+
+      ],
+      "origin" : "social",
+      "policy" : "balanced",
+      "quietYears" : 6,
+      "recentHeadlineRepeats" : 4,
+      "replayMatches" : true,
+      "saveRoundTrip" : true,
+      "seed" : 320001,
+      "years" : 48
+    },
+    {
+      "completedArcs" : [
+
+      ],
+      "ended" : true,
+      "endingAge" : 65,
+      "failures" : [
+
+      ],
+      "longestQuietStreak" : 2,
+      "openedArcs" : [
+
+      ],
+      "origin" : "social",
+      "policy" : "grind",
+      "quietYears" : 2,
+      "recentHeadlineRepeats" : 3,
+      "replayMatches" : true,
+      "saveRoundTrip" : true,
+      "seed" : 320001,
+      "years" : 48
+    },
+    {
+      "completedArcs" : [
+        "debtTrust",
+        "retirementIdentity"
+      ],
+      "ended" : true,
+      "endingAge" : 83,
+      "failures" : [
+
+      ],
+      "longestQuietStreak" : 1,
+      "openedArcs" : [
+        "debtTrust",
+        "retirementIdentity"
+      ],
+      "origin" : "social",
+      "policy" : "social",
+      "quietYears" : 2,
+      "recentHeadlineRepeats" : 8,
+      "replayMatches" : true,
+      "saveRoundTrip" : true,
+      "seed" : 320001,
+      "years" : 65
+    },
+    {
+      "completedArcs" : [
+        "retirementIdentity"
+      ],
+      "ended" : true,
+      "endingAge" : 87,
+      "failures" : [
+
+      ],
+      "longestQuietStreak" : 4,
+      "openedArcs" : [
+        "retirementIdentity"
+      ],
+      "origin" : "social",
+      "policy" : "survival",
+      "quietYears" : 24,
+      "recentHeadlineRepeats" : 15,
+      "replayMatches" : true,
+      "saveRoundTrip" : true,
+      "seed" : 320001,
+      "years" : 69
+    },
+    {
+      "completedArcs" : [
+
+      ],
+      "ended" : true,
+      "endingAge" : 46,
+      "failures" : [
+
+      ],
+      "longestQuietStreak" : 0,
+      "openedArcs" : [
+
+      ],
+      "origin" : "social",
+      "policy" : "specialist",
+      "quietYears" : 0,
+      "recentHeadlineRepeats" : 3,
+      "replayMatches" : true,
+      "saveRoundTrip" : true,
+      "seed" : 320001,
+      "years" : 29
+    },
+    {
+      "completedArcs" : [
+        "retirementIdentity"
+      ],
+      "ended" : true,
+      "endingAge" : 72,
+      "failures" : [
+
+      ],
+      "longestQuietStreak" : 1,
+      "openedArcs" : [
+        "retirementIdentity"
+      ],
+      "origin" : "social",
+      "policy" : "balanced",
+      "quietYears" : 3,
+      "recentHeadlineRepeats" : 7,
+      "replayMatches" : true,
+      "saveRoundTrip" : true,
+      "seed" : 320002,
+      "years" : 54
+    },
+    {
+      "completedArcs" : [
+        "retirementIdentity"
+      ],
+      "ended" : true,
+      "endingAge" : 72,
+      "failures" : [
+
+      ],
+      "longestQuietStreak" : 0,
+      "openedArcs" : [
+        "retirementIdentity"
+      ],
+      "origin" : "social",
+      "policy" : "grind",
+      "quietYears" : 0,
+      "recentHeadlineRepeats" : 5,
+      "replayMatches" : true,
+      "saveRoundTrip" : true,
+      "seed" : 320002,
+      "years" : 54
+    },
+    {
+      "completedArcs" : [
+
+      ],
+      "ended" : true,
+      "endingAge" : 72,
+      "failures" : [
+
+      ],
+      "longestQuietStreak" : 2,
+      "openedArcs" : [
+
+      ],
+      "origin" : "social",
+      "policy" : "social",
+      "quietYears" : 3,
+      "recentHeadlineRepeats" : 9,
+      "replayMatches" : true,
+      "saveRoundTrip" : true,
+      "seed" : 320002,
+      "years" : 54
+    },
+    {
+      "completedArcs" : [
+        "retirementIdentity"
+      ],
+      "ended" : true,
+      "endingAge" : 76,
+      "failures" : [
+
+      ],
+      "longestQuietStreak" : 2,
+      "openedArcs" : [
+        "retirementIdentity"
+      ],
+      "origin" : "social",
+      "policy" : "survival",
+      "quietYears" : 18,
+      "recentHeadlineRepeats" : 6,
+      "replayMatches" : true,
+      "saveRoundTrip" : true,
+      "seed" : 320002,
+      "years" : 58
+    },
+    {
+      "completedArcs" : [
+
+      ],
+      "ended" : true,
+      "endingAge" : 49,
+      "failures" : [
+
+      ],
+      "longestQuietStreak" : 3,
+      "openedArcs" : [
+
+      ],
+      "origin" : "social",
+      "policy" : "specialist",
+      "quietYears" : 3,
+      "recentHeadlineRepeats" : 5,
+      "replayMatches" : true,
+      "saveRoundTrip" : true,
+      "seed" : 320002,
+      "years" : 32
+    },
+    {
+      "completedArcs" : [
+
+      ],
+      "ended" : true,
+      "endingAge" : 69,
+      "failures" : [
+
+      ],
+      "longestQuietStreak" : 1,
+      "openedArcs" : [
+        "retirementIdentity"
+      ],
+      "origin" : "social",
+      "policy" : "balanced",
+      "quietYears" : 3,
+      "recentHeadlineRepeats" : 4,
+      "replayMatches" : true,
+      "saveRoundTrip" : true,
+      "seed" : 320003,
+      "years" : 51
+    },
+    {
+      "completedArcs" : [
+
+      ],
+      "ended" : true,
+      "endingAge" : 48,
+      "failures" : [
+
+      ],
+      "longestQuietStreak" : 0,
+      "openedArcs" : [
+
+      ],
+      "origin" : "social",
+      "policy" : "grind",
+      "quietYears" : 0,
+      "recentHeadlineRepeats" : 4,
+      "replayMatches" : true,
+      "saveRoundTrip" : true,
+      "seed" : 320003,
+      "years" : 31
+    },
+    {
+      "completedArcs" : [
+        "retirementIdentity"
+      ],
+      "ended" : true,
+      "endingAge" : 80,
+      "failures" : [
+
+      ],
+      "longestQuietStreak" : 1,
+      "openedArcs" : [
+        "debtTrust",
+        "retirementIdentity"
+      ],
+      "origin" : "social",
+      "policy" : "social",
+      "quietYears" : 3,
+      "recentHeadlineRepeats" : 9,
+      "replayMatches" : true,
+      "saveRoundTrip" : true,
+      "seed" : 320003,
+      "years" : 62
+    },
+    {
+      "completedArcs" : [
+        "retirementIdentity"
+      ],
+      "ended" : true,
+      "endingAge" : 80,
+      "failures" : [
+
+      ],
+      "longestQuietStreak" : 2,
+      "openedArcs" : [
+        "retirementIdentity"
+      ],
+      "origin" : "social",
+      "policy" : "survival",
+      "quietYears" : 22,
+      "recentHeadlineRepeats" : 9,
+      "replayMatches" : true,
+      "saveRoundTrip" : true,
+      "seed" : 320003,
+      "years" : 62
+    },
+    {
+      "completedArcs" : [
+
+      ],
+      "ended" : true,
+      "endingAge" : 50,
+      "failures" : [
+
+      ],
+      "longestQuietStreak" : 0,
+      "openedArcs" : [
+
+      ],
+      "origin" : "social",
+      "policy" : "specialist",
+      "quietYears" : 0,
+      "recentHeadlineRepeats" : 5,
+      "replayMatches" : true,
+      "saveRoundTrip" : true,
+      "seed" : 320003,
+      "years" : 33
+    }
+  ],
+  "seedsPerOrigin" : 3
+}

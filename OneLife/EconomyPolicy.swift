@@ -70,9 +70,49 @@ enum EconomyPolicy {
     }
 }
 
+struct SideWorkRecord: Codable, Equatable {
+    var commitments = 0
+    var yearsActive = 0
+    var lastAge: Int?
+    var proficiency = 0
+
+    mutating func record(age: Int) {
+        commitments += 1
+        let newYear = lastAge != age
+        if newYear { yearsActive += 1 }
+        proficiency = min(100, max(0, proficiency) + (newYear ? 3 : 1))
+        lastAge = age
+    }
+}
+
+/// Shared time commitment for optional paid work, independent of employment.
+enum IncomeActivitySystem {
+    static let actions: [ActionID] = [.workShift, .sideHustle, .acceptOvertime]
+    static func includes(_ id: ActionID) -> Bool { actions.contains(id) }
+    static func uses(in state: LifeState) -> Int {
+        actions.reduce(0) { $0 + state.actionUseCount(for: $1.rawValue) }
+    }
+    static func status(for id: ActionID, in state: LifeState) -> ActivityCadenceStatus? {
+        guard includes(id) else { return nil }
+        let used = uses(in: state)
+        if used >= 2 || (id == .acceptOvertime && state.usedActionThisAge(id)) { return .enough }
+        return used == 0 ? .fresh : .productive
+    }
+    static func lockReason(for id: ActionID, in state: LifeState) -> String? {
+        guard includes(id) else { return nil }
+        if state.isGameOver || state.pendingEvent != nil { return "Finish the current moment first" }
+        if state.character.age < 18 { return "Available after age 18" }
+        if state.prison.isIncarcerated { return "Outside work is unavailable in prison" }
+        if state.recovery?.kind == .health { return "Stabilize your health first" }
+        if status(for: id, in: state) == .enough { return "Enough extra work for this year — Age Up to refresh" }
+        return DomainActionRegistry.action(for: id).requirements.unmetReason(in: state)
+    }
+}
+
 struct EconomyState: Codable, Equatable {
     var revision = EconomyPolicy.revision
     var budgetAge: Int?
+    var sideWork: SideWorkRecord?
     var earnedExtras = 0
     var extraWithholding = 0
     var shortfallYears = 0
@@ -517,7 +557,18 @@ enum EconomyMigration {
         assets["properties"] = properties
         var movable = assets["movableAssets"] as? [[String: Any]] ?? []
         for i in movable.indices {
-            movable[i]["purchasePrice"] = times(movable[i]["purchasePrice"], factor: EconomyPolicy.assetFactor(movable[i]["listingID"] as? String ?? ""))
+            let factor = EconomyPolicy.assetFactor(movable[i]["listingID"] as? String ?? "")
+            movable[i]["purchasePrice"] = times(movable[i]["purchasePrice"], factor: factor)
+            // Nested valuations use the old currency too. Preserve depreciation
+            // and appraisal ratios while converting the purchase basis.
+            if var vehicle = movable[i]["vehicle"] as? [String: Any], vehicle["currentValue"] != nil {
+                vehicle["currentValue"] = times(vehicle["currentValue"], factor: factor)
+                movable[i]["vehicle"] = vehicle
+            }
+            if var jewelry = movable[i]["jewelry"] as? [String: Any], jewelry["marketValue"] != nil {
+                jewelry["marketValue"] = times(jewelry["marketValue"], factor: factor)
+                movable[i]["jewelry"] = jewelry
+            }
         }
         assets["movableAssets"] = movable
         assets["lastRentalIncome"] = times(assets["lastRentalIncome"])

@@ -1,5 +1,11 @@
 # Current architecture
 
+Yearly simulation is coordinated by `YearlyTickCoordinator` in three stages:
+core settlement, pressure resolution, and social closing. `LifeSimulator` owns
+interaction, presentation, and persistence. `SystemRegistry.yearlyPlan`
+captures activation for the tick, with a fresh property-settlement check after
+finance. See [Phase 3](Working/PHASE_3_LIFE_ORCHESTRATOR.md).
+
 One Life is a local, deterministic SwiftUI life simulator. `LifeSimulator` is the only gameplay mutation boundary; SwiftUI views render its published state and invoke actions or choices by ID.
 
 ## Core types
@@ -90,3 +96,9 @@ Stage transitions are headline-first events. Irreversible registered actions rem
 ## Privacy
 
 All life data stays in the app container. No network, analytics, or cloud.
+
+## Registered yearly domains
+
+`YearlyDomainRegistry` validates explicit registrations and executes adapters after the corresponding built-in yearly checkpoint. The live registration list is in `OneLife/LifeSystems.swift`. Adapters own their domain mutations and return shared deltas and `DomainConsequence` values for one-time settlement. Dependencies order adapters and do not force inactive adapters to run. See Codex VIII in [CODEX.md](CODEX.md) for the integration contract.
+
+Personality is the first production adapter. Other built-in systems continue to run through the coordinator. Adding a persistent domain also requires state serialization, actions and UI integration where applicable.

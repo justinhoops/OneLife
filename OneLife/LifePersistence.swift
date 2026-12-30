@@ -1,6 +1,21 @@
 import Foundation
 import os
 
+/// Points of Interest intervals used to inspect yearly work in Instruments.
+enum SimulationTrace {
+    private static let log = OSLog(subsystem: "LifeApp.OneLife", category: .pointsOfInterest)
+
+    static func begin(_ name: StaticString) -> OSSignpostID {
+        let id = OSSignpostID(log: log)
+        os_signpost(.begin, log: log, name: name, signpostID: id)
+        return id
+    }
+
+    static func end(_ name: StaticString, _ id: OSSignpostID) {
+        os_signpost(.end, log: log, name: name, signpostID: id)
+    }
+}
+
 enum LifeLoadResult {
     case loaded(LifeState)
     case freshStart(message: String?)
@@ -502,6 +517,20 @@ final class LifePersistence: LifePersisting, @unchecked Sendable {
         case 60:
             // v61 adds the optional creative-project portfolio. Existing
             // performance, studio, and game careers start with no projects.
+            break
+        case 61:
+            // v62 adds a lazy age-keyed activity reward ledger. Missing records
+            // with current-age pilot uses defer ordinary benefits until next age.
+            // Existing action counts and RNG are preserved.
+            break
+        case 62:
+            // v63 keeps the existing athletic skill and record. A missing
+            // practice window with prior uses defers new training until Age Up,
+            // when the legacy season still settles those previous actions.
+            break
+        case 63:
+            // v64 uses existing age-keyed action and crime records for shared
+            // commitments. No new bonus window or inferred side-work history.
             break
         default:
             break

@@ -227,6 +227,12 @@ enum AthleteAccolade: String, Codable {
 
 /// Sports-specific data lives with the Athlete domain. Health and Education
 /// remain authoritative for their own state and receive only their own effects.
+struct AthletePracticeWindow: Codable, Equatable {
+    let age: Int
+    let capacity: Int
+    var earnedSkill = 0
+}
+
 struct AthleteState: Codable, Equatable {
     var phase: AthletePhase = .inactive
     var sport: AthleteSport?
@@ -243,6 +249,7 @@ struct AthleteState: Codable, Equatable {
     var accolades: [AthleteAccolade] = []
     var seasonsPlayed = 0
     var lastResolvedAge = 0
+    var practiceWindow: AthletePracticeWindow?
 
     var isActive: Bool { phase == .highSchool && sport != nil }
 
@@ -1028,14 +1035,42 @@ struct NPCDirectory: Codable, Equatable {
         entries.values.filter { $0.role == role }.sorted(by: Self.primaryOrder)
     }
 
-    func member(id: String) -> NPCState? {
-        entries.values.first { $0.memberID == id }
+    func member(id: String) -> NPCState? { entries[id] }
+
+    func hasYearlyWork(at age: Int) -> Bool {
+        entries.values.contains {
+            $0.activity != .dormant || $0.lastInteractionAge >= age - 4 || !$0.circumstances.isEmpty
+        }
+    }
+
+    private enum CodingKeys: String, CodingKey { case entries }
+
+    init() {}
+
+    /// Older saves may use a role as the dictionary key. Normalize once so
+    /// identity lookups and updates remain constant-time after loading.
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        let saved = try container.decodeIfPresent([String: NPCState].self, forKey: .entries) ?? [:]
+        for key in saved.keys.sorted() {
+            guard var member = saved[key] else { continue }
+            if member.memberID.isEmpty { member.memberID = key }
+            let base = member.memberID
+            var suffix = 1
+            while entries[member.memberID] != nil {
+                member.memberID = "\(base)-\(suffix)"
+                suffix += 1
+            }
+            entries[member.memberID] = member
+        }
     }
 
     mutating func insert(_ member: NPCState) {
         var normalized = member
         if normalized.memberID.isEmpty {
-            normalized.memberID = "\(normalized.role.rawValue)-\(entries.count + 1)"
+            var suffix = entries.count + 1
+            while entries["\(normalized.role.rawValue)-\(suffix)"] != nil { suffix += 1 }
+            normalized.memberID = "\(normalized.role.rawValue)-\(suffix)"
         }
         normalized.clamp()
         upsert(normalized)
@@ -1044,9 +1079,6 @@ struct NPCDirectory: Codable, Equatable {
     mutating func update(_ member: NPCState) { insert(member) }
 
     private mutating func upsert(_ member: NPCState) {
-        if let key = entries.first(where: { $0.value.memberID == member.memberID })?.key, key != member.memberID {
-            entries[key] = nil
-        }
         entries[member.memberID] = member
     }
 
@@ -1894,6 +1926,9 @@ struct HistoryEntry: Equatable, Identifiable {
     var actionKey: String? = nil
     var isSilence: Bool = false
     var yearSummary: YearSummary? = nil
+    var eventID: String? = nil
+    var choiceTitle: String? = nil
+    var reactionNote: String? = nil
 
     init(
         id: UInt64,
@@ -1903,7 +1938,10 @@ struct HistoryEntry: Equatable, Identifiable {
         deltas: DeltaSummary,
         actionKey: String? = nil,
         isSilence: Bool = false,
-        yearSummary: YearSummary? = nil
+        yearSummary: YearSummary? = nil,
+        eventID: String? = nil,
+        choiceTitle: String? = nil,
+        reactionNote: String? = nil
     ) {
         self.id = id
         self.age = age
@@ -1913,12 +1951,15 @@ struct HistoryEntry: Equatable, Identifiable {
         self.actionKey = actionKey
         self.isSilence = isSilence
         self.yearSummary = yearSummary
+        self.eventID = eventID
+        self.choiceTitle = choiceTitle
+        self.reactionNote = reactionNote
     }
 }
 
 extension HistoryEntry: Codable {
     enum CodingKeys: String, CodingKey {
-        case id, age, headline, detail, deltas, actionKey, isSilence, yearSummary
+        case id, age, headline, detail, deltas, actionKey, isSilence, yearSummary, eventID, choiceTitle, reactionNote
     }
 
     init(from decoder: Decoder) throws {
@@ -1931,6 +1972,9 @@ extension HistoryEntry: Codable {
         actionKey = try c.decodeIfPresent(String.self, forKey: .actionKey)
         isSilence = try c.decodeIfPresent(Bool.self, forKey: .isSilence) ?? false
         yearSummary = try c.decodeIfPresent(YearSummary.self, forKey: .yearSummary)
+        eventID = try c.decodeIfPresent(String.self, forKey: .eventID)
+        choiceTitle = try c.decodeIfPresent(String.self, forKey: .choiceTitle)
+        reactionNote = try c.decodeIfPresent(String.self, forKey: .reactionNote)
     }
 }
 
@@ -2034,7 +2078,7 @@ struct LifeAggregateState: Codable, Equatable {
 }
 
 struct LifeState: Equatable {
-    static let currentSaveVersion = 61
+    static let currentSaveVersion = 64
 
     var saveVersion = currentSaveVersion
     var character: Character
@@ -2056,6 +2100,8 @@ struct LifeState: Equatable {
     var coreTrait: CoreTrait = .adaptable
     var personality: PersonalityProfile = .neutral
     var lifeThreads: [LifeThread] = []
+    var storyArcs: [StoryArcRecord] = []
+    var connectedStories: [ConnectedStoryRecord] = []
     var partner: PartnerState?
     var formerRelationships: [FormerRelationship] = []
     var resolvedRelationshipSituations: [ResolvedSituation] = []
@@ -2069,15 +2115,39 @@ struct LifeState: Equatable {
     var endReason: EndReason?
     var actionUsage: [String: Int] = [:]
     var actionUseRecords: [String: ActionUseRecord] = [:]
+    var activityCadence: ActivityCadenceLedger?
     var recentFlavorIDs: [String] = []
     var reactions = ReactionState()
     var aggregates = LifeAggregateState()
     var history: [HistoryEntry] = []
+    /// Oldest first. Simulation reads the bounded recent window; the archive
+    /// is append-only and exposed only to journal readers.
+    var historyArchive: [HistoryEntry] = []
+    var fullHistory: [HistoryEntry] { history + Array(historyArchive.reversed()) }
+    /// Include archived records belonging to visible recent age chapters so
+    /// repeat counts remain correct even after the 40th action of a year.
+    var recentStoryHistory: [HistoryEntry] {
+        let cutoff = character.age - 3
+        return history + Array(historyArchive.reversed().prefix { $0.age >= cutoff })
+    }
+
+    mutating func appendHistory(_ entry: HistoryEntry) {
+        history.insert(entry, at: 0)
+        archiveOlderHistory()
+    }
+
+    private mutating func archiveOlderHistory() {
+        guard history.count > 40 else { return }
+        historyArchive.append(contentsOf: history.dropFirst(40).reversed())
+        history.removeLast(history.count - 40)
+    }
     /// Biography-grade moments are stored independently from the bounded
     /// journal so a long life does not forget its beginning.
     var timeline: [LifeTimelineEntry] = []
     var historySequence: UInt64 = 0
     var recentEventIDs: [String] = []
+    /// Last presentation age for ordinary storylets, used for multi-year spacing.
+    var eventExposureAges: [String: Int] = [:]
     /// Recent player-created signals give the world causal memory without
     /// turning every action into a permanent scripted event.
     var recentDecisionSignals: [LifeSignal] = []
@@ -2161,6 +2231,8 @@ struct LifeState: Equatable {
     }
 
     mutating func clamp() {
+        let trace = SimulationTrace.begin("State Normalization")
+        defer { SimulationTrace.end("State Normalization", trace) }
         stats.clamp()
         personality.clamp()
         career.clamp()
@@ -2183,7 +2255,7 @@ struct LifeState: Equatable {
         education.clamp()
         athlete.clamp()
         character.age = max(14, character.age)
-        history = Array(history.prefix(40))
+        archiveOlderHistory()
         timeline = Array(timeline.suffix(32))
         lifeThreads = Array(lifeThreads
             .filter { $0.resolution == .permanent || ($0.resolution != .resolved && $0.yearsRemaining > 0 && $0.intensity > 0) }
@@ -2196,6 +2268,7 @@ struct LifeState: Equatable {
         queuedYearEvents = Array(queuedYearEvents.prefix(1))
         yearChoicesResolved = min(2, max(0, yearChoicesResolved))
         actionUseRecords = actionUseRecords.filter { $0.value.age >= character.age - 1 }
+        if activityCadence?.age != character.age { activityCadence = nil }
     }
 
     var isValidSave: Bool {
@@ -2247,6 +2320,11 @@ struct LifeState: Equatable {
         recentEventIDs.removeAll { $0 == id }
         recentEventIDs.insert(id, at: 0)
         recentEventIDs = Array(recentEventIDs.prefix(6))
+        eventExposureAges[id] = character.age
+        eventExposureAges = Dictionary(uniqueKeysWithValues: eventExposureAges
+            .filter { $0.value >= character.age - 8 && $0.value <= character.age }
+            .sorted { $0.value == $1.value ? $0.key < $1.key : $0.value > $1.value }
+            .prefix(32).map { ($0.key, $0.value) })
     }
 
     mutating func rememberDecisionSignal(_ signal: LifeSignal) {
@@ -2519,10 +2597,10 @@ struct LifeReviewModel: Equatable {
 extension LifeState: Codable {
     enum CodingKeys: String, CodingKey {
         case saveVersion, character, stats, cash, flags, education, athlete, career, burnout, finance, assets, legal, prison, world, family, health, partner, formerRelationships, resolvedRelationshipSituations
-        case startingContext, coreTrait, personality, lifeThreads
+        case startingContext, coreTrait, personality, lifeThreads, storyArcs, connectedStories
         case npcs, influenceLedger, momentum, recovery, isGameOver, aggregates
-        case history, timeline, historySequence, recentEventIDs, recentDecisionSignals, pendingEvent, lastYearSummary, runSeed, random, randomStreams
-        case lifeStage, mortalityPressure, endReason, actionUsage, actionUseRecords, recentFlavorIDs, reactions, queuedYearEvents, yearChoicesResolved
+        case history, historyArchive, timeline, historySequence, recentEventIDs, eventExposureAges, recentDecisionSignals, pendingEvent, lastYearSummary, runSeed, random, randomStreams
+        case lifeStage, mortalityPressure, endReason, actionUsage, actionUseRecords, activityCadence, recentFlavorIDs, reactions, queuedYearEvents, yearChoicesResolved
     }
 
     private enum LegacyCodingKeys: String, CodingKey { case job }
@@ -2577,16 +2655,38 @@ extension LifeState: Codable {
         endReason = try c.decodeIfPresent(EndReason.self, forKey: .endReason)
         actionUsage = try c.decodeIfPresent([String: Int].self, forKey: .actionUsage) ?? [:]
         actionUseRecords = try c.decodeIfPresent([String: ActionUseRecord].self, forKey: .actionUseRecords) ?? [:]
+        activityCadence = try c.decodeIfPresent(ActivityCadenceLedger.self, forKey: .activityCadence)
         recentFlavorIDs = try c.decodeIfPresent([String].self, forKey: .recentFlavorIDs) ?? []
         reactions = try c.decodeIfPresent(ReactionState.self, forKey: .reactions) ?? ReactionState()
         aggregates = try c.decodeIfPresent(LifeAggregateState.self, forKey: .aggregates) ?? LifeAggregateState()
         history = try c.decodeIfPresent([HistoryEntry].self, forKey: .history) ?? []
+        historyArchive = try c.decodeIfPresent([HistoryEntry].self, forKey: .historyArchive) ?? []
         timeline = try c.decodeIfPresent([LifeTimelineEntry].self, forKey: .timeline)
             ?? history.reversed().filter(LifeTimelineResolver.isMilestone).map {
                 LifeTimelineEntry(id: $0.id, age: $0.age, headline: $0.headline, detail: $0.detail)
             }
         historySequence = try c.decodeIfPresent(UInt64.self, forKey: .historySequence) ?? 0
         recentEventIDs = try c.decodeIfPresent([String].self, forKey: .recentEventIDs) ?? []
+        // Quiet years may leave older entries in the ledger until the next
+        // presentation. Preserve them on reload for exact replay.
+        eventExposureAges = (try c.decodeIfPresent([String: Int].self, forKey: .eventExposureAges) ?? [:])
+            .filter { $0.value <= character.age }
+        if eventExposureAges.count > 32 {
+            eventExposureAges = Dictionary(uniqueKeysWithValues: eventExposureAges
+                .sorted { $0.value == $1.value ? $0.key < $1.key : $0.value > $1.value }
+                .prefix(32).map { ($0.key, $0.value) })
+        }
+        let decodedArcs = try c.decodeIfPresent([StoryArcRecord].self, forKey: .storyArcs) ?? []
+        var seenArcs: Set<StoryArcID> = []
+        storyArcs = decodedArcs.filter {
+            !$0.firstDecision.isFollowUp && $0.firstDecision.arc == $0.arc && seenArcs.insert($0.arc).inserted
+        }
+        let decodedStories = try c.decodeIfPresent([ConnectedStoryRecord].self, forKey: .connectedStories) ?? []
+        var seenStories = Set<String>()
+        connectedStories = decodedStories.filter {
+            $0.decisionAge <= character.age && seenStories.insert($0.arcID).inserted
+        }.prefix(24).map { $0 }
+
         recentDecisionSignals = Array((try c.decodeIfPresent([LifeSignal].self, forKey: .recentDecisionSignals) ?? []).prefix(6))
         pendingEvent = try c.decodeIfPresent(PresentedEvent.self, forKey: .pendingEvent)
         queuedYearEvents = try c.decodeIfPresent([PresentedEvent].self, forKey: .queuedYearEvents) ?? []

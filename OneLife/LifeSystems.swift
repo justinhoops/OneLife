@@ -758,6 +758,153 @@ enum InstantNarrativeSystem {
     }
 }
 
+/// Sparse current-age records, shared across every route into the pilot.
+struct ActivityCadenceLedger: Codable, Equatable {
+    let age: Int
+    var legacyBlocked = false
+    var capacity: [String: Int] = [:]
+    var spent: [String: Int] = [:]
+}
+
+enum ActivityCadenceStatus: String {
+    case fresh = "Fresh"
+    case productive = "Productive"
+    case slowing = "Slowing down"
+    case enough = "Enough for this year"
+}
+
+/// The initial practice families have one route each. Experiences have their
+/// own once-per-age allowance, but consume the same generic reward buckets.
+enum AdaptiveActivityCadence {
+    enum Profile {
+        case practice(String), experience
+    }
+
+    enum Bucket: String, CaseIterable {
+        case health, play, looks, love
+
+        var ceiling: Int {
+            switch self {
+            case .health, .play: 14
+            case .looks: 5
+            case .love: 3
+            }
+        }
+    }
+
+    static func profile(for id: ActionID) -> Profile? {
+        switch id {
+        case .exercise: .practice("fitness")
+        case .pursueHobby: .practice("recreation")
+        case .rest, .quietNight: .experience
+        default: nil
+        }
+    }
+
+    static func bypasses(_ id: ActionID, in state: LifeState) -> Bool {
+        state.recovery?.kind == .health && (id == .exercise || id == .rest)
+    }
+
+    private static func currentLedger(in state: LifeState) -> ActivityCadenceLedger {
+        if let ledger = state.activityCadence, ledger.age == state.character.age { return ledger }
+        // Earlier saves cannot tell us which positive rewards were accepted.
+        // Do not give them a second annual window or guess previous deltas.
+        let alreadyUsed = [ActionID.exercise, .pursueHobby, .rest, .quietNight]
+            .contains { state.usedActionThisAge($0) }
+        return ActivityCadenceLedger(age: state.character.age, legacyBlocked: alreadyUsed)
+    }
+
+    static func status(for id: ActionID, in state: LifeState) -> ActivityCadenceStatus? {
+        if AthleteSystem.isPractice(id) { return AthleteSystem.practiceStatus(in: state) }
+        if let status = IncomeActivitySystem.status(for: id, in: state) { return status }
+        guard let profile = profile(for: id), !bypasses(id, in: state) else { return nil }
+        let ledger = currentLedger(in: state)
+        if ledger.legacyBlocked { return .enough }
+        let used = state.actionUseCount(for: id.rawValue)
+        switch profile {
+        case .experience:
+            return used == 0 ? .fresh : .enough
+        case .practice(let family):
+            if used >= (ledger.capacity[family] ?? 1) { return .enough }
+            let buckets: [Bucket] = [.health, .play, .looks]
+            if buckets.allSatisfy({ (ledger.spent[$0.rawValue] ?? 0) >= $0.ceiling }) { return .enough }
+            return used == 0 ? .fresh : (used == 1 ? .productive : .slowing)
+        }
+    }
+
+    /// Run before any rewards or reactions, on the candidate state only.
+    /// Emergency treatment starts a ledger if needed but doesn't spend it.
+    static func prepare(_ id: ActionID, state: inout LifeState) {
+        if AthleteSystem.isPractice(id) {
+            AthleteSystem.preparePractice(state: &state)
+            return
+        }
+        guard let profile = profile(for: id) else { return }
+        var ledger = currentLedger(in: state)
+        if !bypasses(id, in: state), !ledger.legacyBlocked,
+           case .practice(let family) = profile, ledger.capacity[family] == nil {
+            let readiness: Int
+            if family == "fitness" {
+                readiness = state.health.overall + (state.personality.talent == .athletic ? 12 : 0) - state.career.burnout / 3
+            } else {
+                readiness = (state.stats.play + state.health.overall) / 2 - state.career.burnout / 3
+            }
+            let roll = state.randomStreams.action.next(in: -25...25)
+            ledger.capacity[family] = capacity(readiness: readiness, variation: roll)
+        }
+        state.activityCadence = ledger
+    }
+
+    static func adjusts(_ id: ActionID, in state: LifeState) -> Bool {
+        AthleteSystem.isPractice(id) || (profile(for: id) != nil && !bypasses(id, in: state))
+    }
+
+    static func capacity(readiness: Int, variation: Int) -> Int {
+        let score = readiness + variation
+        return score >= 85 ? 4 : (score >= 60 ? 3 : (score >= 35 ? 2 : 1))
+    }
+
+    static func practiceScale(priorUses: Int, random: inout SeededRandom) -> Int {
+        switch priorUses {
+        case 0: 100
+        case 1: random.next(in: 60...85)
+        case 2: random.next(in: 25...55)
+        default: random.next(in: 0...30)
+        }
+    }
+
+    /// Fixed ceilings apply to positive pilot components only. Costs and negative
+    /// effects retain their original ranges. No exceptional roll defeats a cap.
+    static func adjusted(_ effects: EffectRange, for id: ActionID, state: inout LifeState) -> EffectRange {
+        if AthleteSystem.isPractice(id) {
+            return AthleteSystem.practiceEffects(effects, action: id, state: state)
+        }
+        let used = state.actionUseCount(for: id.rawValue)
+        let scale = practiceScale(priorUses: used, random: &state.randomStreams.action)
+        let ledger = currentLedger(in: state)
+        func bounded(_ range: ClosedRange<Int>, _ bucket: Bucket) -> ClosedRange<Int> {
+            let remaining = ledger.legacyBlocked ? 0 : max(0, bucket.ceiling - (ledger.spent[bucket.rawValue] ?? 0))
+            func point(_ value: Int) -> Int { value > 0 ? min(remaining, value * scale / 100) : value }
+            return point(range.lowerBound)...point(range.upperBound)
+        }
+        var result = effects
+        result.health = bounded(effects.health, .health)
+        result.play = bounded(effects.play, .play)
+        result.looks = bounded(effects.looks, .looks)
+        result.love = bounded(effects.love, .love)
+        return result
+    }
+
+    static func record(_ accepted: DeltaSummary, state: inout LifeState) {
+        guard var ledger = state.activityCadence, ledger.age == state.character.age else { return }
+        for (bucket, gain) in [(Bucket.health, accepted.health), (.play, accepted.play),
+                              (.looks, accepted.looks), (.love, accepted.love)] where gain > 0 {
+            ledger.spent[bucket.rawValue, default: 0] += gain
+        }
+        state.activityCadence = ledger
+    }
+}
+
 /// A bounded, action-specific repeat window; no global action counter exists.
 enum ActionCadenceSystem {
     private static let incomeActions: Set<ActionID> = [.workShift, .sideHustle]
@@ -782,6 +929,11 @@ enum ActionCadenceSystem {
     /// Exceptional rolls are possible only inside the finite repeat window.
     /// Negative costs are never discounted by repeating an action.
     static func adjusted(_ effects: EffectRange, for action: ActionID, state: inout LifeState) -> EffectRange {
+        if IncomeActivitySystem.includes(action), IncomeActivitySystem.uses(in: state) > 0 {
+            var result = effects
+            result.rep = min(0, effects.rep.lowerBound)...min(0, effects.rep.upperBound)
+            return result
+        }
         let priorUses = state.actionUseCount(for: action.rawValue)
         guard priorUses > 0, policy(for: action).maxPerAge > 1 else { return effects }
         let roll = state.randomStreams.action.next(in: 1...100)
@@ -805,9 +957,8 @@ enum ActionCadenceSystem {
     }
 
     static func adjustedIncome(_ gross: Int, for action: ActionID, state: inout LifeState) -> Int {
-        guard state.actionUseCount(for: action.rawValue) > 1 else { return gross }
-        let roll = state.randomStreams.finance.next(in: 1...100)
-        let percent = roll <= 4 ? 110 : (roll <= 35 ? 40 : (roll <= 80 ? 60 : 75))
+        guard IncomeActivitySystem.includes(action), IncomeActivitySystem.uses(in: state) > 1 else { return gross }
+        let percent = state.randomStreams.finance.next(in: 40...75)
         return max(0, gross * percent / 100)
     }
 }
@@ -1180,11 +1331,178 @@ enum YearMomentQueueSystem {
 // MARK: - State-contingent system registry
 
 enum SimulationSystemID: String, CaseIterable, Hashable {
-    case world, education, athlete, progression, career, finance, assets, legal, prison, health, influence, mortality, social
+    case world, education, athlete, progression, career, finance, assets, legal, prison, health, influence, mortality, social, cast
 }
 
 enum InstantSimulationSystemID: String, CaseIterable, Hashable {
     case effects, narrative, education, athlete, progression, influence, personality, social, recovery
+}
+
+/// The declaration order documents dependencies in the yearly tick.
+/// Execution stays explicit where one phase consumes another phase's result.
+enum YearlySimulationPhase: String, CaseIterable, Hashable {
+    case world, education, athlete, progression, career, enterprise
+    case criminalLegal, propertyPreparation, finance, propertySettlement
+    case legal, prison, health, family, threads, personality
+    case cast, mortality, influence, social, familyAppraisal, burnout
+
+    var activationSystem: SimulationSystemID? {
+        switch self {
+        case .athlete: .athlete
+        case .career, .enterprise: .career
+        case .propertyPreparation, .propertySettlement: .assets
+        case .finance: .finance
+        case .legal: .legal
+        case .prison: .prison
+        case .cast: .cast
+        case .mortality: .mortality
+        case .social: .social
+        case .world, .education, .progression, .criminalLegal, .health,
+             .family, .threads, .personality, .influence, .familyAppraisal, .burnout: nil
+        }
+    }
+}
+
+/// A domain owns its mutations. Shared stat changes and cross-domain pressure
+/// are returned for the coordinator to settle once.
+struct YearlyDomainOutcome {
+    var deltas = DeltaSummary()
+    var bullets: [String] = []
+    var consequences: [DomainConsequence] = []
+}
+
+struct YearlyDomainPlugin {
+    let id: String
+    let owner: ConsequenceDomain
+    let after: YearlySimulationPhase
+    let dependencies: [String]
+    let isActive: (LifeState) -> Bool
+    let resolve: (inout LifeState, YearContext) -> YearlyDomainOutcome
+}
+
+enum YearlyDomainRegistrationError: Error, Equatable {
+    case emptyID
+    case duplicateID(String)
+    case unknownDependency(String, String)
+    case laterPhaseDependency(String, String)
+    case dependencyCycle(String)
+}
+
+/// Explicit registrations are validated once and executed at phase boundaries.
+/// Dependencies order plugins within a phase and may refer to earlier phases.
+struct YearlyDomainRegistry {
+    private let pluginsByPhase: [YearlySimulationPhase: [YearlyDomainPlugin]]
+
+    // Add production domain adapters here. Registration is explicit so release
+    // builds and replay use the same set of systems.
+    static let registeredPlugins: [YearlyDomainPlugin] = [
+        YearlyDomainPlugin(
+            id: "personality", owner: .identity, after: .personality, dependencies: [],
+            isActive: { _ in true },
+            resolve: { state, context in
+                guard let change = PersonalitySystem.resolveYear(profile: &state.personality, age: context.age) else {
+                    return YearlyDomainOutcome()
+                }
+                return YearlyDomainOutcome(bullets: ["Personality: \(change.flag.title)"])
+            }
+        )
+    ]
+
+    static let live: YearlyDomainRegistry = {
+        do {
+            return try YearlyDomainRegistry(plugins: registeredPlugins)
+        } catch {
+            preconditionFailure("Invalid yearly domain registration: \(error)")
+        }
+    }()
+
+    init(plugins: [YearlyDomainPlugin]) throws {
+        let phases = YearlySimulationPhase.allCases
+        let ranks = Dictionary(uniqueKeysWithValues: phases.enumerated().map { ($0.element, $0.offset) })
+        var byID: [String: YearlyDomainPlugin] = [:]
+        for plugin in plugins {
+            guard !plugin.id.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+                throw YearlyDomainRegistrationError.emptyID
+            }
+            guard byID.updateValue(plugin, forKey: plugin.id) == nil else {
+                throw YearlyDomainRegistrationError.duplicateID(plugin.id)
+            }
+        }
+        for plugin in plugins {
+            for dependency in plugin.dependencies {
+                guard let other = byID[dependency] else {
+                    throw YearlyDomainRegistrationError.unknownDependency(plugin.id, dependency)
+                }
+                guard ranks[other.after]! <= ranks[plugin.after]! else {
+                    throw YearlyDomainRegistrationError.laterPhaseDependency(plugin.id, dependency)
+                }
+            }
+        }
+        var visiting: Set<String> = []
+        var visited: Set<String> = []
+        var ordered: [YearlySimulationPhase: [YearlyDomainPlugin]] = [:]
+        func visit(_ plugin: YearlyDomainPlugin) throws {
+            if visited.contains(plugin.id) { return }
+            guard visiting.insert(plugin.id).inserted else {
+                throw YearlyDomainRegistrationError.dependencyCycle(plugin.id)
+            }
+            for dependency in plugin.dependencies.sorted() {
+                try visit(byID[dependency]!)
+            }
+            visiting.remove(plugin.id)
+            visited.insert(plugin.id)
+            ordered[plugin.after, default: []].append(plugin)
+        }
+        for phase in phases {
+            for plugin in plugins.filter({ $0.after == phase }).sorted(by: { $0.id < $1.id }) {
+                try visit(plugin)
+            }
+        }
+        pluginsByPhase = ordered
+    }
+
+    func execute(after phase: YearlySimulationPhase, state: inout LifeState, world: WorldModifierSnapshot) -> YearlyPluginResults {
+        var results = YearlyPluginResults()
+        for plugin in pluginsByPhase[phase] ?? [] where plugin.isActive(state) {
+            let context = YearContext(state: state, world: world)
+            let outcome = plugin.resolve(&state, context)
+            let applied = outcome.deltas.isEmpty
+                ? DeltaSummary()
+                : EffectResolutionSystem.apply(outcome.deltas, state: &state)
+            if !outcome.consequences.isEmpty {
+                LifeThreadSystem.open(outcome.consequences, state: &state)
+            }
+            results.deltas = results.deltas + applied
+            results.bullets += outcome.bullets
+        }
+        return results
+    }
+}
+
+struct YearlyPluginResults {
+    var deltas = DeltaSummary()
+    var bullets: [String] = []
+
+    mutating func run(_ phase: YearlySimulationPhase, registry: YearlyDomainRegistry, state: inout LifeState, world: WorldModifierSnapshot) {
+        let result = registry.execute(after: phase, state: &state, world: world)
+        deltas = deltas + result.deltas
+        bullets += result.bullets
+    }
+}
+
+struct YearlySystemPlan: Equatable {
+    let activeSystems: Set<SimulationSystemID>
+
+    func runs(_ phase: YearlySimulationPhase) -> Bool {
+        guard let system = phase.activationSystem else { return true }
+        return activeSystems.contains(system)
+    }
+
+    /// Property ownership can change during finance settlement.
+    func runs(_ phase: YearlySimulationPhase, in state: LifeState) -> Bool {
+        if phase == .propertySettlement { return SystemRegistry.isActive(.assets, in: state) }
+        return runs(phase)
+    }
 }
 
 enum SystemRegistry {
@@ -1202,6 +1520,8 @@ enum SystemRegistry {
             // for them. The yearly social phase exists solely for partnership
             // drift and must not wake just because a background contact exists.
             return state.partner != nil
+        case .cast:
+            return state.npcs.hasYearlyWork(at: state.character.age)
         case .athlete:
             return state.athlete.isActive
         case .assets:
@@ -1219,6 +1539,10 @@ enum SystemRegistry {
 
     static func activeSystems(in state: LifeState) -> Set<SimulationSystemID> {
         Set(SimulationSystemID.allCases.filter { isActive($0, in: state) })
+    }
+
+    static func yearlyPlan(in state: LifeState) -> YearlySystemPlan {
+        YearlySystemPlan(activeSystems: activeSystems(in: state))
     }
 
     static func activeInstantSystems(for action: DomainAction, in state: LifeState) -> Set<InstantSimulationSystemID> {
@@ -1246,7 +1570,7 @@ enum SystemRegistry {
 
     private static let progressionActionIDs: Set<ActionID> = [
         .study, .attendClass, .joinClub, .skillCourse, .applyToCollege, .returnToEducation,
-        .applyForBetterWork, .workShift, .sideHustle
+        .applyForBetterWork, .workShift
     ]
 }
 
@@ -1477,6 +1801,8 @@ enum EducationSystem {
         "activity-leadership", "activity-pushed-out", "hallway-rumor", "teacher-stays-late",
         "school-trip-cost", "activity-tryout", "friend-group-fracture", "recommendation-window"
     ]
+
+    static func isHighSchoolEvent(_ id: String) -> Bool { schoolEventIDs.contains(id) }
 
     static func schoolEnvironment(for runSeed: UInt64) -> SchoolEnvironment {
         var mixed = runSeed &+ 0x9E3779B97F4A7C15
@@ -2275,12 +2601,104 @@ enum AthleteSystem {
         .extraPractice, .filmStudy, .strengthWork
     ]
 
+    static let practiceActions: [ActionID] = [.extraPractice, .filmStudy, .strengthWork]
+    static let skillBudget = 10
+
+    static func isPractice(_ id: ActionID) -> Bool {
+        practiceActions.contains(id)
+    }
+
+    private static func practiceUses(in state: LifeState) -> Int {
+        practiceActions.reduce(0) { $0 + state.actionUseCount(for: $1.rawValue) }
+    }
+
+    static func practiceStatus(in state: LifeState) -> ActivityCadenceStatus? {
+        guard state.athlete.isActive else { return nil }
+        let used = practiceUses(in: state)
+        guard let window = state.athlete.practiceWindow, window.age == state.character.age else {
+            // A pre-v63 season may already contain training. Let the old
+            // year resolve it; never give a second grant mid-season.
+            return used == 0 ? .fresh : .enough
+        }
+        if used >= window.capacity { return .enough }
+        return used == 0 ? .fresh : (used == 1 ? .productive : .slowing)
+    }
+
+    static func practiceLockReason(for id: ActionID, in state: LifeState) -> String? {
+        guard isPractice(id) else { return nil }
+        if state.isGameOver || state.pendingEvent != nil { return "Finish the current moment first" }
+        guard state.athlete.isActive, state.flags.attendsSchool,
+              state.education.phase == .highSchool, state.lifeStage == .adolescence,
+              (14...17).contains(state.character.age) else { return "Requires an active school sport" }
+        if state.prison.isIncarcerated { return "Unavailable in prison" }
+        if state.recovery != nil { return "Stabilize your recovery first" }
+        if id != .filmStudy && (state.health.physicalWellbeing < 35 || state.athlete.injuryRisk >= 80) {
+            return "Your body needs recovery — try film study or rest"
+        }
+        return nil
+    }
+
+    /// Athlete owns readiness and the earned-skill budget. The canonical action
+    /// records supply family use counts; no second attempt counter is persisted.
+    static func preparePractice(state: inout LifeState) {
+        guard practiceStatus(in: state) == .fresh,
+              state.athlete.practiceWindow?.age != state.character.age else { return }
+        let readiness = (2 * state.health.physicalWellbeing + state.athlete.skill + state.athlete.practiceConsistency) / 4
+            + (state.personality.talent == .athletic ? 8 : 0)
+            - state.athlete.injuryRisk / 4 - state.career.burnout / 4
+        let variation = state.randomStreams.action.next(in: -25...25)
+        state.athlete.practiceWindow = AthletePracticeWindow(
+            age: state.character.age,
+            capacity: AdaptiveActivityCadence.capacity(readiness: readiness, variation: variation)
+        )
+    }
+
+    /// Film still yields a small academic benefit once per year. Repeated
+    /// film sessions develop sport skill, not grades. Physical costs remain.
+    static func practiceEffects(_ effects: EffectRange, action: ActionID, state: LifeState) -> EffectRange {
+        guard action == .filmStudy, state.usedActionThisAge(action) else { return effects }
+        var result = effects
+        result.school = min(0, effects.school.lowerBound)...min(0, effects.school.upperBound)
+        return result
+    }
+
+    private static func developPractice(
+        _ effect: AthleteActionEffect, state: inout LifeState
+    ) -> (gain: Int, scale: Int)? {
+        guard var window = state.athlete.practiceWindow, window.age == state.character.age else { return nil }
+        // The coordinator has already marked the authoritative action use.
+        let used = practiceUses(in: state)
+        guard used > 0, used <= window.capacity else { return nil }
+        let scale = AdaptiveActivityCadence.practiceScale(priorUses: used - 1, random: &state.randomStreams.action)
+        let potential = state.athlete.naturalPotential ?? 35
+        let headroom = max(0, potential - state.athlete.skill)
+        let masteryScale = headroom <= 5 ? 50 : (headroom <= 15 ? 75 : 100)
+        let base = state.randomStreams.action.next(in: effect == .extraPractice ? 4...6 : 3...5)
+        let wellbeingScale = state.health.physicalWellbeing < 45 ? 75 : 100
+        let rawGain = base * scale * masteryScale * wellbeingScale / 1_000_000
+        let gain = min(headroom, max(0, skillBudget - window.earnedSkill), max(0, rawGain))
+        state.athlete.skill += gain
+        window.earnedSkill += gain
+        state.athlete.practiceWindow = window
+        return (gain, scale)
+    }
+
     static func resolve(_ effect: AthleteActionEffect, state: inout LifeState) -> DomainActionResolution {
         var result = DomainActionResolution()
         guard state.education.phase == .highSchool,
               state.lifeStage == .adolescence,
               (14...17).contains(state.character.age) else { return result }
 
+        var development: (gain: Int, scale: Int)?
+        if sportActions.contains(effect) {
+            guard let progress = developPractice(effect, state: &state) else {
+                result.rejectionReason = "No practice opportunity remains this year"
+                return result
+            }
+            development = progress
+        }
+        let scale = development?.scale ?? 100
+        func scaled(_ value: Int) -> Int { value * scale / 100 }
         switch effect {
         case .openSportPicker:
             guard !state.athlete.isActive, state.education.commitment == nil else { return result }
@@ -2288,21 +2706,21 @@ enum AthleteSystem {
             result.detail = "Pick one team to commit to this school year. The work and tradeoffs start here."
         case .extraPractice:
             guard state.athlete.isActive else { return result }
-            state.athlete.currentForm += 3
+            state.athlete.currentForm += scaled(3)
             state.athlete.injuryRisk += 8
             result.headline = "You Stayed After Practice"
             result.detail = "The extra reps helped. Your body has less room for another hard day."
         case .filmStudy:
             guard state.athlete.isActive else { return result }
-            state.athlete.currentForm += 2
-            state.athlete.coachTrust += 3
-            state.athlete.injuryRisk -= 3
+            state.athlete.currentForm += scaled(2)
+            state.athlete.coachTrust += scaled(3)
+            state.athlete.injuryRisk -= scaled(3)
             result.headline = "The Game Slowed Down"
             result.detail = "You saw the next read sooner, and the staff noticed the preparation."
         case .strengthWork:
             guard state.athlete.isActive else { return result }
-            state.athlete.currentForm += 2
-            state.athlete.practiceConsistency += 5
+            state.athlete.currentForm += scaled(2)
+            state.athlete.practiceConsistency += scaled(5)
             state.athlete.injuryRisk += 10
             result.headline = "Strength Work Added Up"
             result.detail = "You built a base for the season and asked more from your body."
@@ -2323,6 +2741,10 @@ enum AthleteSystem {
             state.athlete.currentForm -= 2
             result.headline = "You Made Room For Life"
             result.detail = "School and friends got more of the week. Your place on the team may have to wait."
+        }
+        if let development {
+            result.detail = (result.detail ?? "") + (development.gain > 0
+                ? " Your sport skill improved." : " Your sport skill held steady.")
         }
         state.athlete.clamp()
         return result
@@ -2408,14 +2830,17 @@ enum AthleteSystem {
         let seasonAge = state.character.age - 1
         guard (14...17).contains(seasonAge), state.athlete.lastResolvedAge != seasonAge else { return outcome }
 
-        let actionCounts = Dictionary(uniqueKeysWithValues: ActionID.allCases.map { action in
+        let actionCounts = Dictionary(uniqueKeysWithValues: (practiceActions + [.protectAthleteBody, .playForCoach]).map { action in
             (action, useCount(action, age: seasonAge, state: state))
         })
+        let immediatePractice = state.athlete.practiceWindow?.age == seasonAge
         let trainingCount = sportActions.reduce(0) { total, effect in
             total + useCount(for: effect, counts: actionCounts)
         }
         let restCount = actionCounts[.protectAthleteBody, default: 0]
-        let consistencyChange = trainingCount > 0 ? trainingCount * 16 : -12
+        let consistencyChange = trainingCount > 0
+            ? (immediatePractice ? 16 + (trainingCount - 1) * 8 : trainingCount * 16)
+            : -12
         state.athlete.practiceConsistency += consistencyChange
 
         let potential = state.athlete.naturalPotential ?? 35
@@ -2431,7 +2856,10 @@ enum AthleteSystem {
             identity: "athlete-season-\(seasonAge)-\(state.athlete.sport?.rawValue ?? "none")"
         )
         let headroom = max(0, potential - state.athlete.skill)
-        let baseGrowth = 1 + trainingCount * 3
+        // New seasons already settled training at the moment of practice.
+        // Keep ordinary season experience, not a second reward for the taps.
+        // Old in-progress seasons retain their original deferred development.
+        let baseGrowth = immediatePractice ? 1 : 1 + trainingCount * 3
         let growth = min(
             headroom,
             max(0, Int((Double(baseGrowth) * potentialFactor * consistencyFactor * healthFactor * coachFactor * eligibilityFactor).rounded()) + seasonRandom.next(in: -2...3))
@@ -2444,9 +2872,12 @@ enum AthleteSystem {
             + (state.athlete.coachTrust - 50) / 12
             + formNoise
 
-        let exposure = trainingCount * 5 + max(0, state.athlete.injuryRisk - 35) / 4
+        let physicalCount = immediatePractice
+            ? actionCounts[.extraPractice, default: 0] + actionCounts[.strengthWork, default: 0]
+            : trainingCount
+        let exposure = physicalCount * 5 + max(0, state.athlete.injuryRisk - 35) / 4
         state.athlete.injuryRisk += exposure - restCount * 16 - (trainingCount == 0 ? 4 : 0)
-        let injuryChance = min(72, max(0, state.athlete.injuryRisk + max(0, 50 - health) / 2 + (trainingCount > 2 ? 6 : 0)))
+        let injuryChance = min(72, max(0, state.athlete.injuryRisk + max(0, 50 - health) / 2 + (physicalCount > 2 ? 6 : 0)))
         if injuryChance >= 25, seasonRandom.next(in: 1...100) <= injuryChance {
             state.athlete.skill -= 3
             state.athlete.currentForm -= 12
@@ -2469,8 +2900,9 @@ enum AthleteSystem {
         updateInterest(state: &state.athlete, performance: performance, potential: potential, random: &seasonRandom)
         state.athlete.seasonsPlayed += 1
         state.athlete.lastResolvedAge = seasonAge
+        state.athlete.practiceWindow = nil
 
-        if trainingCount > 0 { outcome.bullets.append("Sport practice (trainingCount) · form \(state.athlete.currentForm)") }
+        if trainingCount > 0 { outcome.bullets.append("Sport practice · skill \(state.athlete.skill) · form \(state.athlete.currentForm)") }
         outcome.bullets.append("Team role: \(state.athlete.teamRole.title.lowercased())")
 
         if seasonAge == 17 {
@@ -2606,7 +3038,7 @@ enum ProgressionSystem {
                 boss.importance = .pivotal
                 state.npcs[.boss] = boss
             }
-        case .workShift, .sideHustle:
+        case .workShift:
             if state.job.tier == .unemployed || (action.id == .workShift && state.job.tier == .retired) {
                 state.career.level = .entry
                 state.career.lastTransition = .hired
@@ -2676,6 +3108,17 @@ enum ProgressionSystem {
 // MARK: - Finance
 
 enum FinanceSystem {
+    static func applyStoryAdjustment(stress: Int, setBudget: Bool, state: inout LifeState) {
+        state.finance.financialStress += stress
+        if setBudget { state.finance.economy.budgetAge = state.character.age }
+        state.finance.clamp()
+    }
+
+    static func applyPropertySettlement(_ outcome: AssetYearOutcome, state: inout LifeState) {
+        _ = transact(.init(amount: outcome.cashSettlement, purpose: .household), state: &state)
+        if outcome.lostPrimary { state.finance.economy.temporaryHousing = true }
+    }
+
     static func applySchoolTransition(
         _ transition: SchoolFinanceTransition,
         state: inout LifeState
@@ -2702,7 +3145,9 @@ enum FinanceSystem {
         world: WorldModifierSnapshot? = nil,
         assets: AssetFinancialSnapshot? = nil
     ) -> SystemYearDeltas {
-        settleEconomy(state: &state, world: world ?? WorldSystem.modifiers(for: state.world))
+        let trace = SimulationTrace.begin("Finance Settlement")
+        defer { SimulationTrace.end("Finance Settlement", trace) }
+        return settleEconomy(state: &state, world: world ?? WorldSystem.modifiers(for: state.world))
     }
 
     static func scaledPay(state: LifeState, world: WorldModifierSnapshot? = nil) -> (income: Int, cost: Int) {
@@ -2725,6 +3170,10 @@ enum FinanceSystem {
 // MARK: - Health (yearly decay, not mortality)
 
 enum HealthSystem {
+    static func applyVentureImpact(_ outcome: VentureYearOutcome, state: inout LifeState) {
+        state.stats.health += outcome.health
+    }
+
     static func yearlyDrift(
         state: inout LifeState,
         world: WorldModifierSnapshot? = nil

@@ -510,7 +510,16 @@ enum PoliticsSystem {
     }
 
     static func enter(state: inout LifeState) -> DomainActionResolution {
-        guard entryIssue(in: state) == nil else { return DomainActionResolution() }
+        if let issue = entryIssue(in: state) {
+            return DomainActionResolution(rejectionReason: issue)
+        }
+        let payment = FinanceSystem.transact(
+            .init(amount: -entryCampaignCost, purpose: .optionalPurchase),
+            state: &state
+        )
+        guard payment.accepted else {
+            return DomainActionResolution(rejectionReason: "Campaign funding could not be paid")
+        }
         state.career.careerClass = .special
         state.career.specialCareerID = .politics
         state.career.diamondCareerID = nil

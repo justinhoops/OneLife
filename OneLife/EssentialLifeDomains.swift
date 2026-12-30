@@ -788,6 +788,35 @@ enum CreativeProjectSystem {
         }
     }
 
+    /// The contextual career and Activities surfaces share this owner gate.
+    static func actionIssue(_ action: ActionID, in state: LifeState) -> String? {
+        let kind: CreativeProjectKind
+        let starting: Bool
+        switch action {
+        case .startMovieProject: (kind, starting) = (.movie, true)
+        case .startTVSeasonProject: (kind, starting) = (.tvSeason, true)
+        case .startSongProject: (kind, starting) = (.song, true)
+        case .startAlbumProject: (kind, starting) = (.album, true)
+        case .startGameProject: (kind, starting) = (.game, true)
+        case .releaseMovieProject: (kind, starting) = (.movie, false)
+        case .releaseTVSeasonProject: (kind, starting) = (.tvSeason, false)
+        case .releaseSongProject: (kind, starting) = (.song, false)
+        case .releaseAlbumProject: (kind, starting) = (.album, false)
+        case .releaseGameProject: (kind, starting) = (.game, false)
+        default: return "Not a creative project action"
+        }
+        guard !state.prison.isIncarcerated, state.recovery == nil else { return "Resolve your current restriction first" }
+        guard state.pendingEvent == nil else { return "Finish the current moment first" }
+        guard careerSupports(kind, in: state) else { return "Requires a compatible career" }
+        if starting {
+            return canStart(kind, in: state) ? nil : "Requires project capital"
+        }
+        let ready = state.career.creativeProjects?.projects.contains {
+            $0.kind == kind && $0.releasedAge == nil && $0.yearsInDevelopment >= kind.developmentYears
+        } ?? false
+        return ready ? nil : "Project is still in development"
+    }
+
     static func canStart(_ kind: CreativeProjectKind, in state: LifeState) -> Bool {
         guard careerSupports(kind, in: state) else { return false }
         if let founder = state.career.founder, founder.active {
@@ -806,7 +835,7 @@ enum CreativeProjectSystem {
 
     static func start(_ kind: CreativeProjectKind, state: inout LifeState) -> DomainActionResolution {
         guard canStart(kind, in: state) else {
-            return DomainActionResolution(headline: "The Project Cannot Start", detail: "This career path or its available capital cannot carry a (kind.title.lowercased()) yet.")
+            return DomainActionResolution(rejectionReason: "This career path or available capital cannot carry the project yet.")
         }
         let index = (state.career.creativeProjects?.projects.filter { $0.kind == kind }.count ?? 0) + 1
         let project = CreativeProject(id: "\(kind.rawValue)-\(state.character.age)-\(index)", kind: kind, startedAge: state.character.age)
@@ -827,7 +856,7 @@ enum CreativeProjectSystem {
         guard var portfolio = state.career.creativeProjects,
               let index = portfolio.projects.firstIndex(where: { $0.kind == kind && $0.releasedAge == nil && $0.yearsInDevelopment >= kind.developmentYears }),
               portfolio.projects[index].yearsInDevelopment >= kind.developmentYears else {
-            return DomainActionResolution(headline: "The Work Is Still In Development", detail: "A (kind.title.lowercased()) needs more development time before release.")
+            return DomainActionResolution(rejectionReason: "The project is still in development.")
         }
         let project = portfolio.projects[index]
         let chance = min(88, max(15, 48 + (state.career.skill + state.career.performance / 2) / 4
@@ -1450,12 +1479,65 @@ extension CareerState {
         case activeSituation, resolvedSituations, criminalPath, lawEnforcement, venture, founder, consumerElectronics, creativeProjects, politics
     }
 
+    // Encode the optional occupation explicitly so an unassigned track survives reload.
+    func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(careerClass, forKey: .careerClass)
+        try c.encode(track, forKey: .track)
+        try c.encode(occupation, forKey: .occupation)
+        try c.encode(level, forKey: .level)
+        try c.encode(performance, forKey: .performance)
+        try c.encode(skill, forKey: .skill)
+        try c.encode(credentialProgress, forKey: .credentialProgress)
+        try c.encode(promotionProgress, forKey: .promotionProgress)
+        try c.encode(negotiationLeverage, forKey: .negotiationLeverage)
+        try c.encode(workload, forKey: .workload)
+        try c.encodeIfPresent(focus, forKey: .focus)
+        try c.encode(focusProgress, forKey: .focusProgress)
+        try c.encode(benefits, forKey: .benefits)
+        try c.encode(paidLeaveDays, forKey: .paidLeaveDays)
+        try c.encode(mentorship, forKey: .mentorship)
+        try c.encode(retirementReadiness, forKey: .retirementReadiness)
+        try c.encode(careerReputation, forKey: .careerReputation)
+        try c.encode(referenceStrength, forKey: .referenceStrength)
+        try c.encode(workplace, forKey: .workplace)
+        try c.encode(security, forKey: .security)
+        try c.encode(burnout, forKey: .burnout)
+        try c.encode(tenure, forKey: .tenure)
+        try c.encode(unemploymentDuration, forKey: .unemploymentDuration)
+        try c.encode(specialMomentum, forKey: .specialMomentum)
+        try c.encode(legacyLeverage, forKey: .legacyLeverage)
+        try c.encodeIfPresent(specialCareerID, forKey: .specialCareerID)
+        try c.encodeIfPresent(diamondCareerID, forKey: .diamondCareerID)
+        try c.encodeIfPresent(diamondSector, forKey: .diamondSector)
+        try c.encode(diamondUndercapitalized, forKey: .diamondUndercapitalized)
+        try c.encode(diamondUnprovenCapital, forKey: .diamondUnprovenCapital)
+        try c.encode(diamondAcquired, forKey: .diamondAcquired)
+        try c.encode(diamondYears, forKey: .diamondYears)
+        try c.encode(diamondRunway, forKey: .diamondRunway)
+        try c.encode(diamondHeat, forKey: .diamondHeat)
+        try c.encode(diamondTraction, forKey: .diamondTraction)
+        try c.encode(lastTransition, forKey: .lastTransition)
+        try c.encodeIfPresent(activeSituation, forKey: .activeSituation)
+        try c.encode(resolvedSituations, forKey: .resolvedSituations)
+        try c.encodeIfPresent(criminalPath, forKey: .criminalPath)
+        try c.encodeIfPresent(lawEnforcement, forKey: .lawEnforcement)
+        try c.encodeIfPresent(venture, forKey: .venture)
+        try c.encodeIfPresent(founder, forKey: .founder)
+        try c.encodeIfPresent(consumerElectronics, forKey: .consumerElectronics)
+        try c.encodeIfPresent(creativeProjects, forKey: .creativeProjects)
+        try c.encodeIfPresent(politics, forKey: .politics)
+    }
+
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         careerClass = try c.decodeIfPresent(CareerClass.self, forKey: .careerClass) ?? .normal
         track = try c.decodeIfPresent(CareerTrack.self, forKey: .track) ?? .undecided
-        occupation = try c.decodeIfPresent(CareerOccupation.self, forKey: .occupation)
-            ?? CareerCatalog.defaultOccupation(for: track)
+        // Current saves can explicitly leave a broad career track unassigned.
+        // Only older saves without the key need a catalog default.
+        occupation = c.contains(.occupation)
+            ? try c.decodeIfPresent(CareerOccupation.self, forKey: .occupation)
+            : CareerCatalog.defaultOccupation(for: track)
         level = try c.decodeIfPresent(CareerLevel.self, forKey: .level) ?? .entry
         performance = try c.decodeIfPresent(Int.self, forKey: .performance) ?? 45
         skill = try c.decodeIfPresent(Int.self, forKey: .skill) ?? 45
@@ -1959,6 +2041,7 @@ struct DomainActionResolution: Equatable {
     var headline: String?
     var detail: String?
     var politicalFindingSeverity: Int?
+    var rejectionReason: String?
 }
 
 enum CareerOpportunitySystem {
@@ -2019,6 +2102,18 @@ enum CareerOpportunitySystem {
 }
 
 enum CareerSystem {
+    static func applyStoryAdjustment(_ adjustment: StoryCareerAdjustment, state: inout LifeState) {
+        state.career.performance += adjustment.performance
+        state.career.promotionProgress += adjustment.promotion
+        state.career.workload += adjustment.workload
+        state.career.burnout += adjustment.burnout
+        state.career.workplace.flexibility += adjustment.flexibility
+        state.career.mentorship += adjustment.mentorship
+        state.career.retirementReadiness += adjustment.readiness
+        state.career.workplace.clamp()
+        state.career.clamp()
+    }
+
     static func applyReaction(managerDelta: Int = 0, coworkerDelta: Int = 0, leverageDelta: Int = 0, state: inout LifeState) {
         state.career.workplace.managerRelationship += managerDelta
         state.career.workplace.coworkerStanding += coworkerDelta
@@ -2135,7 +2230,8 @@ enum CareerSystem {
             result.headline = "You Put A Number On Your Work"
             result.detail = "The conversation did not guarantee a raise, but it made your leverage visible."
         case .overtime:
-            FinanceSystem.creditExtra(EconomyPolicy.rate(state.career.annualIncome, 500), state: &state)
+            let gross = EconomyPolicy.rate(state.career.annualIncome, 500)
+            FinanceSystem.creditExtra(ActionCadenceSystem.adjustedIncome(gross, for: .acceptOvertime, state: &state), state: &state)
             state.career.performance += 4
             state.career.promotionProgress += 8
             state.career.burnout += 10
@@ -2343,7 +2439,6 @@ enum CareerSystem {
             result.headline = "The Work Moved Onstage"
             result.detail = "The arts record opened a performance career. A studio still has to be earned."
         case .enterPolitics:
-            guard PoliticsSystem.entryIssue(in: state) == nil else { break }
             result = PoliticsSystem.enter(state: &state)
         case .workPoliticalDistrict: result = PoliticsSystem.performOfficeAction(.workDistrict, state: &state)
         case .holdCityBriefing: result = PoliticsSystem.performOfficeAction(.cityHallBriefing, state: &state)
@@ -2661,8 +2756,12 @@ enum HouseholdFinanceSystem {
             let gross = EconomyPolicy.rate(EconomyPolicy.salary(state.career), 500)
             FinanceSystem.creditExtra(ActionCadenceSystem.adjustedIncome(gross, for: .workShift, state: &state), state: &state)
         case .creditSideHustle:
-            let gross = state.randomStreams.finance.next(in: 1_500...4_000)
+            var record = state.finance.economy.sideWork ?? SideWorkRecord()
+            let gross = state.randomStreams.finance.next(in: 1_500...4_000) + min(100, max(0, record.proficiency)) * 4
             FinanceSystem.creditExtra(ActionCadenceSystem.adjustedIncome(gross, for: .sideHustle, state: &state), state: &state)
+            record.record(age: state.character.age)
+            state.finance.economy.sideWork = record
+            result.detail = "You completed paid side work and gained experience. Taxes were withheld; your main occupation did not change."
         case .budget:
             state.finance.financialStress -= 6
             LifeThreadSystem.stabilize(kind: .debt, amount: 1, state: &state)
@@ -2694,6 +2793,25 @@ enum HouseholdFinanceSystem {
 }
 
 enum FamilySystem {
+    static func applyStoryCareLoad(_ delta: Int, state: inout LifeState) {
+        state.family.caregivingLoad += delta
+        state.family.clamp()
+    }
+
+    static func applyPrisonImpact(_ outcome: PrisonYearOutcome, state: inout LifeState) {
+        if outcome.familyBondDelta != 0 {
+            for index in state.family.contacts.indices {
+                state.family.contacts[index].bond += outcome.familyBondDelta
+            }
+        }
+        if outcome.childBondDelta != 0 {
+            for index in state.family.children.indices {
+                state.family.children[index].bond += outcome.childBondDelta
+            }
+        }
+        state.family.clamp()
+    }
+
     static func applyReactionBond(_ delta: Int, contactID: String, state: inout LifeState) {
         guard let index = state.family.contacts.firstIndex(where: { $0.id == contactID }) else { return }
         state.family.contacts[index].bond += delta

@@ -516,7 +516,8 @@ enum PlayerDecisionSignalSystem {
 
     private static func commitment(for action: DomainAction, intent: PlayerIntent) -> LifeSignalCommitment? {
         switch action.id {
-        case .workShift, .pursuePromotion, .takePartTimeWork, .buildDiamondCareer: .availability
+        case .workShift, .takePartTimeWork: .availability
+        case .pursuePromotion, .buildDiamondCareer: .ambition
         case .budget, .payDebt, .negotiateDebt, .adjustRetirement: .repayment
         case .helpAtHome, .familyDinner, .parentingPresence, .caregiving: .care
         case .repairConflict, .reachOut, .deepenCommitment, .marry: .loyalty
@@ -728,6 +729,8 @@ enum DynamicCastSystem {
         state: inout LifeState,
         signals: [LifeSignal]
     ) -> CastYearResolution {
+        let trace = SimulationTrace.begin("Cast Resolution")
+        defer { SimulationTrace.end("Cast Resolution", trace) }
         var result = CastYearResolution()
         for member in state.npcs.all {
             var updated = member
@@ -1399,23 +1402,49 @@ struct InstantActionResolution: Equatable {
     let impacts: [ActionImpact]
 }
 
+enum InstantActionTransaction {
+    case completed(InstantActionResolution)
+    case rejected(String)
+}
+
 enum InstantActionCoordinator {
-    static func resolve(action: DomainAction, target: PersonReference? = nil, state: inout LifeState) -> InstantActionResolution {
+    static func resolve(action: DomainAction, target: PersonReference? = nil, state: inout LifeState) -> InstantActionTransaction {
+        if let reason = AthleteSystem.practiceLockReason(for: action.id, in: state) { return .rejected(reason) }
+        if let reason = IncomeActivitySystem.lockReason(for: action.id, in: state) { return .rejected(reason) }
+        if AdaptiveActivityCadence.status(for: action.id, in: state) == .enough {
+            return .rejected("Enough for this year — Age Up to refresh")
+        }
+        // Resolve against a value snapshot. Rejected transitions must leave
+        // costs, random streams, action cadence and social effects untouched.
+        var candidate = state
+        let result = resolveCandidate(action: action, target: target, state: &candidate)
+        if case .completed = result { state = candidate }
+        return result
+    }
+
+    private static func resolveCandidate(
+        action: DomainAction, target: PersonReference?, state: inout LifeState
+    ) -> InstantActionTransaction {
         let before = state
+        let adaptive = AdaptiveActivityCadence.adjusts(action.id, in: state)
+        let firstMeaningfulUse = (!adaptive && !IncomeActivitySystem.includes(action.id)) || !state.usedActionThisAge(action.id)
+        AdaptiveActivityCadence.prepare(action.id, state: &state)
         let activeSystems = SystemRegistry.activeInstantSystems(for: action, in: state)
         var social = SocialReactivitySystem()
         let socialResolution = activeSystems.contains(.social) || activeSystems.contains(.personality)
             ? social.resolve(action: action, target: target, state: &state)
             : SocialActionResolution.hibernated(for: action)
 
-        let adjustedEffects = ActionCadenceSystem.adjusted(
-            effects(for: action, state: state), for: action.id, state: &state
-        )
-        _ = EffectResolutionSystem.apply(
+        let baseEffects = effects(for: action, state: state)
+        let adjustedEffects = adaptive
+            ? AdaptiveActivityCadence.adjusted(baseEffects, for: action.id, state: &state)
+            : ActionCadenceSystem.adjusted(baseEffects, for: action.id, state: &state)
+        let acceptedEffects = EffectResolutionSystem.apply(
             adjustedEffects,
             state: &state,
             financialPurpose: action.domain == .school ? .education : (action.domain == .health ? .medical : .optionalPurchase)
         )
+        if adaptive && !AthleteSystem.isPractice(action.id) { AdaptiveActivityCadence.record(acceptedEffects, state: &state) }
         if activeSystems.contains(.social) {
             social.createPartnerIfEligible(for: action, state: &state)
             _ = social.apply(socialResolution, state: &state)
@@ -1424,18 +1453,21 @@ enum InstantActionCoordinator {
         var npcEffect = socialResolution.npcEffect
         applyNPCFinance(&npcEffect, action: action, state: &state)
         _ = EffectResolutionSystem.apply(npcEffect, state: &state)
-        if activeSystems.contains(.influence) { InfluenceSystem.record(action: action, state: &state) }
-        PersonalitySystem.record(PersonalitySystem.developmentImpulse(action.resolvedPersonalityImpulse, for: state.personality), profile: &state.personality)
-        if TalentSystem.context(for: action, state: state) != nil { state.aggregates.talentUses += 1 }
+        if firstMeaningfulUse {
+            if activeSystems.contains(.influence) { InfluenceSystem.record(action: action, state: &state) }
+            PersonalitySystem.record(PersonalitySystem.developmentImpulse(action.resolvedPersonalityImpulse, for: state.personality), profile: &state.personality)
+            if TalentSystem.context(for: action, state: state) != nil { state.aggregates.talentUses += 1 }
+        }
         for rule in socialResolution.reactionRules {
             PersonalitySystem.record(rule.personalityImpulse, profile: &state.personality)
         }
         state.markActionUsed(action.id)
         SituationActionCoordinator.record(action: action.id, state: &state)
-        state.rememberDecisionSignal(PlayerDecisionSignalSystem.signal(for: action, state: state))
+        if firstMeaningfulUse { state.rememberDecisionSignal(PlayerDecisionSignalSystem.signal(for: action, state: state)) }
         if activeSystems.contains(.progression) { ProgressionSystem.resolve(action: action, state: &state) }
 
         let domain = resolveDomain(action: action, target: target, state: &state)
+        if let reason = domain.resolution.rejectionReason { return .rejected(reason) }
         let reactionPass = ReactionResolver.run(.action(action.id, target: target), state: &state)
         let deltas = DeltaSummary(
             school: state.stats.school - before.stats.school,
@@ -1455,20 +1487,32 @@ enum InstantActionCoordinator {
         let personality = [narrative.personalityContext, TalentSystem.context(for: action, state: state)]
             .compactMap { $0 }
             .joined(separator: " · ")
-        return InstantActionResolution(
+        let cadenceNote: String? = if adaptive || IncomeActivitySystem.includes(action.id) {
+            switch AdaptiveActivityCadence.status(for: action.id, in: state) {
+            case .enough: "Enough for this year."
+            case .slowing: "Further practice is less rewarding."
+            default: nil
+            }
+        } else { nil }
+        return .completed(InstantActionResolution(
             headline: domain.resolution.headline ?? InstantMomentPolicy.headline(for: action.id) ?? socialResolution.headline,
-            detail: ([domain.resolution.detail ?? narrative.detail] + reactionPass.visibleLines).joined(separator: " "),
+            detail: ([domain.resolution.detail ?? narrative.detail] + reactionPass.visibleLines + [cadenceNote].compactMap { $0 }).joined(separator: " "),
             deltas: deltas,
             reactionNote: combinedReactionNote.isEmpty ? nil : combinedReactionNote,
             personalityContext: personality.isEmpty ? nil : personality,
             recoveryNote: recovery,
             pendingEvent: domain.pendingEvent,
             impacts: reactionPass.impact.map { [$0] } ?? []
-        )
+        ))
     }
 
     static func effects(for action: DomainAction, state: LifeState) -> EffectRange {
         var effects = TalentSystem.modifiedEffects(for: action, state: state)
+        // The registry exposes the campaign cost for previews and availability.
+        // Politics validates entry and settles that cost in its own transaction.
+        if action.cashSettlement == .domainOwned {
+            effects.cash = 0...0
+        }
         if action.domainEffects?.finance == .creditExtraWork || action.domainEffects?.finance == .creditSideHustle {
             effects.cash = 0...0
         }
@@ -1555,6 +1599,19 @@ enum EventChoiceCoordinator {
     }
 
     static func resolve(choice: EventChoice, event: PresentedEvent, state: inout LifeState) -> Resolution {
+        if let decision = choice.connectedStory {
+            ConnectedStorySystem.apply(decision, choice: choice.id, state: &state)
+        }
+        choice.domainAdjustment?.apply(to: &state)
+        if let decision = choice.storyDecision {
+            StoryArcSystem.apply(decision, state: &state)
+        }
+        if let adjustment = choice.careerAdjustment, state.career.level.isEmployed {
+            CareerSystem.applyStoryAdjustment(adjustment, state: &state)
+        }
+        if let care = choice.familyCareAdjustment {
+            FamilySystem.applyStoryCareLoad(care, state: &state)
+        }
         if let effort = choice.decisionEffort {
             BurnoutSystem.recordDecision(effort.points, domain: effort.domain, label: "event:\(event.id):\(choice.id.rawValue)", state: &state)
         }
@@ -1705,7 +1762,325 @@ enum EventChoiceCoordinator {
     }
 }
 
+struct YearlyCoreResolution {
+    let plugins: YearlyDomainRegistry
+    let plan: YearlySystemPlan
+    let world: WorldYearOutcome
+    let education: EducationYearOutcome
+    let progression: ProgressionOutcome
+    let career: SystemYearDeltas
+    let venture: VentureYearOutcome?
+    let property: PropertyYearPreparation
+    let prison: PrisonYearOutcome
+    let foreclosedCount: Int
+    let baseDeltas: DeltaSummary
+    let bullets: [String]
+}
+
+struct YearlyPressureResolution {
+    let deltas: DeltaSummary
+    let financialCrisis: Bool
+    let healthCrisis: Bool
+    let mortality: MortalityOutcome
+    let bullets: [String]
+}
+
+struct YearlySocialResolution {
+    let partner: PartnerYearResolution
+    let family: FamilyAppraisalResolution
+    let deltas: DeltaSummary
+    let snapshot: YearInfluenceSnapshot
+    let focus: String?
+    let bullets: [String]
+}
+
 enum YearlyTickCoordinator {
+    /// Recovery, NPC reactions and mortality follow the core settlement.
+    static func resolvePressure(
+        state: inout LifeState, start: LifeState, core: YearlyCoreResolution
+    ) -> YearlyPressureResolution {
+        let yearStartState = start
+        var bullets = core.bullets
+        var plugins = YearlyPluginResults()
+        // Recovery windows
+        let financialCrisis = core.plan.runs(.finance) && FinanceSystem.openFinancialRecoveryIfNeeded(state: &state)
+        let healthCrisis = HealthSystem.openHealthRecoveryIfNeeded(state: &state)
+        let resolvedSignals = LifeSignalSystem.detect(
+            before: yearStartState,
+            after: state,
+            careerMilestone: core.career.milestoneHeadline,
+            educationMilestone: core.education.milestoneHeadline,
+            financialCrisis: financialCrisis,
+            healthCrisis: healthCrisis,
+            foreclosedCount: core.foreclosedCount
+        )
+        // A player's most recent decision is causal context for this tick.
+        // It is deliberately short-lived: older decisions remain in memory
+        // for variety and history, but do not keep re-triggering reactions.
+        let recentDecisions = state.recentDecisionSignals.filter {
+            $0.age >= yearStartState.character.age && $0.age <= state.character.age
+        }
+        let lifeSignals = (recentDecisions + resolvedSignals).sorted {
+            if $0.magnitude == $1.magnitude { return $0.sourceHeadline < $1.sourceHeadline }
+            return $0.magnitude > $1.magnitude
+        }
+        let cast = core.plan.runs(.cast)
+            ? DynamicCastSystem.resolveYear(state: &state, signals: lifeSignals)
+            : CastYearResolution()
+        bullets += cast.bullets
+        plugins.run(.cast, registry: core.plugins, state: &state, world: core.world.modifiers)
+
+        // Mortality hibernates until late life (after health drift).
+        let mortality = core.plan.runs(.mortality)
+            ? MortalitySystem.evaluate(state: &state)
+            : MortalityOutcome(pressure: .stable)
+        if !mortality.died {
+            plugins.run(.mortality, registry: core.plugins, state: &state, world: core.world.modifiers)
+        }
+        bullets += plugins.bullets
+        if let warning = mortality.warning {
+            bullets.append(warning)
+        }
+
+        return YearlyPressureResolution(
+            deltas: plugins.deltas, financialCrisis: financialCrisis, healthCrisis: healthCrisis,
+            mortality: mortality, bullets: bullets
+        )
+    }
+
+    /// Runs only for a surviving life and closes the influence ledger first.
+    static func resolveSocial(
+        state: inout LifeState, core: YearlyCoreResolution, baseDeltas: DeltaSummary, bullets initialBullets: [String]
+    ) -> YearlySocialResolution {
+        var bullets = initialBullets
+        // Influence is core. Social resolution only wakes for known people.
+        let closedSnapshot = InfluenceSystem.closeYear(state: &state)
+        var plugins = YearlyPluginResults()
+        plugins.run(.influence, registry: core.plugins, state: &state, world: core.world.modifiers)
+        let partnerResolution = YearlyTickCoordinator.resolveRelationship(
+            state: &state,
+            baseDeltas: baseDeltas + plugins.deltas,
+            snapshot: closedSnapshot,
+            isActive: core.plan.runs(.social)
+        )
+        plugins.run(.social, registry: core.plugins, state: &state, world: core.world.modifiers)
+        let familyAppraisal = FamilyAppraisalSystem.resolveYear(
+            state: &state,
+            snapshot: closedSnapshot
+        )
+        plugins.run(.familyAppraisal, registry: core.plugins, state: &state, world: core.world.modifiers)
+        state.momentum.absorb(snapshot: closedSnapshot)
+        // Resolve burnout after all annual relationship and family reactions so
+        // the current year's actual support or conflict is reflected.
+        let burnoutResolution = BurnoutSystem.resolveYear(state: &state, venture: core.venture, activeSystems: core.plan.activeSystems)
+        plugins.run(.burnout, registry: core.plugins, state: &state, world: core.world.modifiers)
+        let yearDeltas = baseDeltas + partnerResolution.deltas + plugins.deltas
+        bullets += plugins.bullets
+        let snapshot = closedSnapshot
+        let focus = InfluenceSystem.focusNote(for: snapshot)
+        bullets += familyAppraisal.bullets
+
+        if burnoutResolution.annualChange != 0 {
+            bullets.append("Burnout \(burnoutResolution.annualChange > 0 ? "+" : "")\(burnoutResolution.annualChange)")
+        }
+        return YearlySocialResolution(
+            partner: partnerResolution, family: familyAppraisal, deltas: yearDeltas,
+            snapshot: snapshot, focus: focus, bullets: bullets
+        )
+    }
+
+    /// Advances one year through the ordered domain handoffs. The caller owns
+    /// presentation and persistence after the simulation has resolved.
+    static func resolveCore(state: inout LifeState, plugins registry: YearlyDomainRegistry = .live) -> YearlyCoreResolution {
+        state.character.age += 1
+        if !state.flags.seenAgeUpHint { state.flags.seenAgeUpHint = true }
+        let reactionMaturityBullets = ReactionResolver.matureYear(state: &state)
+
+        // Sovereign systems (order matters)
+        let plan = SystemRegistry.yearlyPlan(in: state)
+        let world = WorldSystem.resolveYear(world: &state.world, age: state.character.age)
+        var plugins = YearlyPluginResults()
+        plugins.run(.world, registry: registry, state: &state, world: world.modifiers)
+        var education = EducationSystem.resolveYear(state: &state)
+        LifeThreadSystem.open(education.consequences, state: &state)
+        let educationDeltas = EffectResolutionSystem.apply(education.deltas, state: &state)
+        var schoolTransitionDeltas = DeltaSummary()
+        if let transition = education.graduationTransition {
+            CareerSystem.applySchoolTransition(transition.career, state: &state)
+            schoolTransitionDeltas = FinanceSystem.applySchoolTransition(transition.finance, state: &state)
+        }
+        plugins.run(.education, registry: registry, state: &state, world: world.modifiers)
+        let athleteYear = plan.runs(.athlete)
+            ? AthleteSystem.resolveYear(state: &state)
+            : AthleteYearOutcome()
+        let athleteDeltas = EffectResolutionSystem.apply(athleteYear.deltas, state: &state)
+        if let graduationNote = athleteYear.graduationNote {
+            education.milestoneDetail = [education.milestoneDetail, graduationNote]
+                .compactMap { $0 }
+                .joined(separator: " ")
+        }
+        plugins.run(.athlete, registry: registry, state: &state, world: world.modifiers)
+        let progression = ProgressionSystem.resolveYear(state: &state)
+        let progressionDeltas = EffectResolutionSystem.apply(progression.deltas, state: &state)
+
+        plugins.run(.progression, registry: registry, state: &state, world: world.modifiers)
+        let career = YearlyTickCoordinator.resolveCareer(state: &state, world: world.modifiers, isActive: plan.runs(.career))
+        LifeThreadSystem.open(career.consequences, state: &state)
+        let careerDeltas = EffectResolutionSystem.apply(career.deltas, state: &state)
+        plugins.run(.career, registry: registry, state: &state, world: world.modifiers)
+        let ventureYear: VentureYearOutcome? = {
+            guard plan.runs(.enterprise) else { return nil }
+            let outcome = VentureSystem.advanceIfActive(in: &state, policy: world.modifiers)
+            if let outcome {
+                HealthSystem.applyVentureImpact(outcome, state: &state)
+                RelationshipSystem.applyReaction(bondDelta: outcome.relationship, state: &state)
+                if outcome.ownerDraw > 0 {
+                    _ = FinanceSystem.transact(
+                        .init(amount: outcome.ownerDraw, purpose: .workEarnings, incomeSource: .enterprise),
+                        state: &state
+                    )
+                }
+            }
+            return outcome
+        }()
+        let electronicsYear: ConsumerElectronicsSystem.YearOutcome? = plan.runs(.enterprise)
+            ? ConsumerElectronicsSystem.resolveYear(state: &state)
+            : nil
+        let founderYear: FounderYearOutcome? = plan.runs(.enterprise)
+            ? FounderSystem.resolveYear(state: &state)
+            : nil
+        let creativeProjectsYear: String? = plan.runs(.enterprise)
+            ? CreativeProjectSystem.advanceYear(state: &state)
+            : nil
+        if let founderYear {
+            _ = EffectResolutionSystem.apply(DeltaSummary(love: founderYear.relationship, health: founderYear.health), state: &state)
+            if founderYear.cash != 0 {
+                _ = FinanceSystem.transact(.init(amount: founderYear.cash, purpose: founderYear.cash > 0 ? .workEarnings : .optionalPurchase, incomeSource: founderYear.cash > 0 ? .enterprise : nil), state: &state)
+            }
+        }
+        plugins.run(.enterprise, registry: registry, state: &state, world: world.modifiers)
+        let criminalLegalYear = CriminalLegalSystem.resolveYear(state: &state)
+        CrimeSystem.applyLegalImpact(criminalLegalYear.enterpriseImpact, state: &state)
+        LifeThreadSystem.open(criminalLegalYear.consequences, state: &state)
+
+        plugins.run(.criminalLegal, registry: registry, state: &state, world: world.modifiers)
+        var propertyPreparation = plan.runs(.propertyPreparation)
+            ? AssetSystem.prepareYear(assets: &state.assets, world: world.modifiers, age: state.character.age)
+            : PropertyYearPreparation(
+                financialSnapshot: AssetSystem.financialSnapshot(assets: state.assets, world: world.modifiers),
+                outcome: AssetYearOutcome(),
+                event: nil
+            )
+        plugins.run(.propertyPreparation, registry: registry, state: &state, world: world.modifiers)
+        let assetSnapshot = propertyPreparation.financialSnapshot
+        let finance = plan.runs(.finance)
+            ? FinanceSystem.yearlySettlement(
+                state: &state,
+                world: world.modifiers,
+                assets: assetSnapshot
+            )
+            : SystemYearDeltas()
+        LifeThreadSystem.open(finance.consequences, state: &state)
+        plugins.run(.finance, registry: registry, state: &state, world: world.modifiers)
+        let assetYear: AssetYearOutcome
+        if plan.runs(.propertySettlement, in: state) {
+            assetYear = AssetSystem.finalizeYear(
+                assets: &state.assets,
+                receipts: finance.mortgageReceipts,
+                age: state.character.age
+            )
+            FinanceSystem.applyPropertySettlement(assetYear, state: &state)
+            LifeThreadSystem.open(assetYear.consequences, state: &state)
+        } else {
+            assetYear = AssetYearOutcome()
+        }
+        plugins.run(.propertySettlement, registry: registry, state: &state, world: world.modifiers)
+        propertyPreparation.outcome.bullets += assetYear.bullets
+        propertyPreparation.outcome.notes += assetYear.notes
+        propertyPreparation.outcome.newlyDelinquent = propertyPreparation.outcome.newlyDelinquent || assetYear.newlyDelinquent
+        propertyPreparation.outcome.foreclosedCount += assetYear.foreclosedCount
+        propertyPreparation.outcome.consequences += assetYear.consequences
+        let combinedAssetYear = propertyPreparation.outcome
+        let legalYear: LegalYearOutcome
+        if plan.runs(.legal) {
+            let exposure = AssetSystem.firearmExposure(assets: state.assets, legal: state.legal)
+            legalYear = LegalSystem.resolveYear(
+                legal: &state.legal,
+                exposure: exposure,
+                age: state.character.age
+            )
+            if let ownershipID = legalYear.confiscatedOwnershipID {
+                _ = AssetSystem.confiscate(ownershipID: ownershipID, assets: &state.assets, age: state.character.age)
+            }
+            if legalYear.completedSupervision {
+                LifeThreadSystem.stabilize(kind: .legalTrouble, amount: 6, state: &state)
+            }
+            LifeThreadSystem.open(legalYear.consequences, state: &state)
+        } else {
+            legalYear = LegalYearOutcome()
+        }
+        plugins.run(.legal, registry: registry, state: &state, world: world.modifiers)
+        let prisonYear: PrisonYearOutcome
+        if plan.runs(.prison) {
+            let servedYear = state.prison.isIncarcerated
+            prisonYear = PrisonSystem.resolveYear(state: &state)
+            if servedYear { state.aggregates.prisonYearsServed += 1 }
+            LifeThreadSystem.open(prisonYear.consequences, state: &state)
+            if prisonYear.partnerBondDelta != 0 {
+                RelationshipSystem.applyReaction(bondDelta: prisonYear.partnerBondDelta, state: &state)
+            }
+            FamilySystem.applyPrisonImpact(prisonYear, state: &state)
+            _ = EffectResolutionSystem.apply(
+                DeltaSummary(cash: prisonYear.cashDelta, health: prisonYear.healthDelta),
+                state: &state,
+                financialPurpose: .household
+            )
+        } else {
+            prisonYear = PrisonYearOutcome()
+        }
+        plugins.run(.prison, registry: registry, state: &state, world: world.modifiers)
+        let health = HealthSystem.yearlyDrift(state: &state, world: world.modifiers)
+        if let healthConsequence = ConditionHealthSystem.discoverIfNeeded(state: &state, world: world.modifiers) {
+            LifeThreadSystem.open([healthConsequence], state: &state)
+        }
+        var conditions = ConditionHealthSystem.resolveYear(state: &state, world: world.modifiers)
+        LifeThreadSystem.open(conditions.consequences, state: &state)
+        if let medicalImpact = conditions.medicalImpact {
+            let charge = FinanceSystem.applyMedicalImpact(
+                medicalImpact,
+                state: &state,
+                world: world.modifiers
+            )
+            conditions.bullets.append("Medical debt +$\(charge)")
+        }
+        plugins.run(.health, registry: registry, state: &state, world: world.modifiers)
+        let family = FamilySystem.resolveYear(state: &state)
+        LifeThreadSystem.open(family.consequences, state: &state)
+        let familyDeltas = EffectResolutionSystem.apply(family.deltas, state: &state)
+        plugins.run(.family, registry: registry, state: &state, world: world.modifiers)
+        let threads = LifeThreadSystem.resolveYear(state: &state)
+        plugins.run(.threads, registry: registry, state: &state, world: world.modifiers)
+        plugins.run(.personality, registry: registry, state: &state, world: world.modifiers)
+        state.aggregates.observe(netWorth: state.netWorth, age: state.character.age)
+        state.clamp()
+
+        let baseDeltas = finance.deltas + health.deltas + conditions.deltas + educationDeltas + athleteDeltas + schoolTransitionDeltas + progressionDeltas + careerDeltas + familyDeltas + plugins.deltas
+        var bullets = ["Age \(state.character.age)", "Stage \(state.lifeStage.title)"]
+            + education.bullets + athleteYear.bullets + finance.bullets + combinedAssetYear.bullets + legalYear.bullets + criminalLegalYear.bullets + prisonYear.bullets + health.bullets + progression.bullets + career.bullets + family.bullets + conditions.bullets + threads.bullets
+        bullets += reactionMaturityBullets + plugins.bullets
+        if let electronicsYear { bullets.append("Electronics portfolio closed: \(electronicsYear.detail) · net $\(electronicsYear.totalProfit)") }
+        if let founderYear { bullets.append("\(founderYear.headline): \(founderYear.detail)") }
+        if let creativeProjectsYear { bullets.append(creativeProjectsYear) }
+        if let ventureYear { bullets.append("\(ventureYear.headline): \(ventureYear.detail)") }
+
+        return YearlyCoreResolution(
+            plugins: registry, plan: plan, world: world, education: education, progression: progression,
+            career: career, venture: ventureYear, property: propertyPreparation,
+            prison: prisonYear, foreclosedCount: combinedAssetYear.foreclosedCount,
+            baseDeltas: baseDeltas, bullets: bullets
+        )
+    }
+
     static func resolveCareer(state: inout LifeState, world: WorldModifierSnapshot, isActive: Bool) -> SystemYearDeltas {
         guard isActive else { return SystemYearDeltas() }
         var result = CareerSystem.resolveYear(state: &state, world: world)

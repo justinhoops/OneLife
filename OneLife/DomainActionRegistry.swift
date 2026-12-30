@@ -74,7 +74,7 @@ enum DomainActionRegistry {
             influence: InfluenceVector(work: 2, risk: 1),
             text: "You took one more round of reps after the others left.",
             requirements: Requirement(requiresSchool: true, allowedStages: [.adolescence], values: [.athleteParticipation(true)]),
-            tags: ["Form+", "Injury risk"],
+            tags: ["Skill+", "Injury risk"],
             beat: "The gym empties. You ask for one more set.",
             category: .education,
             domainEffects: DomainActionEffects(athlete: .extraPractice)
@@ -96,7 +96,7 @@ enum DomainActionRegistry {
             influence: InfluenceVector(work: 2, risk: 2),
             text: "The extra work may help you hold your place. It also takes recovery time.",
             requirements: Requirement(requiresSchool: true, allowedStages: [.adolescence], values: [.athleteParticipation(true)]),
-            tags: ["Durability+", "Injury risk"],
+            tags: ["Skill+", "Injury risk"],
             beat: "Progress is quiet until the next hard season asks for it.",
             category: .education,
             domainEffects: DomainActionEffects(athlete: .strengthWork)
@@ -187,11 +187,11 @@ enum DomainActionRegistry {
             beat: "A coffee. A follow-up. A door that is not closed."
         ),
         action(
-            .sideHustle, .school, "Side hustle", "Commit nights to side work this year; taxes are withheld.",
+            .sideHustle, .school, "Side hustle", "Take paid work outside your main occupation; taxes are withheld.",
             cash: EconomyPolicy.actionQuote(.sideHustle), play: -2 ... -1, health: -3 ... -1, rep: 0...1,
             influence: InfluenceVector(work: 2, risk: 2),
-            text: "You sell hours the day job does not own.",
-            requirements: Requirement(requiresLeftSchool: true, allowedStages: [.launch, .build, .pressure]),
+            text: "You complete a paid commitment on your own time.",
+            requirements: Requirement(minimumAge: 18, allowedStages: [.launch, .build, .pressure]),
             tags: ["Cash+", "Health−"],
             beat: "Invoice sent. Sleep postponed.",
             domainEffects: DomainActionEffects(finance: .creditSideHustle)
@@ -239,7 +239,7 @@ enum DomainActionRegistry {
         ),
         // Cash — static core
         action(
-            .workShift, .cash, "Work extra hours", "Commit extra hours this year for 5% of annual base pay, before tax.",
+            .workShift, .cash, "Work extra hours", "Commit extra hours for income based on annual pay and available time.",
             cash: EconomyPolicy.actionQuote(.workShift), health: -2 ... -1, rep: 0...1,
             influence: InfluenceVector(work: 3),
             text: "You sustained extra hours across the working year.",
@@ -459,7 +459,7 @@ enum DomainActionRegistry {
         action(.takePartTimeWork, .cash, "Move to part-time", "Trade income and progression speed for room elsewhere in life.", influence: InfluenceVector(family: 1, stability: 2), text: "You made work smaller on purpose.", requirements: Requirement(minimumAge: 18, values: [.careerLevels([.entry, .established, .senior]), .careerClass(.normal)]), tags: ["Part-time", "Income−", "Burnout−"], category: .career, domainEffects: DomainActionEffects(career: .partTime)),
         action(.pursueSpecialCareer, .cash, "Enter a Special career", "Turn a proven record or rare talent into a higher-variance career.", influence: InfluenceVector(work: 3, risk: 2), text: "The opening existed because your earlier work made it plausible.", requirements: Requirement(values: [.specialCareerEligible]), tags: ["Special", "Earned gate", "Risk"], category: .career, domainEffects: DomainActionEffects(career: .enterSpecial)),
         action(.pursuePerformanceCareer, .cash, "Enter performance", "Turn an arts record into a life on stage and screen.", influence: InfluenceVector(work: 3, risk: 2), text: "The arts record became the career.", requirements: Requirement(values: [.performanceCareerEligible]), tags: ["Special", "Performance"], category: .career, domainEffects: DomainActionEffects(career: .enterPerformance)),
-        action(.pursuePoliticalCareer, .cash, "Run for city council", "Put your credentials, reputation, and campaign capital behind a local race.", cash: (-15_000)...(-15_000), influence: InfluenceVector(work: 3, risk: 3), text: "Your public record and campaign resources earned a place on the ballot.", requirements: Requirement(values: [.politicalCareerEligible]), tags: ["Politics", "Campaign", "Risk"], category: .career, domainEffects: DomainActionEffects(career: .enterPolitics)),
+        action(.pursuePoliticalCareer, .cash, "Run for city council", "Put your credentials, reputation, and campaign capital behind a local race.", cash: (-PoliticsSystem.entryCampaignCost)...(-PoliticsSystem.entryCampaignCost), influence: InfluenceVector(work: 3, risk: 3), text: "Your public record and campaign resources earned a place on the ballot.", requirements: Requirement(values: [.politicalCareerEligible]), tags: ["Politics", "Campaign", "Risk"], category: .career, domainEffects: DomainActionEffects(career: .enterPolitics), cashSettlement: .domainOwned),
         action(.workPoliticalDistrict, .cash, "Work the district", "Spend time with constituents and the people who can move a local vote.", influence: InfluenceVector(work: 2, stability: 1), text: "You walked the district and made the next vote easier to count.", requirements: Requirement(values: [.politicalOffice(.cityCouncil)]), tags: ["Politics", "Council"], category: .career, isStaticCore: false, contextualOnly: true, domainEffects: DomainActionEffects(career: .workPoliticalDistrict)),
         action(.holdCityBriefing, .cash, "Hold a city hall briefing", "Spend coalition support or cash to steady approval and cool a scandal.", influence: InfluenceVector(work: 2, stability: 2), text: "You used the room to steady the story coming out of city hall.", requirements: Requirement(values: [.politicalOffice(.mayor)]), tags: ["Politics", "Mayor"], category: .career, isStaticCore: false, contextualOnly: true, domainEffects: DomainActionEffects(career: .holdCityBriefing)),
         action(.statewideMediaTour, .cash, "Take a statewide media tour", "Build a national profile and donor network. The scrutiny comes with you.", influence: InfluenceVector(work: 3, risk: 2), text: "You took the record outside the capital and the cameras followed.", requirements: Requirement(values: [.politicalOffice(.governor)]), tags: ["Politics", "Governor"], category: .career, isStaticCore: false, contextualOnly: true, domainEffects: DomainActionEffects(career: .statewideMediaTour)),
@@ -633,7 +633,8 @@ enum DomainActionRegistry {
         isStaticCore: Bool = true,
         contextualOnly: Bool = false,
         personalityImpulse: PersonalityImpulse? = nil,
-        domainEffects: DomainActionEffects? = nil
+        domainEffects: DomainActionEffects? = nil,
+        cashSettlement: ActionCashSettlement? = nil
     ) -> DomainAction {
         DomainAction(
             id: id,
@@ -651,7 +652,7 @@ enum DomainActionRegistry {
                 looks: looks,
                 rep: rep,
                 gainsPartner: id == .goOnDate,
-                gainsJob: id == .applyForBetterWork || id == .sideHustle
+                gainsJob: id == .applyForBetterWork
             ),
             influence: influence,
             partnerEffect: partnerEffect,
@@ -665,6 +666,7 @@ enum DomainActionRegistry {
             npcPersonalityBranches: npcBranches,
             personalityImpulse: personalityImpulse,
             domainEffects: domainEffects,
+            cashSettlement: cashSettlement,
             decisionEffort: burnoutEffort(for: id, domain: domain, category: category ?? defaultCategory(for: domain))
         )
     }
@@ -710,5 +712,126 @@ enum DomainActionRegistry {
 
     private static func npcBranch(_ id: String, _ role: NPCRole, _ flags: [NPCFlag], school: Int = 0, cash: Int = 0, love: Int = 0, play: Int = 0, health: Int = 0, rep: Int = 0, rapport: Int, headline: String, narrative: String, hint: String) -> NPCPersonalityBranch {
         NPCPersonalityBranch(id: id, role: role, requiredFlags: flags, modifier: EffectRange(school: school...school, cash: cash...cash, love: love...love, play: play...play, health: health...health, rep: rep...rep), rapportDelta: rapport, headline: headline, narrative: narrative, previewHint: hint)
+    }
+}
+
+// MARK: - Activities discovery (presentation only)
+
+enum ActivityCategory: String, CaseIterable, Identifiable {
+    case leisure, social, crime, wellness, creative, learning, income, prison
+
+    var id: String { rawValue }
+    var title: String {
+        switch self {
+        case .leisure: "Leisure"
+        case .social: "Social life"
+        case .crime: "Crime & trouble"
+        case .wellness: "Fitness & wellness"
+        case .creative: "Creative projects"
+        case .learning: "Learning & skills"
+        case .income: "Side income"
+        case .prison: "Prison life"
+        }
+    }
+    var symbol: String {
+        switch self {
+        case .leisure: "gamecontroller.fill"
+        case .social: "person.2.fill"
+        case .crime: "fingerprint"
+        case .wellness: "figure.run"
+        case .creative: "paintpalette.fill"
+        case .learning: "book.fill"
+        case .income: "banknote.fill"
+        case .prison: "lock.fill"
+        }
+    }
+}
+
+enum ActivityRoute: Hashable, Identifiable {
+    case registered(ActionID)
+    case criminalDetail, creativeDetail, prisonDetail
+
+    var id: String {
+        switch self {
+        case .registered(let action): action.rawValue
+        case .criminalDetail: "criminal-detail"
+        case .creativeDetail: "creative-detail"
+        case .prisonDetail: "prison-detail"
+        }
+    }
+
+    var title: String {
+        switch self {
+        case .registered(let id): DomainActionRegistry.action(for: id).name
+        case .criminalDetail: "Criminal activities & legal cases"
+        case .creativeDetail: "Develop & release projects"
+        case .prisonDetail: "Prison activities"
+        }
+    }
+
+    /// Only translates UI context; the simulator remains the authority on
+    /// eligibility, state changes, and the action's existing repeat allowance.
+    func request(focus: PersonReference? = nil) -> ActionRequest? {
+        guard case .registered(let id) = self else { return nil }
+        let target: PersonReference? = switch (id, focus) {
+        case (.reachOut, .some(.partner)), (.goOnDate, .some(.partner)),
+             (.seeFriends, .some(.partner)), (.familyDinner, .some(.partner)),
+             (.party, .some(.partner)): .partner
+        case (.reachOut, .some(.cast)), (.seeFriends, .some(.cast)): focus
+        default: nil
+        }
+        return .registered(id, target: target)
+    }
+}
+
+struct ActivityCategoryPage: Identifiable, Equatable {
+    let category: ActivityCategory
+    let routes: [ActivityRoute]
+    var id: String { category.id }
+}
+
+/// Explicit cross-domain discovery catalog. No new action IDs, costs, skill
+/// state, or routing-specific settlement. Only chapter-relevant populated pages
+/// are surfaced; unaffordable or spent actions retain their canonical locks.
+enum ActivityCatalog {
+    static func pages(in state: LifeState) -> [ActivityCategoryPage] {
+        guard !state.isGameOver else { return [] }
+        if state.prison.isIncarcerated {
+            return [.init(category: .prison, routes: [.prisonDetail])]
+        }
+        if let recovery = state.recovery {
+            guard recovery.kind == .health else { return [] }
+            let routes = routes(in: .wellness, state: state).filter {
+                guard case .registered(let id) = $0 else { return false }
+                return [.exercise, .rest, .seekCare, .preventiveCare, .buildHealthyRoutine].contains(id)
+            }
+            return routes.isEmpty ? [] : [.init(category: .wellness, routes: routes)]
+        }
+        return ActivityCategory.allCases.compactMap { category in
+            let routes = routes(in: category, state: state)
+            return routes.isEmpty ? nil : ActivityCategoryPage(category: category, routes: routes)
+        }
+    }
+
+    private static func routes(in category: ActivityCategory, state: LifeState) -> [ActivityRoute] {
+        let ids: [ActionID]
+        switch category {
+        case .leisure: ids = [.pursueHobby, .quietNight]
+        case .social: ids = [.seeFriends, .party, .familyDinner, .reachOut, .goOnDate, .findYourPeople, .joinClub]
+        case .wellness: ids = [.exercise, .rest, .buildHealthyRoutine, .trainHard, .seekCare, .preventiveCare, .chooseSchoolSport, .extraPractice, .strengthWork, .protectAthleteBody]
+        case .learning: ids = [.study, .attendClass, .focusGrades, .commitActivity, .skillCourse, .developSkill, .pursueCertification, .filmStudy, .applyToCollege, .returnToEducation, .networkContacts]
+        case .income: ids = [.sideHustle] + (state.career.level.isEmployed ? [.workShift, .acceptOvertime] : [])
+        case .creative:
+            return CreativeProjectKind.allCases.contains { CreativeProjectSystem.careerSupports($0, in: state) } ? [.creativeDetail] : []
+        case .crime:
+            return state.character.age >= 14 || !state.legal.cases.isEmpty ? [.criminalDetail] : []
+        case .prison: return []
+        }
+        return ids.compactMap { id in
+            let action = DomainActionRegistry.action(for: id)
+            guard !action.isContextualOnly, action.requirements.isRelevant(in: state),
+                  state.lifeStage != .adolescence || DomainActionRegistry.isAdolescenceRelevant(action) else { return nil }
+            return .registered(id)
+        }
     }
 }

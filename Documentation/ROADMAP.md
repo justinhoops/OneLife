@@ -6,6 +6,10 @@
 **Date:** July 11, 2026  
 **Status:** Base sandbox completion active; Founder E1 v1 implemented, validation pending
 
+## Activities expansion — December 30, 2026
+
+See [Activities expansion plan](Working/ACTIVITIES_EXPANSION_PLAN.md) for the category-first sandbox expansion and earmarked career backlog. [Phase 1 discovery](Working/ACTIVITIES_PHASE_1_DISCOVERY.md), [Phase 2 adaptive cadence pilot](Working/ACTIVITIES_PHASE_2_CADENCE.md), [Phase 3 durable practice pilot](Working/ACTIVITIES_PHASE_3_SKILL.md), and [Phase 4 consequential activities](Working/ACTIVITIES_PHASE_4_CONSEQUENCES.md) are implemented. Next: bounded career opportunities. Retain the release and verification gates below.
+
 ## High-level implementation sequence
 
 This is the canonical order for additions after the current economy work. A later phase does not begin merely because its model can be scaffolded; the prior phase must meet its exit gate first.

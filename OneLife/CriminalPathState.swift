@@ -1441,7 +1441,33 @@ enum CrimeSystem {
         max(0, amount * operation.payoutMultiplierPercent / 100 * approach.payoutMultiplierPercent / 100)
     }
 
-    static func executeSolo(operation: CrimeOperationType, state: inout LifeState) -> CrimeOperationResult {
+    /// Existing per-operation dates are also the shared annual attempt ledger.
+    static func soloAttemptsThisAge(state: LifeState) -> Int {
+        guard let path = state.career.criminalPath else { return 0 }
+        return soloOperations.filter { path.lastSoloCrimeAge[$0.rawValue] == state.character.age }.count
+    }
+
+    static func soloAvailability(_ operation: CrimeOperationType, state: LifeState) -> Availability {
+        guard !state.isGameOver, state.pendingEvent == nil else { return .locked("Finish the current moment first") }
+        guard state.recovery == nil else { return .locked("Stabilize your recovery first") }
+        guard !state.prison.isIncarcerated else { return .locked("Outside activities are unavailable in prison") }
+        guard state.character.age >= 14, soloOperations.contains(operation), canAccess(operation, state: state) else {
+            return .locked("Operation unavailable")
+        }
+        guard !CriminalLegalSystem.isCrimeRestricted(state: state) else { return .locked("Legal restrictions are active") }
+        guard soloAttemptsThisAge(state: state) < 3 else { return .locked("Enough attempts for this year — Age Up to refresh") }
+        guard state.career.criminalPath?.lastSoloCrimeAge[operation.rawValue] != state.character.age else {
+            return .locked("Already attempted this year")
+        }
+        let definition = CrimeOperationDefinition.definition(for: operation)
+        guard state.cash >= max(definition.successCashCost, definition.failureCashCost) else {
+            return .locked("Insufficient funds for the attempt")
+        }
+        return .available
+    }
+
+    static func executeSolo(operation: CrimeOperationType, state: inout LifeState) -> CrimeOperationResult? {
+        guard soloAvailability(operation, state: state) == .available else { return nil }
         var path = ensurePath(state: &state)
         var plan = path.plans.first { $0.operation == operation && $0.assignments.isEmpty } ?? CrimePlan(id: "solo-\(operation.rawValue)", operation: operation)
         plan.kitID = path.soloKitID
