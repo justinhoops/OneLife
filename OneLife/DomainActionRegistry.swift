@@ -420,6 +420,7 @@ enum DomainActionRegistry {
         action(.chooseOfficeAdministrator, .cash, "Choose office administration", "Keep organizations moving from the inside.", influence: InfluenceVector(work: 2), text: "You chose the work that makes other work possible.", requirements: Requirement(values: [.careerTrack(.office), .careerOccupationNotChosen]), tags: ["Occupation", "Office"], category: .career, domainEffects: DomainActionEffects(career: .chooseOfficeAdministrator)),
         action(.chooseAccountant, .cash, "Choose accounting", "Build a career around precision, trust, and numbers.", influence: InfluenceVector(work: 2, stability: 1), text: "You chose a profession where small errors have long shadows.", requirements: Requirement(values: [.careerTrack(.office), .careerOccupationNotChosen]), tags: ["Occupation", "Office"], category: .career, domainEffects: DomainActionEffects(career: .chooseAccountant)),
         action(.chooseHumanResourcesSpecialist, .cash, "Choose human resources", "Manage the people inside the organization.", influence: InfluenceVector(work: 2, family: 1), text: "You chose work built around other people's working lives.", requirements: Requirement(values: [.careerTrack(.office), .careerOccupationNotChosen]), tags: ["Occupation", "Office"], category: .career, domainEffects: DomainActionEffects(career: .chooseHumanResourcesSpecialist)),
+        action(.chooseEngineer, .cash, "Become an engineer", "Design and test systems for industry.", influence: InfluenceVector(work: 2), text: "You chose to pursue engineering.", requirements: Requirement(values: [.careerTrack(.office), .careerOccupationNotChosen]), tags: ["Occupation", "Office"], category: .career, domainEffects: DomainActionEffects(career: .chooseEngineer)),
         action(.chooseSalesRepresentative, .cash, "Choose sales", "Turn relationships and persuasion into a living.", influence: InfluenceVector(work: 2, risk: 1), text: "You chose a career where every month asks you to begin again.", requirements: Requirement(values: [.careerTrack(.office), .careerOccupationNotChosen]), tags: ["Occupation", "Office"], category: .career, domainEffects: DomainActionEffects(career: .chooseSalesRepresentative)),
         action(.chooseElectrician, .cash, "Become an electrician", "Build practical skill people need to trust.", influence: InfluenceVector(work: 2, stability: 1), text: "You chose work where the answer has to hold when the power comes back on.", requirements: Requirement(values: [.careerTrack(.trades), .careerOccupationNotChosen]), tags: ["Occupation", "Trades"], category: .career, domainEffects: DomainActionEffects(career: .chooseElectrician)),
         action(.choosePlumber, .cash, "Become a plumber", "Solve urgent problems with durable skill.", influence: InfluenceVector(work: 2, stability: 1), text: "You chose work that rarely waits for a convenient day.", requirements: Requirement(values: [.careerTrack(.trades), .careerOccupationNotChosen]), tags: ["Occupation", "Trades"], category: .career, domainEffects: DomainActionEffects(career: .choosePlumber)),
@@ -432,6 +433,7 @@ enum DomainActionRegistry {
         action(.chooseDesigner, .cash, "Become a freelance designer", "Sell taste, judgment, and a point of view.", influence: InfluenceVector(work: 2, risk: 1), text: "You chose to make a living by turning a blank page into a client decision.", requirements: Requirement(values: [.careerTrack(.freelance), .careerOccupationNotChosen]), tags: ["Occupation", "Freelance"], category: .career, domainEffects: DomainActionEffects(career: .chooseDesigner)),
         action(.chooseDeveloper, .cash, "Become a freelance developer", "Build useful systems without a permanent desk.", influence: InfluenceVector(work: 2, risk: 1), text: "You chose to make a living wherever the next problem could be solved.", requirements: Requirement(values: [.careerTrack(.freelance), .careerOccupationNotChosen]), tags: ["Occupation", "Freelance"], category: .career, domainEffects: DomainActionEffects(career: .chooseDeveloper)),
         action(.chooseConsultant, .cash, "Become an independent consultant", "Turn experience into advice people will pay for.", influence: InfluenceVector(work: 2, risk: 2), text: "You chose a career where the product is what you notice before everyone else does.", requirements: Requirement(values: [.careerTrack(.freelance), .careerOccupationNotChosen]), tags: ["Occupation", "Freelance"], category: .career, domainEffects: DomainActionEffects(career: .chooseConsultant)),
+        action(.chooseActor, .cash, "Become an actor", "Audition for stage and screen roles.", influence: InfluenceVector(work: 2), text: "You chose to pursue acting.", requirements: Requirement(values: [.careerTrack(.freelance), .careerOccupationNotChosen]), tags: ["Occupation", "Freelance"], category: .career, domainEffects: DomainActionEffects(career: .chooseActor)),
         action(.chooseIndependentContractor, .cash, "Become an independent contractor", "Trade permanent structure for control over the next job.", influence: InfluenceVector(work: 2, risk: 2), text: "You chose independence with no promise that next month is booked.", requirements: Requirement(values: [.careerTrack(.freelance), .careerOccupationNotChosen]), tags: ["Occupation", "Freelance"], category: .career, domainEffects: DomainActionEffects(career: .chooseIndependentContractor)),
         action(.jobSearch, .cash, "Search for work", "Find a practical foothold.", influence: InfluenceVector(work: 2), text: "You made finding work the work.", requirements: Requirement(values: [.careerLevels([.unemployed]), .careerDirectionChosen]), tags: ["Career"], category: .career, personalityImpulse: PersonalityImpulse(drive: 2, adaptability: 2), domainEffects: DomainActionEffects(career: .search)),
         action(.changeCareer, .cash, "Change career", "Leave the known path and start again.", cash: EconomyPolicy.actionQuote(.changeCareer), influence: InfluenceVector(work: 2, risk: 2), text: "You traded seniority for another chance at fit.", requirements: Requirement(values: [.careerLevels([.entry, .established, .senior])]), tags: ["Pivot", "Risk"], category: .career, personalityImpulse: PersonalityImpulse(drive: 1, riskTolerance: 2, adaptability: 3), domainEffects: DomainActionEffects(career: .pivot)),
@@ -531,7 +533,7 @@ enum DomainActionRegistry {
         // Phase 2 — household finance and housing
         action(.payDebt, .cash, "Pay debt", "Move cash against the most urgent balance.", influence: InfluenceVector(stability: 3), text: "The balance got smaller; your margin did too.", requirements: Requirement(minimumCash: 1, values: [.hasDebt]), tags: ["Debt−"], category: .money, domainEffects: DomainActionEffects(finance: .payDebt)),
         action(.adjustRetirement, .cash, "Adjust retirement", "Cycle saving through 0%, 5%, 10%, and 15%.", influence: InfluenceVector(stability: 2), text: "You moved money from now toward later.", requirements: Requirement(values: [.employed]), tags: ["Retirement"], category: .money, domainEffects: DomainActionEffects(finance: .retirement)),
-        action(.buyHome, .cash, "Buy a home", "Use a down payment for stable housing.", influence: InfluenceVector(risk: 2, stability: 3), text: "You bought a place and a long obligation.", requirements: Requirement(minimumCash: 30000, values: [.housing([.renting]), .careerLevels([.entry, .established, .senior])]), tags: ["Equity", "Mortgage"], category: .housing, domainEffects: DomainActionEffects(finance: .buyHome)),
+        action(.buyHome, .cash, "Buy a home", "Use a down payment for stable housing.", influence: InfluenceVector(risk: 2, stability: 3), text: "You bought a place and a long obligation.", requirements: Requirement(values: [.housing([.renting]), .careerLevels([.entry, .established, .senior])]), tags: ["Equity", "Mortgage"], category: .housing, domainEffects: DomainActionEffects(finance: .buyHome)),
         action(.sellOrDownsize, .cash, "Sell / downsize", "Trade space and equity for breathing room.", influence: InfluenceVector(stability: 3), text: "You chose margin over square footage.", requirements: Requirement(values: [.housing([.owning, .delinquent])]), tags: ["Housing"], category: .housing, personalityImpulse: PersonalityImpulse(riskTolerance: -1, adaptability: 2), domainEffects: DomainActionEffects(finance: .sellOrDownsize)),
         // Phase 3 — relationship and family lifecycle
         action(.deepenCommitment, .love, "Commit", "Name the relationship you are building.", influence: InfluenceVector(family: 3), text: "You made the future part of the conversation.", requirements: Requirement(values: [.partner, .relationshipStages([.dating])]), tags: ["Partner"], category: .relationship, domainEffects: DomainActionEffects(family: .commit)),
@@ -563,7 +565,38 @@ enum DomainActionRegistry {
         action(.addressJealousy, .love, "Address the jealousy directly", "Name what happened without feeding another rumor.", influence: InfluenceVector(family: 1, risk: 1), text: "You made room for the actual conversation underneath the jealousy.", tags: ["Trust", "Direct"], beat: "You ask what they are afraid of losing.", category: .relationship, isStaticCore: false, contextualOnly: true),
         action(.askFamilyQuietly, .love, "Ask family for quiet help", "Ask someone who knows you to share part of the load.", influence: InfluenceVector(family: 2, stability: 1), text: "You asked for practical help without turning need into a spectacle.", tags: ["Care−", "Connection+"], beat: "You let someone close enough to help.", category: .family, isStaticCore: false, contextualOnly: true, domainEffects: DomainActionEffects(family: .askFamilyQuietly)),
         action(.callChildWithoutAdvice, .love, "Call without advice", "Listen to an adult child who is finding their footing.", influence: InfluenceVector(family: 2), text: "You stayed curious long enough for them to tell you what they actually needed.", tags: ["Child bond+", "Listen"], beat: "You let the silence belong to them.", category: .family, isStaticCore: false, contextualOnly: true, domainEffects: DomainActionEffects(family: .callChildWithoutAdvice)),
-        action(.sendMoneyQuietly, .love, "Send money quietly", "Offer practical help without making their hard year public.", cash: (-500) ... (-500), influence: InfluenceVector(family: 2, stability: 1), text: "You helped without turning the transfer into a debt of gratitude.", tags: ["Cash−", "Child bond+"], beat: "The transfer arrives without a lecture.", category: .family, isStaticCore: false, contextualOnly: true, domainEffects: DomainActionEffects(family: .sendMoneyQuietly))
+        action(.sendMoneyQuietly, .love, "Send money quietly", "Offer practical help without making their hard year public.", cash: (-500) ... (-500), influence: InfluenceVector(family: 2, stability: 1), text: "You helped without turning the transfer into a debt of gratitude.", tags: ["Cash−", "Child bond+"], beat: "The transfer arrives without a lecture.", category: .family, isStaticCore: false, contextualOnly: true, domainEffects: DomainActionEffects(family: .sendMoneyQuietly)),
+        // Phase 6 — optional activity content; shared cadence owns the reward limits.
+        action(.readForPleasure, .play, "Read for pleasure", "Spend some quiet time with a book.", school: 1...2, play: 2...4, text: "A good story made the room feel bigger.", category: .leisure, isStaticCore: false),
+        action(.playVideoGames, .play, "Play video games", "Unwind with a few games.", play: 4...6, health: -1...0, text: "You got absorbed in a world that asked nothing of you.", category: .leisure, isStaticCore: false),
+        action(.solvePuzzles, .play, "Solve puzzles", "Give your mind a small challenge.", school: 2...3, play: 1...3, text: "The last piece finally fit.", category: .leisure, isStaticCore: false),
+        action(.watchMovieAtHome, .play, "Watch a movie at home", "Enjoy a low-cost evening in.", play: 3...5, health: 0...1, text: "For a while, the rest of the week could wait.", category: .leisure, isStaticCore: false),
+        action(.attendSocialMeetup, .play, "Attend a social meetup", "Spend time around people with shared interests.", cash: -25 ... -10, love: 2...3, play: 2...4, text: "Conversation made an unfamiliar room feel less distant.", category: .leisure, isStaticCore: false),
+        action(.playGroupGames, .play, "Play group games", "Enjoy a casual game with other people.", love: 1...3, play: 3...5, text: "The competition mattered less than the laughter.", category: .leisure, isStaticCore: false),
+        action(.goWalking, .play, "Go for walks", "Make time for gentle movement.", play: 1...2, health: 2...4, text: "Fresh air and movement helped you reset.", category: .health, isStaticCore: false),
+        action(.goRunning, .play, "Go running", "Trade effort for physical conditioning.", play: -1...1, health: 3...6, looks: 1...2, text: "You found a rhythm even when the effort got hard.", category: .health, isStaticCore: false),
+        action(.liftWeights, .play, "Lift weights", "Build fitness through resistance exercise.", health: 3...5, looks: 1...3, text: "You worked steadily through another training session.", category: .health, isStaticCore: false),
+        action(.practiceYoga, .play, "Practice yoga", "Make room for flexible, gentle movement.", play: 1...3, health: 2...4, text: "Slowing down helped you notice how tense you had become.", category: .health, isStaticCore: false),
+        action(.meditate, .play, "Meditate", "Set aside quiet time to reset.", play: 1...2, health: 2...3, text: "You took a moment without demanding anything from it.", category: .health, isStaticCore: false),
+        action(.drawAndPaint, .play, "Draw and paint", "Make something visual for yourself.", cash: -20 ... -5, play: 3...5, text: "A blank page became something only you could make.", category: .leisure, isStaticCore: false),
+        action(.writeForFun, .play, "Write for fun", "Explore an idea through writing.", school: 1...3, play: 2...4, text: "Putting the idea into words made it feel real.", category: .leisure, isStaticCore: false),
+        action(.takePhotos, .play, "Take photographs", "Look for something worth remembering.", love: 0...1, play: 3...5, text: "You paid closer attention to the ordinary world.", category: .leisure, isStaticCore: false),
+        action(.playInstrument, .play, "Play an instrument", "Enjoy making music without a career commitment.", play: 3...5, health: 0...1, text: "You played for the pleasure of hearing something come together.", category: .leisure, isStaticCore: false),
+        action(.learnLanguage, .play, "Study a language", "Practice vocabulary and conversation basics.", school: 2...4, play: -1...1, text: "A few unfamiliar words started to make sense.", category: .leisure, isStaticCore: false),
+        action(.studyAtLibrary, .play, "Study at the library", "Use free resources to explore a topic.", school: 3...5, play: -1...0, text: "You left with a better question than the one you arrived with.", category: .leisure, isStaticCore: false),
+        action(.takeOnlineWorkshop, .play, "Take an online workshop", "Spend money on a short, informal class.", school: 3...5, cash: -60 ... -30, play: 0...1, text: "You learned something practical, without earning a credential.", category: .leisure, isStaticCore: false),
+        action(.watchDocumentary, .play, "Watch a documentary", "Learn about a subject through film.", school: 1...3, play: 2...3, text: "You came away seeing a familiar subject differently.", category: .leisure, isStaticCore: false),
+        action(.goToCinema, .play, "Go to the cinema", "Pay for an evening at the movies.", cash: -30 ... -15, play: 5...7, text: "The big screen made the evening feel like an occasion.", category: .leisure, isStaticCore: false),
+        action(.attendConcert, .play, "Attend a live concert", "Enjoy live music and a lively crowd.", cash: -120 ... -50, play: 6...8, health: -2...0, text: "The room came alive when the music started.", category: .leisure, isStaticCore: false),
+        action(.visitMuseum, .play, "Visit a museum", "Spend a day exploring exhibits.", school: 2...3, cash: -30 ... -10, play: 3...5, text: "You wandered through stories from beyond your own life.", category: .leisure, isStaticCore: false),
+        action(.takeDayTrip, .play, "Take a day trip", "Spend a little money exploring somewhere nearby.", cash: -120 ... -50, play: 5...8, health: -1...1, text: "A change of scenery made the usual routine feel less fixed.", category: .leisure, isStaticCore: false),
+        action(.takeWeekendBreak, .play, "Take a weekend break", "Take a more expensive short escape.", cash: -550 ... -250, play: 7...10, health: 1...3, text: "A little distance helped you return with a clearer head.", requirements: Requirement(minimumAge: 18), category: .leisure, isStaticCore: false),
+        action(.volunteerLocally, .play, "Volunteer locally", "Give time to a local cause.", love: 2...3, play: -1...1, rep: 1...2, text: "You put a few hours into something bigger than yourself.", category: .leisure, isStaticCore: false),
+        action(.helpNeighborhood, .play, "Help with a cleanup", "Contribute effort to your neighborhood.", love: 1...2, health: -2 ... -1, rep: 2...3, text: "The space looked better because people showed up.", category: .leisure, isStaticCore: false),
+        action(.donateToCause, .play, "Donate to a cause", "Set aside a modest gift for a cause you care about.", cash: -100 ... -50, love: 1...2, rep: 0...1, text: "You chose to let some of your money help elsewhere.", requirements: Requirement(minimumAge: 18), category: .leisure, isStaticCore: false),
+        action(.getHaircut, .play, "Get a haircut", "Pay for a fresh haircut.", cash: -45 ... -20, play: 1...2, looks: 2...4, text: "A small change made getting ready feel different.", category: .leisure, isStaticCore: false),
+        action(.personalCareRoutine, .play, "Personal care routine", "Spend time on ordinary grooming and care.", health: 1...2, looks: 1...2, text: "You made time for the little things you usually rush.", category: .leisure, isStaticCore: false),
+        action(.refreshWardrobe, .play, "Refresh your wardrobe", "Spend money on a few everyday clothes.", cash: -180 ... -70, play: 2...3, looks: 2...4, text: "A few new pieces made your everyday routine feel fresh.", category: .leisure, isStaticCore: false)
     ]
 
     private static let byID: [ActionID: DomainAction] = {
@@ -596,7 +629,8 @@ enum DomainActionRegistry {
     }
 
     static func isAdolescenceRelevant(_ action: DomainAction) -> Bool {
-        [
+        if let entry = ActivityContentPack.entry(for: action.id) { return !entry.adultOnly }
+        return [
             .focusGrades, .findYourPeople, .commitActivity, .helpAtHome,
             .chooseSchoolSport, .extraPractice, .filmStudy, .strengthWork,
             .playForCoach, .protectAthleteBody, .balanceSportsAndSchool,
@@ -718,7 +752,7 @@ enum DomainActionRegistry {
 // MARK: - Activities discovery (presentation only)
 
 enum ActivityCategory: String, CaseIterable, Identifiable {
-    case leisure, social, crime, wellness, creative, learning, income, prison
+    case leisure, social, crime, wellness, creative, learning, income, outings, community, lifestyle, prison
 
     var id: String { rawValue }
     var title: String {
@@ -727,9 +761,12 @@ enum ActivityCategory: String, CaseIterable, Identifiable {
         case .social: "Social life"
         case .crime: "Crime & trouble"
         case .wellness: "Fitness & wellness"
-        case .creative: "Creative projects"
+        case .creative: "Creative pursuits"
         case .learning: "Learning & skills"
         case .income: "Side income"
+        case .outings: "Travel & outings"
+        case .community: "Community"
+        case .lifestyle: "Lifestyle & care"
         case .prison: "Prison life"
         }
     }
@@ -737,19 +774,112 @@ enum ActivityCategory: String, CaseIterable, Identifiable {
         switch self {
         case .leisure: "gamecontroller.fill"
         case .social: "person.2.fill"
-        case .crime: "fingerprint"
+        case .crime: "exclamationmark.shield.fill"
         case .wellness: "figure.run"
         case .creative: "paintpalette.fill"
         case .learning: "book.fill"
         case .income: "banknote.fill"
+        case .outings: "map.fill"
+        case .community: "hands.sparkles.fill"
+        case .lifestyle: "sparkles"
         case .prison: "lock.fill"
         }
+    }
+
+    /// What the category contains. Cadence stays on each activity, not the tile.
+    var blurb: String {
+        switch self {
+        case .leisure: "Games, reading and time off"
+        case .social: "Friends and group plans"
+        case .crime: "Independent crimes"
+        case .wellness: "Exercise and sports"
+        case .creative: "Music and art"
+        case .learning: "Study and new skills"
+        case .income: "Earn extra cash"
+        case .outings: "Trips and nights out"
+        case .community: "Help nearby"
+        case .lifestyle: "Care and appearance"
+        case .prison: "Life inside"
+        }
+    }
+}
+
+/// Authored content metadata; definitions remain in DomainActionRegistry.
+enum ActivityContentPack {
+    struct Entry {
+        let id: ActionID
+        let category: ActivityCategory
+        let family: String
+        var adultOnly = false
+    }
+
+    static let entries: [Entry] = [
+        .init(id: .readForPleasure, category: .leisure, family: "recreation"),
+        .init(id: .playVideoGames, category: .leisure, family: "recreation"),
+        .init(id: .solvePuzzles, category: .leisure, family: "recreation"),
+        .init(id: .watchMovieAtHome, category: .leisure, family: "recreation"),
+        .init(id: .attendSocialMeetup, category: .social, family: "community"),
+        .init(id: .playGroupGames, category: .social, family: "community"),
+        .init(id: .goWalking, category: .wellness, family: "fitness"),
+        .init(id: .goRunning, category: .wellness, family: "fitness"),
+        .init(id: .liftWeights, category: .wellness, family: "fitness"),
+        .init(id: .practiceYoga, category: .wellness, family: "fitness"),
+        .init(id: .meditate, category: .wellness, family: "fitness"),
+        .init(id: .drawAndPaint, category: .creative, family: "recreation"),
+        .init(id: .writeForFun, category: .creative, family: "recreation"),
+        .init(id: .takePhotos, category: .creative, family: "recreation"),
+        .init(id: .playInstrument, category: .creative, family: "recreation"),
+        .init(id: .learnLanguage, category: .learning, family: "learning"),
+        .init(id: .studyAtLibrary, category: .learning, family: "learning"),
+        .init(id: .takeOnlineWorkshop, category: .learning, family: "learning"),
+        .init(id: .watchDocumentary, category: .learning, family: "learning"),
+        .init(id: .goToCinema, category: .outings, family: "outing"),
+        .init(id: .attendConcert, category: .outings, family: "outing"),
+        .init(id: .visitMuseum, category: .outings, family: "outing"),
+        .init(id: .takeDayTrip, category: .outings, family: "outing"),
+        .init(id: .takeWeekendBreak, category: .outings, family: "outing", adultOnly: true),
+        .init(id: .volunteerLocally, category: .community, family: "community"),
+        .init(id: .helpNeighborhood, category: .community, family: "community"),
+        .init(id: .donateToCause, category: .community, family: "community", adultOnly: true),
+        .init(id: .getHaircut, category: .lifestyle, family: "care"),
+        .init(id: .personalCareRoutine, category: .lifestyle, family: "care"),
+        .init(id: .refreshWardrobe, category: .lifestyle, family: "care")
+    ]
+    private static let byID = Dictionary(uniqueKeysWithValues: entries.map { ($0.id, $0) })
+    private static let byCategory = Dictionary(grouping: entries, by: \.category)
+    private static let byFamily = Dictionary(grouping: entries, by: \.family).mapValues { $0.map(\.id) }
+    static func entry(for id: ActionID) -> Entry? { byID[id] }
+    static func ids(in category: ActivityCategory, state: LifeState) -> [ActionID] {
+        (byCategory[category] ?? []).filter { !$0.adultOnly || state.character.age >= 18 }.map(\.id)
+    }
+    static func members(of family: String) -> [ActionID] { byFamily[family] ?? [] }
+    static func priceLabel(for action: DomainAction) -> String? {
+        guard entry(for: action.id) != nil, action.effects.cash.lowerBound < 0 else { return nil }
+        let low = max(0, -action.effects.cash.upperBound)
+        let high = -action.effects.cash.lowerBound
+        return low == high ? MoneyText.exact(high) : "\(MoneyText.exact(low))–\(MoneyText.exact(high))"
+    }
+    static func requiresPreview(_ action: DomainAction) -> Bool {
+        entry(for: action.id) != nil && action.effects.cash.lowerBound <= -250
+    }
+    static func lockReason(for action: DomainAction, in state: LifeState) -> String? {
+        guard let entry = entry(for: action.id) else { return nil }
+        guard !state.isGameOver, state.pendingEvent == nil else { return "Finish the current moment first" }
+        guard !state.prison.isIncarcerated, state.recovery == nil else { return "Resolve your current restriction first" }
+        if entry.adultOnly && state.character.age < 18 { return "Available at age 18" }
+        if action.effects.cash.lowerBound < 0, state.cash < -action.effects.cash.lowerBound {
+            return "Requires $\(-action.effects.cash.lowerBound)"
+        }
+        if [.goRunning, .liftWeights, .helpNeighborhood].contains(action.id), state.health.physicalWellbeing < 35 {
+            return "Recover before strenuous activity"
+        }
+        return nil
     }
 }
 
 enum ActivityRoute: Hashable, Identifiable {
     case registered(ActionID)
-    case criminalDetail, creativeDetail, prisonDetail
+    case criminalDetail, creativeDetail, prisonDetail, independentMusic, recreationalSport
 
     var id: String {
         switch self {
@@ -757,6 +887,8 @@ enum ActivityRoute: Hashable, Identifiable {
         case .criminalDetail: "criminal-detail"
         case .creativeDetail: "creative-detail"
         case .prisonDetail: "prison-detail"
+        case .independentMusic: "independent-music"
+        case .recreationalSport: "recreational-sport"
         }
     }
 
@@ -766,12 +898,16 @@ enum ActivityRoute: Hashable, Identifiable {
         case .criminalDetail: "Criminal activities & legal cases"
         case .creativeDetail: "Develop & release projects"
         case .prisonDetail: "Prison activities"
+        case .independentMusic: "Make and share music"
+        case .recreationalSport: "Play recreational sport"
         }
     }
 
     /// Only translates UI context; the simulator remains the authority on
     /// eligibility, state changes, and the action's existing repeat allowance.
     func request(focus: PersonReference? = nil) -> ActionRequest? {
+        if self == .independentMusic { return .domain(.independentMusic) }
+        if self == .recreationalSport { return .domain(.recreationalSport) }
         guard case .registered(let id) = self else { return nil }
         let target: PersonReference? = switch (id, focus) {
         case (.reachOut, .some(.partner)), (.goOnDate, .some(.partner)),
@@ -790,8 +926,8 @@ struct ActivityCategoryPage: Identifiable, Equatable {
     var id: String { category.id }
 }
 
-/// Explicit cross-domain discovery catalog. No new action IDs, costs, skill
-/// state, or routing-specific settlement. Only chapter-relevant populated pages
+/// Explicit cross-domain discovery catalog. Routes use canonical action IDs
+/// and owner-defined costs, requirements, and settlement. Only chapter-relevant populated pages
 /// are surfaced; unaffordable or spent actions retain their canonical locks.
 enum ActivityCatalog {
     static func pages(in state: LifeState) -> [ActivityCategoryPage] {
@@ -822,16 +958,21 @@ enum ActivityCatalog {
         case .learning: ids = [.study, .attendClass, .focusGrades, .commitActivity, .skillCourse, .developSkill, .pursueCertification, .filmStudy, .applyToCollege, .returnToEducation, .networkContacts]
         case .income: ids = [.sideHustle] + (state.career.level.isEmployed ? [.workShift, .acceptOvertime] : [])
         case .creative:
-            return CreativeProjectKind.allCases.contains { CreativeProjectSystem.careerSupports($0, in: state) } ? [.creativeDetail] : []
+            var routes: [ActivityRoute] = CreativeProjectKind.allCases.contains { CreativeProjectSystem.careerSupports($0, in: state) } ? [.creativeDetail] : []
+            if state.character.age >= 18, state.career.specialCareerID != .performance { routes.append(.independentMusic) }
+            return routes + ActivityContentPack.ids(in: .creative, state: state).map(ActivityRoute.registered)
         case .crime:
             return state.character.age >= 14 || !state.legal.cases.isEmpty ? [.criminalDetail] : []
+        case .outings, .community, .lifestyle: ids = []
         case .prison: return []
         }
-        return ids.compactMap { id in
+        var routes: [ActivityRoute] = (ids + ActivityContentPack.ids(in: category, state: state)).compactMap { id in
             let action = DomainActionRegistry.action(for: id)
             guard !action.isContextualOnly, action.requirements.isRelevant(in: state),
                   state.lifeStage != .adolescence || DomainActionRegistry.isAdolescenceRelevant(action) else { return nil }
             return .registered(id)
         }
+        if category == .wellness, state.character.age >= 18 { routes.append(.recreationalSport) }
+        return routes
     }
 }

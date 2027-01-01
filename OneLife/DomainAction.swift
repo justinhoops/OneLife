@@ -62,13 +62,19 @@ enum ActionID: String, Codable, CaseIterable, Identifiable {
     case reachOut, goOnDate, repairConflict
     case seeFriends, pursueHobby, party
     case quietNight, familyDinner
+    case readForPleasure, playVideoGames, solvePuzzles, watchMovieAtHome, attendSocialMeetup
+    case playGroupGames, goWalking, goRunning, liftWeights, practiceYoga
+    case meditate, drawAndPaint, writeForFun, takePhotos, playInstrument
+    case learnLanguage, studyAtLibrary, takeOnlineWorkshop, watchDocumentary, goToCinema
+    case attendConcert, visitMuseum, takeDayTrip, takeWeekendBreak, volunteerLocally
+    case helpNeighborhood, donateToCause, getHaircut, personalCareRoutine, refreshWardrobe
     case exercise, rest, seekCare
     // Career depth (v7)
     case chooseOffice, chooseTrades, chooseCareService, chooseFreelance
     case chooseOfficeAdministrator, chooseAccountant, chooseHumanResourcesSpecialist, chooseSalesRepresentative
     case chooseElectrician, choosePlumber, chooseMechanic, chooseConstructionWorker
     case chooseTeacher, chooseNurse, chooseCaregiver, chooseRestaurantManager
-    case chooseDesigner, chooseDeveloper, chooseConsultant, chooseIndependentContractor
+    case chooseDesigner, chooseDeveloper, chooseConsultant, chooseIndependentContractor, chooseActor, chooseEngineer
     case jobSearch, changeCareer, pursuePromotion, developSkill, protectBoundaries
     case negotiateRaise, acceptOvertime, buildProfessionalNetwork, pursueCertification, takeCareerLeave
     case changeEmployer, buildWorkplaceRelationship, requestFlexibleSchedule
@@ -835,6 +841,7 @@ enum ActionRequest {
 /// Typed adapters for state-changing detail actions. Legacy method names stay
 /// available while views and tools move to this single request entry point.
 enum DomainCommandRequest {
+    case independentMusic, recreationalSport, activityOpportunity(String, Bool)
     case purchaseAsset(String), sellAsset(UInt64), giftAsset(UInt64, AssetGiftRecipient)
     case maintainVehicle(UInt64, VehicleMaintenanceKind), upgradeVehicle(UInt64, VehicleUpgradeID)
     case upgradeFirearm(UInt64, FirearmUpgradeID), manageFirearm(UInt64, FirearmManagementAction)
@@ -1001,7 +1008,7 @@ struct DomainPressure: Identifiable, Equatable {
         var title: String {
             switch self {
             case .low: "Low"
-            case .medium: "Med"
+            case .medium: "Moderate"
             case .high: "High"
             }
         }

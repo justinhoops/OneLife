@@ -70,8 +70,28 @@ struct ContentView: View {
             _invalidationMessage = State(initialValue: nil)
             return
         }
+        if ProcessInfo.processInfo.arguments.contains("-uiTestP4Prison")
+            || ProcessInfo.processInfo.arguments.contains("-uiTestP4Recovery") {
+            var state = LifeState(name: "Avery", seed: 90_034, startingAge: 30)
+            state.flags.attendsSchool = false
+            state.flags.seenInstantHint = true
+            state.flags.seenAgeUpHint = true
+            if ProcessInfo.processInfo.arguments.contains("-uiTestP4Prison") {
+                state.prison.security = .low
+                state.prison.sentenceYearsRemaining = 3
+            } else {
+                state.health.physicalWellbeing = 0
+                state.health.mentalWellbeing = 0
+                state.syncHealthCompatibility()
+                state.recovery = RecoveryWindow(kind: .health, openedAge: state.character.age)
+            }
+            _simulator = State(initialValue: Self.makeSimulator(state: state))
+            _invalidationMessage = State(initialValue: nil)
+            return
+        }
         if ProcessInfo.processInfo.arguments.contains("-uiTestEconomy") {
-            var state = LifeState(name: "Avery", seed: 90_033)
+            var state = LifeState(name: "Avery", seed: 90_033, birthplace:
+                ProcessInfo.processInfo.arguments.contains("-uiTestRegionalEconomy") ? .losAngeles : nil)
             state.character.age = 30
             state.lifeStage = LifeStage.stage(for: 30)
             state.flags.attendsSchool = false
@@ -80,6 +100,11 @@ struct ContentView: View {
             state.career.track = .office
             state.career.level = .entry
             state.cash = 5_000
+            if ProcessInfo.processInfo.arguments.contains("-uiTestJobSearch") {
+                state.career.level = .unemployed
+                state.career.track = .freelance
+                state.flags.hasJob = false
+            }
             if ProcessInfo.processInfo.arguments.contains("-uiTestReadyForPromotion") {
                 state.career.skill = 90
                 state.career.performance = 90
@@ -348,6 +373,33 @@ struct ContentView: View {
             _invalidationMessage = State(initialValue: nil)
             return
         }
+        if ProcessInfo.processInfo.arguments.contains("-uiTestActivityOpportunity") {
+            var state = LifeState(name: "Avery", seed: 45, startingAge: 26)
+            state.cash = 500
+            state.career.musicHobby = .init(skill: 35, activeYears: 3, lastAge: 25)
+            state.career.activityOpportunities = .init(pending: .init(kind: .music, offeredAge: 26, expiresAge: 28))
+            state.flags.seenInstantHint = true
+            _simulator = State(initialValue: Self.makeSimulator(state: state))
+            _invalidationMessage = State(initialValue: nil)
+            return
+        }
+        if ProcessInfo.processInfo.arguments.contains("-uiTestActivityLegalCase") {
+            var state = LifeState(name: "Avery", seed: 42, startingAge: 26)
+            state.cash = 10_000
+            state.legal.cases = [LegalCaseState(id: "test-case", operation: .mischief, severity: .petty, origin: .solo)]
+            state.flags.seenInstantHint = true
+            _simulator = State(initialValue: Self.makeSimulator(state: state))
+            _invalidationMessage = State(initialValue: nil)
+            return
+        }
+        if ProcessInfo.processInfo.arguments.contains("-uiTestSchoolEnrollment") {
+            var state = LifeState(name: "Avery", seed: 140, startingAge: 15)
+            state.flags.seenInstantHint = true
+            state.flags.seenAgeUpHint = true
+            _simulator = State(initialValue: Self.makeSimulator(state: state))
+            _invalidationMessage = State(initialValue: nil)
+            return
+        }
         if ProcessInfo.processInfo.arguments.contains("-uiTestPostSchool") {
             var state = LifeState(name: "Avery", seed: 2)
             state.character.age = 26
@@ -481,6 +533,19 @@ struct ContentView: View {
             state.flags.attendsSchool = false
             state.flags.seenInstantHint = true
             state.flags.seenAgeUpHint = true
+            if ProcessInfo.processInfo.arguments.contains("-uiTestAssetAttention") {
+                state.assets.movableAssets = [
+                    OwnedAsset(id: 1, listingID: "car-used-compact", category: .cars, name: "Test car",
+                               purchaseAge: 20, purchasePrice: 12_000,
+                               vehicle: OwnedVehicleState(kind: .car, condition: 48, currentValue: 7_000, repairState: .needsRepair))
+                ]
+                state.assets.properties = [
+                    OwnedProperty(id: 2, listingID: "house-starter-condo", name: "Test home", purchaseAge: 20,
+                                  purchasePrice: 150_000, mortgageBalance: 110_000, annualCost: 3_750,
+                                  delinquentYears: 0, isPrimaryResidence: true, condition: 42)
+                ]
+                state.assets.nextOwnershipSequence = 3
+            }
             _simulator = State(initialValue: Self.makeSimulator(state: state))
             _invalidationMessage = State(initialValue: nil)
             return
@@ -541,6 +606,9 @@ struct ContentView: View {
         }
         .tint(GamePalette.ocean)
         .fontDesign(.rounded)
+        #if DEBUG
+        .preferredColorScheme(ProcessInfo.processInfo.arguments.contains("-uiTestDarkAppearance") ? .dark : nil)
+        #endif
         .onChange(of: scenePhase) { _, phase in
             if phase == .background || phase == .inactive { simulator?.saveForLifecycle() }
         }
@@ -579,14 +647,13 @@ private struct StartLifeView: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @State private var mode: CreationMode
     @State private var randomPreview: LifeGenerationPreview?
-    @State private var name = ""
-    @State private var origin: OriginPreset
+    @State private var randomAppearance = AppearanceSelection()
+    @State private var selectedScenario: StartingScenario?
+    @State private var scenarioSeed = UInt64.random(in: 1...UInt64.max)
+    @State private var scenarioAppearance = AppearanceSelection()
+    @State private var draft: CustomLifeDraft
     @State private var playtestStyle: PlaytestStyle?
-    @State private var context: StartingContext = .ordinary
-    @State private var definingTrait: PersonalityFlag = .adaptable
-    @State private var talent: SpecialTalent?
-    @State private var customSeed = UInt64.random(in: 1...UInt64.max)
-    @State private var characterDesignPreview: LifeGenerationPreview?
+    @State private var sheet: StartLifeSheet?
 
     init(
         message: String?,
@@ -597,238 +664,654 @@ private struct StartLifeView: View {
         self.playtestRecommendation = playtestRecommendation
         self.start = start
         _mode = State(initialValue: playtestRecommendation == nil ? .random : .custom)
-        _origin = State(initialValue: playtestRecommendation?.origin ?? .balanced)
+        _draft = State(initialValue: CustomLifeDraft(origin: playtestRecommendation?.origin ?? .balanced))
         _playtestStyle = State(initialValue: playtestRecommendation?.style)
     }
 
     var body: some View {
+        let preview: LifeGenerationPreview? = switch mode {
+        case .random: randomPreview
+        case .custom: draft.preview
+        case .scenario: selectedScenario.map { StartingScenarioSystem.preview($0, seed: scenarioSeed, appearance: scenarioAppearance) }
+        }
+        let commitPreview = mode == .custom && !draft.canBegin ? nil : preview
+        ScrollViewReader { proxy in
         ScrollView {
-            VStack(spacing: 20) {
-                VStack(spacing: 10) {
-                    HStack(spacing: 8) {
-                        Image(systemName: "circle.hexagongrid.circle.fill").foregroundStyle(GamePalette.gold)
-                        Text("OneLife").fontWeight(.heavy)
-                    }.font(.largeTitle)
-                    Text("Start at 14. Make the choices. Carry the consequences.")
-                        .font(.subheadline).multilineTextAlignment(.center)
-                }
-                .foregroundStyle(.white)
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, 20).padding(.horizontal, 10)
-                .background(GamePalette.header, in: RoundedRectangle(cornerRadius: 24))
-
+            VStack(alignment: .leading, spacing: 16) {
+                introduction.id("Start Life Top")
                 if let message {
-                    Text(message)
-                        .font(.caption)
-                        .foregroundStyle(.orange)
-                        .multilineTextAlignment(.center)
+                    Label(message, systemImage: "exclamationmark.circle")
+                        .font(.footnote)
+                        .foregroundStyle(DossierTheme.attention)
+                        .padding(12)
+                        .gameSurface()
                 }
                 if let playtestRecommendation {
-                    VStack(alignment: .leading, spacing: 8) {
-                        Text("Cohort Run Target")
-                            .font(.headline)
-                        Text(playtestRecommendation.title)
-                            .font(.title3.bold())
-                            .accessibilityIdentifier("Playtest Cohort Target")
-                        Picker("Play style", selection: $playtestStyle) {
-                            ForEach(PlaytestStyle.allCases) { style in
-                                Text(style.title).tag(Optional(style))
-                            }
-                        }
-                        Text("This target fills the next missing ten-life evidence slot. It affects the report only, never the simulation.")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
-                    .padding()
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(GamePalette.surface, in: RoundedRectangle(cornerRadius: 16))
+                    cohortCard(playtestRecommendation)
                 }
-                let modeLayout = dynamicTypeSize.isAccessibilitySize
-                    ? AnyLayout(VStackLayout(spacing: 8)) : AnyLayout(HStackLayout(spacing: 8))
-                modeLayout {
-                    ForEach(CreationMode.allCases) { item in
-                        Button(item.title) { mode = item }
-                            .buttonStyle(.plain)
-                            .font(.headline)
-                            .foregroundStyle(mode == item ? Color.white : GamePalette.ocean)
-                            .frame(maxWidth: .infinity, minHeight: 46)
-                            .background(mode == item ? GamePalette.button : GamePalette.surface, in: RoundedRectangle(cornerRadius: 15))
-                            .frame(maxWidth: .infinity)
-                            .accessibilityIdentifier("Creation Mode \(item.title)")
-                            .accessibilityAddTraits(mode == item ? .isSelected : [])
-                    }
-                }
-                .accessibilityElement(children: .contain)
-                .accessibilityIdentifier("Creation Mode")
+                modeSelector
 
-                if mode == .random {
-                    if let randomPreview {
-                        GeneratedLifePreviewCard(preview: randomPreview)
-                        Button("Reroll Life", systemImage: "dice") { reroll() }
-                            .buttonStyle(.bordered)
-                            .accessibilityIdentifier("Reroll Life")
+                if mode == .custom, let preview {
+                    CustomLifeCreationView(
+                        draft: $draft,
+                        preview: preview,
+                        edit: { sheet = .customize($0) },
+                        review: { sheet = .review(preview) }
+                    )
+                    if draft.canBegin {
+                        characterDesignButton(preview)
                     }
-                } else {
-                    customControls
-                    if let preview = customPreview { GeneratedLifePreviewCard(preview: preview) }
+                } else if mode == .scenario {
+                    if let scenario = selectedScenario, let preview {
+                        HStack(alignment: .center) {
+                            Label(scenario.title, systemImage: scenario.symbol)
+                                .font(.headline)
+                                .accessibilityIdentifier("Selected Scenario")
+                            Spacer()
+                            Button("Change") { selectedScenario = nil }
+                                .font(.subheadline.weight(.semibold))
+                                .accessibilityIdentifier("Change Scenario")
+                        }
+                        .padding(12).gameSurface()
+                        GeneratedLifePreviewCard(preview: preview, reroll: {
+                            scenarioSeed = UInt64.random(in: 1...UInt64.max)
+                            scenarioAppearance = AppearanceSelection()
+                        })
+                        characterDesignButton(preview)
+                    } else {
+                        scenarioPicker
+                    }
+                } else if let preview {
+                    GeneratedLifePreviewCard(preview: preview, reroll: { reroll() })
+                    characterDesignButton(preview)
                 }
-                Button {
-                    characterDesignPreview = selectedPreview
-                } label: {
-                    Label("Character Design (Coming Soon)", systemImage: "person.crop.rectangle")
-                        .frame(maxWidth: .infinity, minHeight: 44)
-                }
-                .buttonStyle(.bordered)
-                .disabled(selectedPreview == nil)
-                .accessibilityIdentifier("Character Design Coming Soon")
             }
-            .padding(28)
-            .padding(.bottom, 72)
+            .padding(.horizontal, 20)
+            .padding(.vertical, 16)
             .frame(maxWidth: 560)
             .frame(maxWidth: .infinity)
         }
-        .safeAreaInset(edge: .bottom) {
-            Button(mode == .random ? "Start This Life" : "Start Custom Life") {
-                    if let selectedPreview { start(selectedPreview, playtestStyle) }
-                }
-                .buttonStyle(GamePrimary())
-                .accessibilityIdentifier(mode == .random ? "Start This Life" : "Start Custom Life")
-                .controlSize(.large)
-                .frame(maxWidth: .infinity)
-                .disabled(selectedPreview == nil)
-                .padding(.horizontal, 24)
-                .padding(.vertical, 10)
-                .background(GamePalette.surface)
+        .scrollDismissesKeyboard(.interactively)
+        .onChange(of: mode) { _, _ in
+            proxy.scrollTo("Start Life Top", anchor: .top)
+        }
+        .onChange(of: selectedScenario) { _, _ in
+            proxy.scrollTo("Start Life Top", anchor: .top)
+        }
+        }
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            startDock(commitPreview)
         }
         .onAppear { if randomPreview == nil { reroll() } }
-        .sheet(item: $characterDesignPreview) { preview in
-            NavigationStack {
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 12) {
-                        Text("Coming soon").font(.title2.bold())
-                        Text("Character design is not available yet. This is your existing generated life summary; nothing can be edited or saved here.")
-                            .font(.body)
-                        GeneratedLifePreviewCard(preview: preview)
-                    }.padding()
+        .sheet(item: $sheet) { destination in
+            switch destination {
+            case .customize(let section):
+                CustomLifeSectionEditor(section: section, draft: $draft)
+            case .review(let preview):
+                StartLifeReviewSheet(preview: preview)
+            case .appearance(let preview):
+                let appearanceSelection: AppearanceSelection = switch mode {
+                case .custom: draft.appearance
+                case .scenario: scenarioAppearance
+                case .random: randomAppearance
                 }
-                .navigationTitle("Character Design")
-                .navigationBarTitleDisplayMode(.inline)
-                .toolbar {
-                    ToolbarItem(placement: .topBarLeading) {
-                        Button("Back") { characterDesignPreview = nil }
+                StartCharacterDesignSheet(preview: preview, selection: appearanceSelection) { selection in
+                    if mode == .custom {
+                        draft.appearance = selection
+                    } else if mode == .scenario {
+                        scenarioAppearance = selection
+                    } else {
+                        randomAppearance = selection
+                        var state = preview.state
+                        state.character.appearance = AppearanceSystem.player(seed: preview.seed, selection: selection)
+                        randomPreview = LifeGenerationPreview(seed: preview.seed, origin: preview.origin,
+                                                              context: preview.context, state: state)
                     }
                 }
             }
         }
-        .background(GamePalette.canvas)
+        .background(DossierTheme.paper.ignoresSafeArea())
+        .foregroundStyle(DossierTheme.ink)
+        .environment(\.dossierStyle, true)
+        .fontDesign(.default)
+        .tint(DossierTheme.teal)
     }
 
-    private var customControls: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            TextField("Your name", text: $name)
-                .accessibilityIdentifier("Your name")
-                .textFieldStyle(.roundedBorder)
-                .textInputAutocapitalization(.words)
-            Text("Starting point").font(.headline)
-            ForEach(OriginPreset.allCases) { preset in
-                Button { origin = preset } label: {
-                    HStack(alignment: .top) {
-                        Image(systemName: origin == preset ? "checkmark.circle.fill" : "circle")
-                        VStack(alignment: .leading) {
-                            Text(preset.title)
-                            Text(preset.detail).font(.caption).foregroundStyle(.secondary)
-                        }
-                        Spacer()
-                    }
+    private var introduction: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 8) {
+                Image("OneLifeIcon")
+                    .resizable()
+                    .scaledToFit()
+                    .frame(width: 32, height: 32)
+                    .clipShape(RoundedRectangle(cornerRadius: 8))
+                    .accessibilityHidden(true)
+                Text("OneLife")
+                    .font(.headline.weight(.semibold))
+                    .foregroundStyle(DossierTheme.ink)
+            }
+            Text("Every life begins somewhere.")
+                .font(.system(.title, design: .serif).weight(.bold))
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityAddTraits(.isHeader)
+            Text("Start at 14. Your choices shape your life.")
+                .font(.subheadline)
+                .foregroundStyle(DossierTheme.muted)
+        }
+    }
+
+    private func cohortCard(_ recommendation: PlaytestCohortRecommendation) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Cohort Run Target").font(.headline)
+            Text(recommendation.title)
+                .font(.title3.bold())
+                .accessibilityIdentifier("Playtest Cohort Target")
+            Picker("Play style", selection: $playtestStyle) {
+                ForEach(PlaytestStyle.allCases) { style in
+                    Text(style.title).tag(Optional(style))
+                }
+            }
+            Text("This target fills the next missing ten-life evidence slot. It affects the report only, never the simulation.")
+                .font(.caption)
+                .foregroundStyle(DossierTheme.muted)
+        }
+        .padding(14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .gameSurface()
+    }
+
+    private var modeSelector: some View {
+        let layout = dynamicTypeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(spacing: 6)) : AnyLayout(HStackLayout(spacing: 6))
+        return layout {
+            ForEach(CreationMode.allCases) { item in
+                Button {
+                    mode = item
+                } label: {
+                    Label(item == .scenario ? "Scenarios" : item.title, systemImage: item.symbol)
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(mode == item ? DossierTheme.onDark : DossierTheme.ink)
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 10)
+                        .frame(maxWidth: .infinity, minHeight: 46)
+                        .background(mode == item ? DossierTheme.profile : Color.clear,
+                                    in: RoundedRectangle(cornerRadius: 10))
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .accessibilityIdentifier("Origin \(preset.title)")
+                .accessibilityIdentifier("Creation Mode \(item.title)")
+                .accessibilityAddTraits(mode == item ? .isSelected : [])
             }
-            Picker("Starting context", selection: $context) {
-                ForEach(StartingContext.allCases) { Text($0.title).tag($0) }
+        }
+        .padding(4)
+        .gameSurface()
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("Creation Mode")
+    }
+
+    private var scenarioPicker: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("Choose where your story begins")
+                .font(.headline)
+                .accessibilityAddTraits(.isHeader)
+            ForEach(StartingScenario.allCases) { scenario in
+                Button {
+                    selectedScenario = scenario
+                } label: {
+                    HStack(alignment: .top, spacing: 12) {
+                        Image(systemName: scenario.symbol)
+                            .font(.headline)
+                            .foregroundStyle(DossierTheme.teal)
+                            .frame(width: 42, height: 42)
+                            .background(DossierTheme.tealWash, in: RoundedRectangle(cornerRadius: 10))
+                            .accessibilityHidden(true)
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(scenario.title)
+                                .font(.system(.headline, design: .serif).weight(.semibold))
+                            Text(scenario.selectionStory)
+                                .font(.subheadline)
+                                .foregroundStyle(DossierTheme.muted)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                        Spacer(minLength: 0)
+                        Image(systemName: "chevron.right").font(.caption.weight(.semibold))
+                            .foregroundStyle(DossierTheme.muted).accessibilityHidden(true)
+                            .padding(.top, 4)
+                    }
+                    .padding(14)
+                    .frame(minHeight: 44)
+                    .contentShape(Rectangle())
+                    .gameSurface()
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("Scenario \(scenario.rawValue)")
             }
-            Text(contextTradeoff).font(.caption).foregroundStyle(.secondary)
-            Picker("Defining trait", selection: $definingTrait) {
-                ForEach(PersonalityFlag.allCases) { Text($0.title).tag($0) }
-            }
-            Picker("Special talent", selection: $talent) {
-                Text("None").tag(Optional<SpecialTalent>.none)
-                ForEach(SpecialTalent.allCases) { Text($0.title).tag(Optional($0)) }
-            }
-            Text(talent?.detail ?? "No special edge. The life is shaped by context, choices, and luck.")
-                .font(.caption)
-                .foregroundStyle(.secondary)
         }
     }
 
-    private var customPreview: LifeGenerationPreview? {
-        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return nil }
-        return LifeGenerationSystem.customPreview(
-            name: trimmed,
-            seed: customSeed,
-            origin: origin,
-            context: context,
-            definingTrait: definingTrait,
-            talent: talent
-        )
+    private var startIdentifier: String {
+        switch mode {
+        case .random: "Start This Life"
+        case .custom: "Start Custom Life"
+        case .scenario: "Start Scenario Life"
+        }
     }
 
-    private var selectedPreview: LifeGenerationPreview? {
-        mode == .random ? randomPreview : customPreview
+    private func startDock(_ preview: LifeGenerationPreview?) -> some View {
+        VStack(spacing: 0) {
+            Divider().overlay(DossierTheme.line)
+            Button {
+                if let preview { start(preview, playtestStyle) }
+            } label: {
+                Text("Begin life")
+                    .font(.headline)
+                    .foregroundStyle(preview == nil ? DossierTheme.muted : DossierTheme.onDark)
+                    .padding(.vertical, 12)
+                    .frame(maxWidth: .infinity, minHeight: 50)
+                    .background(preview == nil ? DossierTheme.line : DossierTheme.ageUp,
+                                in: RoundedRectangle(cornerRadius: DossierTheme.radius))
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(startIdentifier)
+            .accessibilityIdentifier(startIdentifier)
+            .disabled(preview == nil)
+            .padding(.horizontal, 20)
+            .padding(.vertical, 10)
+            .frame(maxWidth: 560)
+            .frame(maxWidth: .infinity)
+        }
+        .background(DossierTheme.paper)
+    }
+
+    private func characterDesignButton(_ preview: LifeGenerationPreview) -> some View {
+        Button {
+            sheet = .appearance(preview)
+        } label: {
+            HStack(spacing: 12) {
+                Image(systemName: "person.crop.rectangle")
+                    .foregroundStyle(DossierTheme.muted)
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("Character design").font(.subheadline.weight(.semibold))
+                    Text("Inherited features & styling").font(.caption).foregroundStyle(DossierTheme.muted)
+                }
+                Spacer(minLength: 0)
+                Image(systemName: "chevron.right")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(DossierTheme.muted)
+                    .accessibilityHidden(true)
+            }
+            .padding(12)
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
+            .gameSurface()
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("Character Design")
     }
 
     private func reroll() {
+        randomAppearance = AppearanceSelection()
         randomPreview = LifeGenerationSystem.randomPreview(seed: UInt64.random(in: 1...UInt64.max))
     }
+}
 
-    private var contextTradeoff: String {
-        switch context {
-        case .supported: "More savings · less earned reputation"
-        case .ordinary: "No strong advantage · no special protection"
-        case .precarious: "Less cash · sharper resourcefulness"
+private enum StartLifeSheet: Identifiable {
+    case customize(CustomLifeSection)
+    case review(LifeGenerationPreview)
+    case appearance(LifeGenerationPreview)
+
+    var id: String {
+        switch self {
+        case .customize(let section): "customize-\(section.rawValue)"
+        case .review: "review"
+        case .appearance: "appearance"
         }
     }
+}
 
+private struct StartLifeReviewSheet: View {
+    let preview: LifeGenerationPreview
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                GeneratedLifePreviewCard(preview: preview, initiallyExpanded: true)
+                    .padding(20)
+                    .frame(maxWidth: 560)
+                    .frame(maxWidth: .infinity)
+            }
+            .background(DossierTheme.paper)
+            .navigationTitle("Life details")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Done") { dismiss() }
+                        .accessibilityIdentifier("Close Life Review")
+                }
+            }
+        }
+        .environment(\.dossierStyle, true)
+        .foregroundStyle(DossierTheme.ink)
+        .tint(DossierTheme.teal)
+    }
 }
 
 private enum CreationMode: String, CaseIterable, Identifiable {
-    case random, custom
+    case random, custom, scenario
     var id: String { rawValue }
     var title: String { rawValue.capitalized }
+    var symbol: String {
+        switch self {
+        case .random: "dice"
+        case .custom: "slider.horizontal.3"
+        case .scenario: "book"
+        }
+    }
 }
 
 private struct GeneratedLifePreviewCard: View {
     let preview: LifeGenerationPreview
+    var reroll: (() -> Void)? = nil
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @State private var detailsExpanded: Bool
+
+    init(preview: LifeGenerationPreview, reroll: (() -> Void)? = nil, initiallyExpanded: Bool = false) {
+        self.preview = preview
+        self.reroll = reroll
+        _detailsExpanded = State(initialValue: initiallyExpanded)
+    }
+
+    private var state: LifeState { preview.state }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            let layout = dynamicTypeSize.isAccessibilitySize
-                ? AnyLayout(VStackLayout(alignment: .leading)) : AnyLayout(HStackLayout())
-            layout {
-                PortraitPlaceholder(diameter: 44)
-                VStack(alignment: .leading) {
-                    Text(preview.state.character.name).font(.title3.bold())
-                    Text("Seed \(preview.seed)").font(.caption2).foregroundStyle(.secondary)
+        VStack(alignment: .leading, spacing: 14) {
+            profile
+            VStack(alignment: .leading, spacing: 12) {
+                if let reroll {
+                    Button(action: reroll) {
+                        Label("Generate another life", systemImage: "dice")
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(DossierTheme.teal)
+                            .frame(maxWidth: .infinity, minHeight: 44)
+                            .background(DossierTheme.tealWash, in: RoundedRectangle(cornerRadius: 10))
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("Reroll Life")
+                    Divider()
                 }
-                if !dynamicTypeSize.isAccessibilitySize { Spacer() }
-                Text(preview.state.personality.talent?.title ?? "No special talent")
-                    .font(.caption.bold())
+                metrics
+                Divider()
+                Text(contextDescription)
+                    .font(.subheadline)
+                    .fixedSize(horizontal: false, vertical: true)
+                if state.startingScenario != nil {
+                    VStack(alignment: .leading, spacing: 5) {
+                        ForEach(StartingScenarioSystem.openingHighlights(for: state), id: \.self) { impact in
+                            Text(impact).font(.caption.weight(.medium))
+                                .foregroundStyle(DossierTheme.ink)
+                        }
+                    }
+                    .padding(10)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(DossierTheme.paper, in: RoundedRectangle(cornerRadius: 10))
+                }
+                Divider()
+                if let place = state.world.birthplace {
+                    fact("Birthplace & school", value: place.summary + " · " + state.education.schoolEnvironment.title + " high school",
+                         icon: "mappin.and.ellipse")
+                } else {
+                    fact("School", value: state.education.schoolEnvironment.title + " high school", icon: "graduationcap")
+                }
+                if let talent = state.personality.talent {
+                    fact("Natural talent", value: talent.title, icon: "sparkles")
+                }
+                if state.family.startingHousehold != nil {
+                    Divider()
+                    StartingHouseholdPreview(family: state.family)
+                }
+                Divider()
+                DisclosureGroup(isExpanded: $detailsExpanded) {
+                    VStack(alignment: .leading, spacing: 10) {
+                        if let place = state.world.birthplace {
+                            if place.definition.jurisdiction != nil {
+                                fact("Local industries", value: place.definition.detail, icon: "building.2")
+                                RegionalCostLine(world: state.world)
+                            }
+                            Text(place.tradeoffs)
+                                .font(.caption).foregroundStyle(DossierTheme.muted)
+                        }
+                        fact("Starting point", value: preview.origin.title, icon: "signpost.right")
+                        if state.personality.talent == nil {
+                            fact("Natural talent", value: "None", icon: "sparkles")
+                        }
+                        Divider()
+                        PersonalityProfileSummaryView(profile: state.personality)
+                        Divider()
+                        fact("Happiness", value: "\(state.stats.happy)%", icon: "face.smiling")
+                        fact("Cost of living", value: state.world.profile.costEnvironment.rawValue.capitalized, icon: "banknote")
+                        fact("Job market", value: state.world.profile.laborStructure.rawValue.capitalized, icon: "briefcase")
+                        fact("Safety net", value: state.world.profile.safetyNet.rawValue.capitalized, icon: "shield")
+                        Text("Seed \(preview.seed)")
+                            .font(.caption2.monospacedDigit())
+                            .foregroundStyle(DossierTheme.muted)
+                            .textSelection(.enabled)
+                    }
+                    .padding(.top, 10)
+                } label: {
+                    Text("Life details").font(.subheadline.weight(.semibold))
+                        .frame(minHeight: 44, alignment: .leading)
+                        .foregroundStyle(DossierTheme.ink)
+                }
+                .accessibilityIdentifier("Life Preview Details")
             }
-            Text("\(preview.context.title) · \(preview.origin.title)")
-                .font(.subheadline)
-            PersonalityProfileSummaryView(profile: preview.state.personality)
-            Text("Smart \(preview.state.stats.school) · Happy \(preview.state.stats.happy) · Health \(preview.state.stats.health) · Cash $\(preview.state.cash)")
-                .font(.caption)
-            Text("World: \(preview.state.world.profile.costEnvironment.rawValue) costs · \(preview.state.world.profile.laborStructure.rawValue) labor · \(preview.state.world.profile.safetyNet.rawValue) safety net")
-                .font(.caption)
-                .foregroundStyle(.secondary)
+            .padding(.horizontal, 14)
+            .padding(.bottom, 10)
         }
-        .padding()
-        .background(GamePalette.surface, in: RoundedRectangle(cornerRadius: 16))
+        .gameSurface()
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("Life Preview")
+    }
+
+    private var profile: some View {
+        let layout = dynamicTypeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 12))
+            : AnyLayout(HStackLayout(alignment: .center, spacing: 14))
+        return layout {
+            PortraitPlaceholder(diameter: 76, appearance: state.character.appearance, age: state.character.age)
+            VStack(alignment: .leading, spacing: 5) {
+                Text(state.character.displayName.isEmpty ? "Your character" : state.character.displayName)
+                    .font(.system(.title, design: .serif).weight(.bold))
+                    .accessibilityIdentifier("Life Preview Name")
+                    .accessibilityAddTraits(.isHeader)
+                Text("Age \(state.character.age) · \(state.character.gender?.title ?? "Unspecified") · \(preview.context.title) background")
+                    .font(.subheadline)
+                Text(state.personality.identitySignature.title)
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(DossierTheme.brandGold)
+            }
+        }
+        .foregroundStyle(DossierTheme.onDark)
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(DossierTheme.profile, in: RoundedRectangle(cornerRadius: DossierTheme.radius))
+    }
+
+    private var metrics: some View {
+        let layout = dynamicTypeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 12))
+            : AnyLayout(HStackLayout(alignment: .top, spacing: 8))
+        return layout {
+            metric("Health", value: "\(state.stats.health)%")
+            metric("Smart", value: "\(state.stats.school)%")
+            metric("Cash", value: state.cash.formatted(.currency(code: "USD").precision(.fractionLength(0))))
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("Life Preview Stats")
+    }
+
+    private func metric(_ title: String, value: String) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Text(title).font(.caption).foregroundStyle(DossierTheme.muted)
+            Text(value).font(.title3.weight(.semibold)).monospacedDigit()
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .combine)
+    }
+
+    private func fact(_ title: String, value: String, icon: String) -> some View {
+        HStack(alignment: .top, spacing: 10) {
+            Image(systemName: icon)
+                .foregroundStyle(DossierTheme.muted)
+                .frame(width: 22)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(title).font(.caption).foregroundStyle(DossierTheme.muted)
+                Text(value).font(.subheadline.weight(.medium))
+            }
+            Spacer(minLength: 0)
+        }
+        .accessibilityElement(children: .combine)
+    }
+
+    private var contextDescription: String {
+        if let scenario = state.startingScenario { return scenario.selectionStory }
+        return switch preview.context {
+        case .supported: "You enter high school with a financial cushion and less pressure to make ends meet."
+        case .ordinary: "You enter high school with modest savings and no unusual financial advantage."
+        case .precarious: "You enter high school with little cash and greater financial pressure."
+        }
     }
 }
+
+private struct StartCharacterDesignSheet: View {
+    let preview: LifeGenerationPreview
+    let onApply: (AppearanceSelection) -> Void
+    @State private var selection: AppearanceSelection
+    @Environment(\.dismiss) private var dismiss
+
+    init(preview: LifeGenerationPreview, selection: AppearanceSelection, onApply: @escaping (AppearanceSelection) -> Void) {
+        self.preview = preview
+        self.onApply = onApply
+        _selection = State(initialValue: selection)
+    }
+
+    private var appearance: CharacterAppearance {
+        AppearanceSystem.player(seed: preview.seed, selection: selection)
+    }
+
+    var body: some View {
+        let current = appearance
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 16) {
+                    HStack(spacing: 14) {
+                        PortraitPlaceholder(diameter: 88, appearance: current, age: preview.state.character.age)
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(preview.state.character.displayName).font(DossierTheme.chapter)
+                            Text("Age \(preview.state.character.age)").font(.subheadline)
+                            if !PortraitLayerLoader.isAvailable(current, age: preview.state.character.age) {
+                                Text("Portrait art pending").font(.caption).foregroundStyle(DossierTheme.muted)
+                            }
+                        }
+                        Spacer(minLength: 0)
+                    }
+                    .padding(14).gameSurface()
+                    VStack(alignment: .leading, spacing: 12) {
+                        Text("Inherited features").font(.headline)
+                        AppearanceTraitSummary(appearance: current)
+                        Button {
+                            selection.variant = (selection.variant + 1) % 10_000
+                        } label: {
+                            Label("Generate another face", systemImage: "dice")
+                                .frame(maxWidth: .infinity, minHeight: 44)
+                        }
+                        .buttonStyle(.bordered)
+                        .accessibilityIdentifier("Generate Another Face")
+                        Text("Reshuffles inherited features without changing your relatives or starting stats.")
+                            .font(.caption).foregroundStyle(DossierTheme.muted)
+                    }
+                    .padding(14).gameSurface()
+                    VStack(alignment: .leading, spacing: 12) {
+                        Text("Styling").font(.headline)
+                        Picker("Hair style", selection: Binding(
+                            get: { appearance.style.hair },
+                            set: { selection.hair = $0 }
+                        )) {
+                            ForEach(PortraitHair.allCases) { value in Text(value.title).tag(value) }
+                        }
+                        .accessibilityIdentifier("Appearance Hair Style")
+                        Divider()
+                        Picker("Hair color", selection: $selection.dye) {
+                            Text("Natural").tag(nil as PortraitHairColor?)
+                            ForEach(PortraitHairColor.allCases) { value in Text(value.title).tag(Optional(value)) }
+                        }
+                        .accessibilityIdentifier("Appearance Hair Color")
+                        Divider()
+                        Picker("Glasses", selection: Binding(
+                            get: { appearance.style.glasses },
+                            set: { selection.glasses = $0 }
+                        )) {
+                            ForEach(PortraitGlasses.allCases.filter { current.dna.head != .round || $0 != .angular }) { value in
+                                Text(value.title).tag(value)
+                            }
+                        }
+                        .accessibilityIdentifier("Appearance Glasses")
+                        Text("Styling never changes inherited traits.").font(.caption).foregroundStyle(DossierTheme.muted)
+                        Button("Reset appearance") { selection = AppearanceSelection() }
+                            .font(.subheadline.weight(.semibold))
+                            .accessibilityIdentifier("Reset Appearance")
+                    }
+                    .padding(14).gameSurface()
+                    StartingHouseholdPreview(family: preview.state.family)
+                        .padding(14).gameSurface()
+                }
+                .padding(20).frame(maxWidth: 560).frame(maxWidth: .infinity)
+            }
+            .background(DossierTheme.paper)
+            .navigationTitle("Character Design")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") { dismiss() }.accessibilityIdentifier("Cancel Appearance")
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Apply") { onApply(selection); dismiss() }.accessibilityIdentifier("Apply Appearance")
+                }
+            }
+        }
+        .environment(\.dossierStyle, true)
+        .foregroundStyle(DossierTheme.ink)
+        .tint(DossierTheme.teal)
+    }
+}
+
+
+#if DEBUG
+#Preview("Life dossier · Random") {
+    ScrollView {
+        GeneratedLifePreviewCard(preview: LifeGenerationSystem.randomPreview(seed: 42_424), reroll: {})
+            .padding()
+    }
+    .background(DossierTheme.paper)
+    .environment(\.dossierStyle, true)
+}
+
+#Preview("Life dossier · Custom / accessible") {
+    ScrollView {
+        GeneratedLifePreviewCard(preview: LifeGenerationSystem.customPreview(
+            name: "Jordan", seed: 42_424, origin: .academic,
+            context: .precarious, definingTrait: .driven, talent: .athletic
+        ))
+        .padding()
+    }
+    .background(DossierTheme.paper)
+    .environment(\.dossierStyle, true)
+    .environment(\.dynamicTypeSize, .accessibility2)
+    .preferredColorScheme(.dark)
+}
+#endif
 
 // MARK: - Dashboard (Glance → Act)
 
@@ -869,7 +1352,7 @@ private struct LifeDashboardView: View {
     }
     private var keepsSheetOpen: Bool {
         switch sheet {
-        case .work, .workTrack, .activityCrime, .activityCreative, .assets, .pressure, .domain, .health, .household, .prison: true
+        case .work, .workTrack, .activityLegal, .activityCreative, .assets, .pressure, .domain, .health, .household, .prison: true
         default: false
         }
     }
@@ -877,20 +1360,22 @@ private struct LifeDashboardView: View {
     var body: some View {
         Group {
             if dossierEnabled {
-                NavigationStack {
-                    if let domain = selectedDomain {
-                        domainDestination(domain)
-                            .id(domain)
-                            .toolbar(.hidden, for: .navigationBar)
-                    } else {
-                        dashboard
-                            .toolbar(.hidden, for: .navigationBar)
+                VStack(spacing: 0) {
+                    NavigationStack {
+                        if let domain = selectedDomain {
+                            domainDestination(domain)
+                                .id(domain)
+                                .toolbar(.hidden, for: .navigationBar)
+                        } else {
+                            dashboard
+                                .toolbar(.hidden, for: .navigationBar)
+                        }
                     }
-                }
-                .safeAreaInset(edge: .bottom, spacing: 0) {
                     dossierControls(selected: selectedDomain)
-                        .padding(.horizontal, 12).padding(.vertical, 6)
-                        .background(DossierTheme.paper)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 6)
+                        .frame(maxWidth: .infinity)
+                        .background(DossierTheme.paper.ignoresSafeArea(edges: .bottom))
                 }
             } else {
                 dashboard
@@ -931,7 +1416,7 @@ private struct LifeDashboardView: View {
         }
         .environment(\.dossierStyle, dossierEnabled)
         .fontDesign(dossierEnabled ? .default : .rounded)
-        .tint(dossierEnabled ? DossierTheme.teal : GamePalette.ocean)
+        .tint(dossierEnabled ? DossierTheme.brandAccent : GamePalette.ocean)
         .gamePanel(item: $previewAction, style: .dialog) { request in
             ActionPreviewSheet(action: request.action, availability: simulator.availability(for: .registered(request.action.id, target: request.target)), simulator: simulator, target: request.target)
                 .tint(request.action.domain.gameColor).environment(\.gameColor, request.action.domain.gameColor)
@@ -940,13 +1425,13 @@ private struct LifeDashboardView: View {
         .overlay(alignment: .top) {
             if moment == nil, decision == nil, previewAction == nil, saveNotice == nil,
                let feedback {
-                if let yearTurn, yearTurn.receipt.id == feedback.id, sheet == nil, selectedDomain == nil {
+                if !dossierEnabled, let yearTurn, yearTurn.receipt.id == feedback.id, sheet == nil {
                     YearTurnCard(sequence: yearTurn, startedAt: yearTurnStartedAt,
                                  playing: yearTurnPlaying && !reduceMotion, skip: finishYearTurn)
                         .id(feedback.id)
                         .padding(.horizontal, 12).padding(.top, 6)
                         .allowsHitTesting(yearTurnPlaying && !reduceMotion)
-                } else {
+                } else if !dossierEnabled {
                     let weight = ActionFeedbackPolicy.weight(for: feedback)
                     let cashOnly = feedback.outcome.isYearly || weight == .turningPoint || weight == .critical || (sheet?.id == "assets" && feedback.cashChanged)
                     if !cashOnly || feedback.cashChanged {
@@ -989,7 +1474,7 @@ private struct LifeDashboardView: View {
             if state.finance.economy.conversionNotice { sheet = .economyConversion }
             else if state.isGameOver { sheet = .review }
             else {
-                if state.prison.isIncarcerated, case .activityCrime = sheet { sheet = .prison }
+                if state.prison.isIncarcerated, case .activityLegal = sheet { sheet = .prison }
                 if let event = state.pendingEvent {
                     if case .event = moment { return }
                     moment = .event(event)
@@ -1033,10 +1518,22 @@ private struct LifeDashboardView: View {
         DomainActionSheet(domain: domain, simulator: simulator,
                           selectedPerson: $selectedPerson, openSheet: openChild,
                           decision: $decision, previewAction: $previewAction,
-                          canExecute: { moment == nil && previewAction == nil && decision == nil && saveNotice == nil }, fullPage: true)
+                          canExecute: { moment == nil && previewAction == nil && decision == nil && saveNotice == nil }, fullPage: true,
+                          banner: minorBanner?.receipt, bannerCashOnly: minorBanner?.cashOnly ?? false)
             .background(DossierTheme.paper)
             .tint(domain.gameColor)
             .environment(\.gameColor, domain.gameColor)
+    }
+
+    /// Minor results sit in the page. Yearly and life-altering moments keep their own presentations.
+    private var minorBanner: (receipt: CommittedActionFeedback, cashOnly: Bool)? {
+        guard dossierEnabled, moment == nil, decision == nil, previewAction == nil, saveNotice == nil,
+              sheet == nil, let feedback else { return nil }
+        if let yearTurn, yearTurn.receipt.id == feedback.id, selectedDomain == nil { return nil }
+        let weight = ActionFeedbackPolicy.weight(for: feedback)
+        let cashOnly = feedback.outcome.isYearly || weight == .turningPoint || weight == .critical
+        if cashOnly && !feedback.cashChanged { return nil }
+        return (feedback, cashOnly)
     }
 
     private func dossierControls(selected: Domain?) -> some View {
@@ -1045,16 +1542,28 @@ private struct LifeDashboardView: View {
                        openLedger: { sheet = .household },
                        openJournal: { sheet = .journal },
                        simulator: simulator, selectDomain: switchDomain, ageUp: ageUp,
-                       dossier: true, openLife: { selectLife() },
+                       dossier: true, openLife: {
+                           if selectedDomain != nil { clearFeedbackForNavigation() }
+                           selectLife()
+                       },
                        schoolTitle: schoolPageTitle, skippingYear: yearTurnPlaying && !reduceMotion, feedback: feedback)
     }
 
     private var dashboard: some View {
-        ScrollViewReader { proxy in
+        let opening = dossierEnabled ? DossierOpeningChapter.resolve(for: simulator.state) : nil
+        return ScrollViewReader { proxy in
             VStack(spacing: 0) {
                 dashboardHeader {
                     statusExpanded.toggle()
                     proxy.scrollTo("dashboardStart", anchor: .top)
+                }
+                if dossierEnabled, let banner = minorBanner {
+                    CommittedFeedbackCard(receipt: banner.receipt, cashOnly: banner.cashOnly)
+                        .id(banner.receipt.id)
+                        .padding(.horizontal, 12)
+                        .padding(.top, 8)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .allowsHitTesting(false)
                 }
                 ScrollView {
                     VStack(alignment: .leading, spacing: 12) {
@@ -1063,7 +1572,7 @@ private struct LifeDashboardView: View {
                                 LifeLogHeader(state: simulator.state)
                                     .padding(14)
                                     .frame(maxWidth: .infinity, alignment: .leading)
-                                    .background(DossierTheme.dark, in: RoundedRectangle(cornerRadius: DossierTheme.radius))
+                                    .background(DossierTheme.profile, in: RoundedRectangle(cornerRadius: DossierTheme.radius))
                                     .foregroundStyle(DossierTheme.onDark)
                             }
                             .buttonStyle(.plain)
@@ -1082,15 +1591,16 @@ private struct LifeDashboardView: View {
 
                         statusRow
 
-                        if !simulator.state.flags.seenInstantHint || !simulator.state.flags.seenAgeUpHint {
+                        if opening == nil && (!simulator.state.flags.seenInstantHint || !simulator.state.flags.seenAgeUpHint) {
                             FirstTimeHints(flags: simulator.state.flags)
                         }
 
-                        lifeLog.id("lifeFeed")
+                        lifeLog(opening: opening).id("lifeFeed")
                     }
                     .padding()
                     .id("dashboardStart")
                 }
+                .clearsDossierDock()
                 .onChange(of: simulator.state.historySequence) { _, _ in
                     withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) {
                         proxy.scrollTo(dossierEnabled ? "lifeFeed" : "dashboardStart", anchor: .top)
@@ -1125,6 +1635,7 @@ private struct LifeDashboardView: View {
 
     private func switchDomain(_ domain: Domain) {
         if dossierEnabled && Domain.primaryTabs.contains(domain) {
+            if selectedDomain != domain { clearFeedbackForNavigation() }
             sheet = nil
             originDomain = nil
             selectedDomain = domain
@@ -1132,6 +1643,14 @@ private struct LifeDashboardView: View {
             originDomain = domain
             sheet = domain == .health ? .health : .domain(domain)
         }
+    }
+
+    private func clearFeedbackForNavigation() {
+        // A receipt is contextual to its originating page. Do not make a
+        // newly opened domain jump when an unrelated banner expires.
+        dismissYearTurn()
+        feedbackTask?.cancel()
+        feedback = nil
     }
 
     private func openChild(_ child: DashboardSheet) {
@@ -1194,7 +1713,7 @@ private struct LifeDashboardView: View {
                         simulator.execute(id)
                     }
                 case .health:
-                    DomainActionSheet(domain: .health, simulator: simulator, selectedPerson: $selectedPerson, openSheet: openChild, decision: $decision, previewAction: $previewAction, canExecute: { moment == nil && previewAction == nil && decision == nil && saveNotice == nil })
+                    DomainActionSheet(domain: .health, simulator: simulator, selectedPerson: $selectedPerson, openSheet: openChild, decision: $decision, previewAction: $previewAction, canExecute: { moment == nil && previewAction == nil && decision == nil && saveNotice == nil }, banner: feedback)
                 case .review:
                     LifeReviewView(
                         review: simulator.lifeReview(),
@@ -1219,14 +1738,19 @@ private struct LifeDashboardView: View {
                     AthleteProfileSheet(state: simulator.state)
                 case .work:
                     WorkDetailView(simulator: simulator, decision: $decision)
-                case .activityCrime:
+                case .activityLegal:
                     WorkDetailView(simulator: simulator, decision: $decision, activityFocus: .crime)
                 case .activityCreative:
                     WorkDetailView(simulator: simulator, decision: $decision, activityFocus: .creative)
                 case .economyConversion:
                     EconomyConversionView(simulator: simulator)
                 case .household:
-                    EconomyHouseholdView(simulator: simulator)
+                    EconomyHouseholdView(simulator: simulator) {
+                        originDomain = .cash
+                        sheet = .assets
+                    }
+                case .relocation:
+                    RelocationView(simulator: simulator)
                 case .assets:
                     AssetShopView(simulator: simulator)
                 case .partner:
@@ -1258,12 +1782,14 @@ private struct LifeDashboardView: View {
         let compact = verticalSizeClass == .compact
         return VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 6) {
-                Image(systemName: "circle.hexagongrid.circle.fill").foregroundStyle(GamePalette.gold)
+                Image(systemName: dossierEnabled ? "book.closed.fill" : "circle.hexagongrid.circle.fill")
+                    .foregroundStyle(dossierEnabled ? DossierTheme.brandGold : GamePalette.gold)
+                    .accessibilityHidden(true)
                 Text(dossierEnabled ? "Life Story" : "OneLife")
                     .font(dossierEnabled ? DossierTheme.chapter : .title2.weight(.heavy))
                 Spacer()
                 Button(action: toggle) {
-                    Image(systemName: statusExpanded ? "chart.bar.fill" : "chart.bar")
+                    Image(systemName: statusExpanded ? "info.circle.fill" : "info.circle")
                         .frame(width: 44, height: 44)
                 }
                 .accessibilityLabel("Life details").accessibilityIdentifier("Status")
@@ -1286,7 +1812,7 @@ private struct LifeDashboardView: View {
                     Button("New Life…", systemImage: "arrow.counterclockwise", role: .destructive) {
                         sheet = .confirmNewLife
                     }
-                } label: { Image(systemName: "ellipsis.circle").frame(width: 44, height: 44) }
+                } label: { Image(systemName: "ellipsis").frame(width: 44, height: 44) }
                 .accessibilityLabel("Menu")
             }
             .font(.title3.bold())
@@ -1333,7 +1859,7 @@ private struct LifeDashboardView: View {
         }
     }
 
-    private var lifeLog: some View {
+    private func lifeLog(opening: DossierOpeningChapter?) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
                 Text(dossierEnabled ? "Life feed" : "Life story")
@@ -1344,6 +1870,16 @@ private struct LifeDashboardView: View {
                     .accessibilityIdentifier("Journal")
                     .font(.subheadline.weight(.medium))
                     .frame(minHeight: 44)
+            }
+            // Annual feedback belongs to the story, not above the interactive
+            // header. It scrolls with the feed even at accessibility sizes.
+            if dossierEnabled, let yearTurn, yearTurn.receipt.id == feedback?.id,
+               sheet == nil, moment == nil, decision == nil, previewAction == nil, saveNotice == nil {
+                YearTurnCard(sequence: yearTurn, startedAt: yearTurnStartedAt,
+                             playing: yearTurnPlaying && !reduceMotion, skip: finishYearTurn)
+                    .id(yearTurn.receipt.id)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .allowsHitTesting(yearTurnPlaying && !reduceMotion)
             }
             let state = simulator.state
             let chapters = DossierStorySelector.chapters(state.recentStoryHistory, latest: state.lastYearSummary, age: state.character.age)
@@ -1360,11 +1896,15 @@ private struct LifeDashboardView: View {
                     LifeFeedBeatCard(beat: beat, historicalCutoff: state.finance.economy.historicalSequence)
                 }
                 if chapter.summary == nil && chapter.beats.isEmpty && chapter.age == state.character.age {
-                    Text("Your story is still unfolding.")
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .dossierSurface()
+                    if let opening {
+                        LifeFeedOpeningCard(chapter: opening)
+                    } else {
+                        Text(dossierEnabled ? "No entries recorded this year." : "Age up to write this year.")
+                            .font(.subheadline)
+                            .foregroundStyle(DossierTheme.muted)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .accessibilityIdentifier("Life feed empty")
+                    }
                 }
             }
         }
@@ -1509,7 +2049,8 @@ private struct LifeDashboardView: View {
 
 private enum DashboardSheet: Identifiable {
     case workTrack(CareerDomainPill)
-    case activityCrime, activityCreative
+    case relocation
+    case activityLegal, activityCreative
     case suggestion(ActionID)
     var presentation: GamePresentation {
         switch self {
@@ -1522,7 +2063,7 @@ private enum DashboardSheet: Identifiable {
     }
     var showsTabs: Bool {
         switch self {
-        case .domain, .health, .work, .workTrack, .activityCrime, .activityCreative, .people, .partner, .family, .household, .athleteProfile, .prison, .pressure: true
+        case .domain, .health, .work, .workTrack, .activityLegal, .activityCreative, .people, .partner, .family, .household, .athleteProfile, .prison, .pressure: true
         default: false
         }
     }
@@ -1531,9 +2072,9 @@ private enum DashboardSheet: Identifiable {
         case .domain(let domain), .pressure(_, let domain): domain.gameColor
         case .health: GamePalette.health
         case .work, .workTrack: GamePalette.ocean
-        case .activityCrime, .activityCreative: GamePalette.activities
+        case .activityLegal, .activityCreative: GamePalette.activities
         case .partner, .people, .family: GamePalette.people
-        case .assets, .household, .economyConversion: GamePalette.money
+        case .assets, .household, .relocation, .economyConversion: GamePalette.money
         case .suggestion(let id): DomainActionRegistry.action(for: id).domain.gameColor
         default: nil
         }
@@ -1552,10 +2093,11 @@ private enum DashboardSheet: Identifiable {
         case .identity: "identity"
         case .athleteProfile: "athlete-profile"
         case .work: "work"
-        case .activityCrime: "activity-crime"
+        case .activityLegal: "activity-legal"
         case .activityCreative: "activity-creative"
         case .economyConversion: "economyConversion"
         case .household: "household"
+        case .relocation: "relocation"
         case .assets: "assets"
         case .partner: "partner"
         case .family: "family"
@@ -1594,11 +2136,11 @@ private struct LifeLogHeader: View {
                 ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
                 : AnyLayout(HStackLayout(alignment: .center, spacing: 13))
             layout {
-                PortraitPlaceholder(diameter: 44)
+                PortraitPlaceholder(diameter: 44, appearance: state.character.appearance, age: state.character.age)
                     .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(state.character.name).font(DossierTheme.chapter).fixedSize(horizontal: false, vertical: true)
-                    Text("\(roleLine) · Age \(state.character.age)").font(DossierTheme.detail)
+                    Text(state.character.displayName).font(DossierTheme.chapter).fixedSize(horizontal: false, vertical: true)
+                    Text(roleLine).font(DossierTheme.detail)
                     let narrative = CurrentLifeNarrativeResolver.resolve(for: state)
                     Label(narrative.vibe.title, systemImage: narrative.vibe.symbol)
                         .font(.subheadline.weight(.semibold))
@@ -1610,13 +2152,13 @@ private struct LifeLogHeader: View {
                 }
             }
             .accessibilityElement(children: .combine)
-            .accessibilityLabel("\(state.character.name), \(roleLine), age \(state.character.age), \(NarrativeVibeResolver.resolve(state).title), \(CurrentLifeNarrativeResolver.resolve(for: state).chapter). View identity profile.")
+            .accessibilityLabel("\(state.character.displayName), \(roleLine), age \(state.character.age), \(NarrativeVibeResolver.resolve(state).title), \(CurrentLifeNarrativeResolver.resolve(for: state).chapter). View identity profile.")
             .accessibilityHint("Opens your profile")
         } else {
         HStack(spacing: 13) {
-            PortraitPlaceholder()
+            PortraitPlaceholder(appearance: state.character.appearance, age: state.character.age)
             VStack(alignment: .leading, spacing: 3) {
-                Text(state.character.name).font(.title2.weight(.heavy))
+                Text(state.character.displayName).font(.title2.weight(.heavy))
                 Text(roleLine).font(.subheadline).foregroundStyle(.white.opacity(0.87))
             }
             Spacer()
@@ -1626,7 +2168,7 @@ private struct LifeLogHeader: View {
         .lineLimit(1)
         .dynamicTypeSize(...DynamicTypeSize.xLarge)
         .accessibilityElement(children: .combine)
-        .accessibilityLabel("\(state.character.name), \(roleLine)")
+        .accessibilityLabel("\(state.character.displayName), \(roleLine)")
         .accessibilityHint("Opens your profile")
         }
     }
@@ -1809,7 +2351,7 @@ private struct OutcomeDialog: View {
             Text(outcome.narrative).font(.subheadline).foregroundStyle(.secondary)
             VStack(alignment: .leading, spacing: 10) {
                 if negotiation || promotion {
-                    LabeledContent("Annual pay", value: MoneyText.exact(state.career.annualIncome))
+                    LabeledContent("Annual pay", value: MoneyText.exact(EconomyCalculator.projectedPay(state)))
                     Divider()
                     LabeledContent(negotiation ? "Leverage" : "Role", value: negotiation ? "\(state.career.negotiationLeverage)" : state.career.rankTitle)
                     LabeledContent("Burnout", value: "\(state.career.burnout)%")
@@ -1825,6 +2367,11 @@ private struct OutcomeDialog: View {
     }
 }
 
+@MainActor
+private func dossierConditions(for domain: Domain, simulator: LifeSimulator) -> [DomainPressure] {
+    DossierConditions.visible(for: domain, state: simulator.state, pressures: simulator.pressures(for: domain))
+}
+
 private struct DomainActionSheet: View {
     let domain: Domain
     @ObservedObject var simulator: LifeSimulator
@@ -1834,11 +2381,25 @@ private struct DomainActionSheet: View {
     @Binding var previewAction: ActionPreviewRequest?
     let canExecute: () -> Bool
     var fullPage = false
+    var banner: CommittedActionFeedback? = nil
+    var bannerCashOnly = false
     @State private var executionGate = InstantExecutionGate()
+    @State private var schoolPane: SchoolPane = .home
+    @State private var actionJump = 0
+    @Environment(\.dynamicTypeSize) private var type
 
+    private enum SchoolPane: Hashable { case home, overview, team }
+
+    private var highSchoolLanding: Bool {
+        fullPage && domain == .school && simulator.state.education.phase == .highSchool
+            && simulator.state.flags.attendsSchool && !simulator.state.prison.isIncarcerated
+            && simulator.state.recovery == nil
+    }
 
     var body: some View {
-        let suggestions = domain == .health ? [] : simulator.suggestedActions(in: domain, focus: selectedPerson)
+        let suggestions = DossierConditions.prioritized(
+            simulator.suggestedActions(in: domain, focus: domain == .love ? selectedPerson : nil),
+            for: dossierConditions(for: domain, simulator: simulator), domain: domain)
         let focusedSuggestions = fullPage && domain == .love && selectedPerson != nil && !simulator.state.prison.isIncarcerated
             ? suggestions : []
         VStack(spacing: 0) {
@@ -1846,7 +2407,7 @@ private struct DomainActionSheet: View {
                 if fullPage {
                     Image(systemName: DossierTheme.symbol(for: domain, enrolled: simulator.state.flags.attendsSchool))
                         .font(.title3.weight(.semibold))
-                        .foregroundStyle(GamePalette.gold)
+                        .foregroundStyle(DossierTheme.brandGold)
                         .accessibilityHidden(true)
                 }
                 Text(pageTitle)
@@ -1855,24 +2416,58 @@ private struct DomainActionSheet: View {
                     .accessibilityAddTraits(.isHeader)
                     .accessibilityIdentifier("Domain title")
                 Spacer(minLength: 4)
+                if fullPage && domain != .play && !highSchoolLanding && !simulator.visibleActions(in: domain).isEmpty {
+                    Button { actionJump += 1 } label: {
+                        Label("Actions", systemImage: "bolt.fill")
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(DossierTheme.onDark)
+                            .frame(minHeight: 44)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("Jump to domain actions")
+                    .accessibilityHint("Moves to the available action list")
+                }
                 if !fullPage { GameClose().buttonStyle(.plain) }
             }
             .padding(.horizontal, 18).padding(.top, fullPage ? 8 : 0).padding(.bottom, fullPage ? 12 : 6)
+            .dynamicTypeSize(...DynamicTypeSize.accessibility1)
             .background((fullPage ? DossierTheme.dark : Color.clear).ignoresSafeArea(edges: .top))
+            if fullPage, let banner {
+                CommittedFeedbackCard(receipt: banner, cashOnly: bannerCashOnly)
+                    .id(banner.id)
+                    .padding(.horizontal, 12)
+                    .padding(.top, 8)
+                    .padding(.bottom, 4)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .allowsHitTesting(false)
+            }
             if domain == .play {
                 ActivityHubView(simulator: simulator, selectedPerson: $selectedPerson,
                                 openSheet: openSheet, previewAction: $previewAction,
-                                canExecute: canExecute)
-            } else {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 14) {
-                    if fullPage {
-                        DossierOverviewStrip(metrics: DossierOverview.metrics(for: domain, state: simulator.state))
-                        if !suggestions.isEmpty && focusedSuggestions.isEmpty {
-                            SuggestedActionsRow(suggestions: suggestions, choose: executeSuggestion)
-                        }
+                                canExecute: canExecute, feedback: banner)
+            } else if highSchoolLanding {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 12) {
+                        highSchoolContent
                     }
-                    if fullPage && domain == .school && simulator.state.flags.attendsSchool {
+                    .padding()
+                    .padding(.bottom, 12)
+                }
+                .id(schoolPane)
+                .clearsDossierDock()
+                .accessibilityIdentifier("School content")
+                .onChange(of: simulator.state.athlete.isActive) { _, active in
+                    if !active && schoolPane == .team { schoolPane = .home }
+                }
+            } else {
+            ScrollViewReader { proxy in
+            ScrollView {
+                VStack(alignment: .leading, spacing: DossierTheme.spacing) {
+                    if fullPage || domain == .health {
+                        domainOverview
+                    }
+                    schoolContext
+                    if fullPage && domain == .school && simulator.state.flags.attendsSchool && !simulator.state.education.college.isEnrolled {
                         VStack(alignment: .leading, spacing: 4) {
                             Text("Focus").font(.caption.weight(.semibold)).foregroundStyle(DossierTheme.teal)
                             Text(simulator.state.education.commitment?.title ?? simulator.state.lifeStage.focusLine)
@@ -1882,41 +2477,24 @@ private struct DomainActionSheet: View {
                         }.dossierSurface(emphasized: true)
                     }
                     if fullPage && domain == .love && !simulator.state.prison.isIncarcerated {
-                        PersonFocusPicker(simulator: simulator, selectedPerson: $selectedPerson, showFaces: true,
-                            focusedSuggestions: focusedSuggestions, chooseSuggestion: executeSuggestion)
+                        PersonFocusPicker(simulator: simulator, selectedPerson: $selectedPerson, showFaces: true)
                     }
-                    glance
-                    if domain == .play || (domain == .love && (!fullPage || simulator.state.prison.isIncarcerated)) {
+                    if domain != .school || !simulator.state.education.college.isEnrolled {
+                        glance
+                    }
+                    if domain == .love && (!fullPage || simulator.state.prison.isIncarcerated) {
                         PersonFocusPicker(simulator: simulator, selectedPerson: $selectedPerson)
                     }
-                    let pressures = simulator.pressures(for: domain).filter {
-                        $0.level != .low && !(simulator.state.lifeStage == .adolescence && $0.id == "credential")
-                    }
-                    if !pressures.isEmpty {
-                        if fullPage && domain == .school {
-                            VStack(alignment: .leading, spacing: 6) {
-                                Text("Current conditions").font(DossierTheme.heading)
-                                ForEach(pressures) { pressure in
-                                    Button { openSheet(.pressure(pressure, domain)) } label: {
-                                        VStack(alignment: .leading, spacing: 4) {
-                                            Text("\(pressure.label) · \(pressure.level.title)")
-                                                .font(DossierTheme.heading)
-                                                .foregroundStyle(pressure.level == .high ? DossierTheme.rust : DossierTheme.teal)
-                                            Text(pressure.detail).font(DossierTheme.detail)
-                                                .foregroundStyle(DossierTheme.muted)
-                                        }.frame(minHeight: DossierTheme.target, alignment: .leading)
-                                            .dossierSurface()
-                                    }.buttonStyle(.plain)
-                                      .accessibilityIdentifier("Pressure \(pressure.label)")
-                                      .accessibilityHint("Opens condition details and response options")
-                                }
-                            }.accessibilityIdentifier("Pressures Row")
-                        } else {
-                            PressuresRow(pressures: pressures) { openSheet(.pressure($0, domain)) }
+                    if !fullPage && domain != .health {
+                        let pressures = dossierConditions(for: domain, simulator: simulator)
+                        if !pressures.isEmpty {
+                            DossierConditionRows(pressures: pressures) { openSheet(.pressure($0, domain)) }
+                                .dossierSurface()
                         }
                     }
-                    if !fullPage && !suggestions.isEmpty && focusedSuggestions.isEmpty {
-                        SuggestedActionsRow(suggestions: suggestions, choose: executeSuggestion)
+                    let actionSuggestions = focusedSuggestions.isEmpty ? suggestions : focusedSuggestions
+                    if !actionSuggestions.isEmpty {
+                        SuggestedActionsRow(suggestions: actionSuggestions, choose: executeSuggestion)
                     }
                     InstantActionGrid(
                         domain: domain,
@@ -1924,30 +2502,161 @@ private struct DomainActionSheet: View {
                         availabilityFor: { action in
                             simulator.availability(for: .registered(action.id, target: target(for: action)))
                         },
-                        onTap: { action in
-                            guard canExecute(), executionGate.begin(key: action.id.rawValue) else { return }
-                            defer { executionGate.end() }
-                            if action.id == .negotiateRaise || action.id == .pursuePromotion {
-                                decision = action
-                                return
-                            }
-                            _ = simulator.execute(.registered(action.id, target: target(for: action)))
-                        },
-                        onLongPress: { action in
-                            guard canExecute() else { return }
-                            previewAction = ActionPreviewRequest(action: action, target: target(for: action))
-                        }
+                        onTap: perform,
+                        onLongPress: showPreview
                     )
+                    .id("domain-instant-actions")
                     if fullPage && simulator.visibleActions(in: domain).isEmpty {
                         Text("No actions available in this chapter.").font(DossierTheme.body)
                             .dossierSurface()
                     }
-                    schoolContext
                 }
                 .padding()
             }
+            .clearsDossierDock()
+            .onChange(of: actionJump) { _, _ in
+                proxy.scrollTo("domain-instant-actions", anchor: .top)
+            }
+            }
             }
         }
+    }
+
+    private var domainOverview: some View {
+        DossierOverviewStrip(metrics: DossierOverview.metrics(for: domain, state: simulator.state),
+                             pressures: dossierConditions(for: domain, simulator: simulator),
+                             cashAmount: domain == .cash ? simulator.state.cash : nil,
+                             promotionOpportunity: promotionOpportunity,
+                             feedback: banner,
+                             onCondition: { openSheet(.pressure($0, domain)) })
+    }
+
+    private var promotionOpportunity: (() -> Void)? {
+        let state = simulator.state
+        let career = state.career
+        guard domain == .school, !state.flags.attendsSchool, !state.education.college.isEnrolled,
+              !state.education.recovery.isActive, career.careerClass == .normal,
+              career.level == .entry || career.level == .established,
+              simulator.availability(for: .registered(.pursuePromotion)) == .available else { return nil }
+        let requirements = CareerCatalog.promotionRequirements(for: career.occupation ?? .officeAdministrator,
+                                                               advancingFrom: career.level)
+        guard career.performance >= requirements.performance, career.skill >= requirements.skill,
+              career.credentialProgress >= requirements.credentialProgress else { return nil }
+        return { perform(DomainActionRegistry.action(for: .pursuePromotion)) }
+    }
+
+    private static let teamActions: Set<ActionID> = [
+        .extraPractice, .filmStudy, .strengthWork, .playForCoach, .protectAthleteBody, .balanceSportsAndSchool
+    ]
+
+    @ViewBuilder
+    private var highSchoolContent: some View {
+        let state = simulator.state
+        let actions = simulator.visibleActions(in: .school)
+        if schoolPane != .home {
+            Button { schoolPane = .home } label: {
+                Label("Back to school", systemImage: "chevron.left")
+                    .font(.subheadline.weight(.semibold))
+                    .frame(minHeight: 44)
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("School home")
+        }
+        switch schoolPane {
+        case .home:
+            domainOverview
+            Button { schoolPane = .overview } label: {
+                GameRow(icon: "graduationcap.fill",
+                        title: state.education.schoolYearTitle(for: state.character.age),
+                        detail: state.education.commitment?.title ?? "Choose your focus",
+                        hint: "Overview")
+                    .dossierSurface()
+            }
+            .buttonStyle(.plain)
+            .accessibilityElement(children: .combine)
+            .accessibilityIdentifier("School overview")
+            .accessibilityHint("Opens school relationships and commitments")
+
+            let choices = actions.filter { !Self.teamActions.contains($0.id) }
+            let sharedLock = sharedLockReason(for: choices)
+            if let sharedLock {
+                Text(sharedLock)
+                    .font(DossierTheme.detail)
+                    .foregroundStyle(DossierTheme.muted)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("Shared lock reason")
+            }
+            if state.athlete.isActive {
+                Button { schoolPane = .team } label: {
+                    DossierActionRow(title: state.athlete.sport?.title ?? "School team",
+                        symbol: "figure.run",
+                        detail: "\(state.athlete.teamRole.title) · Skill \(state.athlete.skill)",
+                        availability: .available, preview: false)
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("School team")
+                .accessibilityHint("Opens team practice and scouting")
+            } else if let chooseSport = actions.first(where: { $0.id == .chooseSchoolSport }) {
+                schoolActionRow(chooseSport, sharedLockReason: sharedLock)
+            }
+            let suggestions = DossierConditions.prioritized(simulator.suggestedActions(in: .school),
+                for: dossierConditions(for: .school, simulator: simulator), domain: .school)
+            if !suggestions.isEmpty {
+                SuggestedActionsRow(suggestions: suggestions, choose: executeSuggestion)
+            }
+            Text("School actions")
+                .font(DossierTheme.heading)
+                .accessibilityAddTraits(.isHeader)
+            VStack(spacing: 8) {
+                ForEach(actions.filter { !Self.teamActions.contains($0.id) && $0.id != .chooseSchoolSport }) { action in
+                    schoolActionRow(action, sharedLockReason: sharedLock)
+                }
+            }
+        case .overview:
+            HighSchoolOverview(state: state)
+        case .team:
+            if state.athlete.isActive {
+                AthleteHighSchoolCard(state: state) { openSheet(.athleteProfile) }
+                Text("Team actions").font(DossierTheme.heading).accessibilityAddTraits(.isHeader)
+                VStack(spacing: 8) {
+                    ForEach(actions.filter { Self.teamActions.contains($0.id) }) { action in
+                        schoolActionRow(action)
+                    }
+                }
+            }
+        }
+    }
+
+    private func sharedLockReason(for actions: [DomainAction]) -> String? {
+        let reasons = actions.compactMap { simulator.availability(for: .registered($0.id)).reason }
+        guard let first = reasons.first, reasons.count >= 2, reasons.allSatisfy({ $0 == first }) else { return nil }
+        return first
+    }
+
+    private func schoolActionRow(_ action: DomainAction, sharedLockReason: String? = nil) -> some View {
+        let availability = simulator.availability(for: .registered(action.id))
+        let suppress = sharedLockReason != nil && availability.reason == sharedLockReason
+        return InstantActionCard(action: action, availability: availability,
+            previewMode: false, activityStatus: AdaptiveActivityCadence.status(for: action.id, in: simulator.state),
+            disabled: simulator.state.pendingEvent != nil || simulator.state.isGameOver,
+            suppressLockDetail: suppress) {
+                if availability == .available { perform(action) } else { showPreview(action) }
+            } onLongPress: { showPreview(action) }
+    }
+
+    private func perform(_ action: DomainAction) {
+        guard canExecute(), executionGate.begin(key: action.id.rawValue) else { return }
+        defer { executionGate.end() }
+        if action.id == .negotiateRaise || action.id == .pursuePromotion {
+            decision = action
+            return
+        }
+        _ = simulator.execute(.registered(action.id, target: target(for: action)))
+    }
+
+    private func showPreview(_ action: DomainAction) {
+        guard canExecute() else { return }
+        previewAction = ActionPreviewRequest(action: action, target: target(for: action))
     }
 
     private func executeSuggestion(_ suggestion: ActionSuggestion) {
@@ -1975,12 +2684,20 @@ private struct DomainActionSheet: View {
 
     @ViewBuilder private var glance: some View {
         if domain == .health {
-            HealthOverview(state: simulator.state)
+            HealthOverview(state: simulator.state, showsMetrics: false)
         } else if domain == .school && !simulator.state.flags.attendsSchool {
-            CareerSummary(state: simulator.state)
+            let showsSummary = !fullPage || simulator.state.education.recovery.isActive
+            if showsSummary {
+                CareerSummary(state: simulator.state, showsMetrics: !fullPage)
+            }
             VStack(spacing: 0) {
                 Button { openSheet(.work) } label: {
-                    GameRow(icon: "briefcase.fill", title: "My job", hint: simulator.state.career.rankTitle)
+                    GameRow(
+                        icon: "briefcase.fill",
+                        title: "My job",
+                        detail: showsSummary ? nil : "\(MoneyText.exact(EconomyCalculator.projectedPay(simulator.state)))/yr · \(simulator.state.career.tenure) years",
+                        hint: simulator.state.career.rankTitle
+                    )
                 }.accessibilityIdentifier("Work Glance Card")
                 Divider().padding(.leading, 56)
                 Button { openSheet(.workTrack(.normal)) } label: {
@@ -2001,7 +2718,7 @@ private struct DomainActionSheet: View {
                 GameEmblem(symbol: "graduationcap.fill")
                 VStack(alignment: .leading, spacing: 5) {
                     Text(state.education.college.isEnrolled ? "College" : state.education.schoolYearTitle(for: state.character.age)).font(.headline)
-                    GameMeter(title: "Smarts", value: state.stats.school)
+                    if !fullPage { GameMeter(title: "Smarts", value: state.stats.school) }
                 }
             }.padding(14).gameWash()
         } else if domain == .play {
@@ -2015,9 +2732,11 @@ private struct DomainActionSheet: View {
         } else if domain == .cash {
             CashGlanceCards(
                 state: simulator.state,
+                showsOverview: !fullPage,
                 openWork: { openSheet(.work) },
                 openHousehold: { openSheet(.household) },
-                openAssets: { openSheet(.assets) }
+                openAssets: { openSheet(.assets) },
+                openMove: { openSheet(.relocation) }
             )
         } else if domain == .love, simulator.state.prison.isIncarcerated {
             PrisonContactAccessCard(state: simulator.state) { openSheet(.prison) }
@@ -2033,9 +2752,9 @@ private struct DomainActionSheet: View {
 
     @ViewBuilder private var schoolContext: some View {
         if domain == .school, simulator.state.education.college.isEnrolled {
-            CollegeFoundationView(state: simulator.state)
+            CollegeFoundationView(state: simulator.state, showsMetrics: !fullPage)
         } else if domain == .school, simulator.state.education.recovery.isActive {
-            EducationRecoveryFoundationView(state: simulator.state)
+            EducationRecoveryFoundationView(state: simulator.state, showsMetrics: !fullPage)
         } else if domain == .school,
                   simulator.state.lifeStage == .launch,
                   simulator.state.education.hasSchoolLegacy {
@@ -2059,7 +2778,10 @@ private struct ActivityHubView: View {
     let openSheet: (DashboardSheet) -> Void
     @Binding var previewAction: ActionPreviewRequest?
     let canExecute: () -> Bool
+    var feedback: CommittedActionFeedback? = nil
     @State private var selectedCategory: ActivityCategory?
+    @State private var hobbyPreview: ActivityRoute?
+    @Environment(\.dynamicTypeSize) private var type
     @State private var previewMode = false
     @State private var executionGate = InstantExecutionGate()
 
@@ -2067,27 +2789,30 @@ private struct ActivityHubView: View {
         let pages = ActivityCatalog.pages(in: simulator.state)
         let page = pages.first { $0.category == selectedCategory }
         ScrollView {
-            VStack(alignment: .leading, spacing: 14) {
-                VStack(alignment: .leading, spacing: 10) {
-                    GameMeter(title: "Fun", value: simulator.state.stats.play)
-                    GameMeter(title: "Happiness", value: simulator.state.stats.happy)
-                }
-                .padding(14)
-                .gameWash()
+            VStack(alignment: .leading, spacing: DossierTheme.spacing) {
                 if let page {
                     categoryContent(page)
                 } else {
+                    DossierOverviewStrip(metrics: DossierOverview.metrics(for: .play, state: simulator.state),
+                                         pressures: dossierConditions(for: .play, simulator: simulator),
+                                         feedback: feedback,
+                                         onCondition: { openSheet(.pressure($0, .play)) })
                     homeContent(pages)
                 }
             }
             .padding()
-            // The floating controls sit above the navigation safe area. Leave
-            // scrollable clearance so the last category/action can move fully
-            // into the thumb zone on compact displays.
-            .padding(.bottom, 100)
+            .padding(.bottom, 16)
         }
+        .clearsDossierDock()
         .id(page?.id ?? "activity-home")
         .accessibilityIdentifier("Activities content")
+        .alert(item: $hobbyPreview) { route in
+            Alert(title: Text(route.title),
+                  message: Text(route == .independentMusic ? "Make a home recording and develop experience. No guaranteed income." : "Develop sporting experience with a small physical cost."),
+                  primaryButton: .default(Text("Continue")) {
+                      if let request = route.request() { execute(request) }
+                  }, secondaryButton: .cancel())
+        }
         .onChange(of: pages.map(\.id)) { _, ids in
             if let selectedCategory, !ids.contains(selectedCategory.id) {
                 self.selectedCategory = nil
@@ -2098,6 +2823,7 @@ private struct ActivityHubView: View {
 
     @ViewBuilder
     private func homeContent(_ pages: [ActivityCategoryPage]) -> some View {
+        opportunityContent()
         let registeredIDs = Set(pages.flatMap(\.routes).compactMap { route -> ActionID? in
             guard case .registered(let id) = route else { return nil }
             return id
@@ -2106,58 +2832,107 @@ private struct ActivityHubView: View {
             guard case .registered(let id, _) = suggestion.request else { return false }
             return registeredIDs.contains(id)
         }
-        if !suggestions.isEmpty {
-            SuggestedActionsRow(suggestions: Array(suggestions.prefix(3))) { suggestion in
-                execute(suggestion.request)
-            }
-        }
         if pages.isEmpty {
             Text("No activities available in this chapter.")
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
                 .dossierSurface()
         } else {
-            VStack(alignment: .leading, spacing: 8) {
+            ActivityDirectoryLayout(columns: type.isAccessibilitySize ? 1 : 2, spacing: 10) {
                 ForEach(pages) { page in
                     Button {
                         guard canExecute() else { return }
                         selectedPerson = nil
                         previewMode = false
-                        if page.routes.count == 1, let route = page.routes.first, route.request() == nil {
+                        if page.category != .crime, page.routes.count == 1,
+                           let route = page.routes.first, route.request() == nil {
                             openDetail(route)
                         } else {
                             selectedCategory = page.category
                         }
                     } label: {
-                        DossierActionRow(title: page.category.title, symbol: page.category.symbol,
-                                         detail: page.routes.prefix(2).map(\.title).joined(separator: " · "),
-                                         availability: .available, preview: false)
+                        ActivityCategoryTile(category: page.category)
                     }
                     .buttonStyle(.plain)
+                    .accessibilityLabel("\(page.category.title). \(page.category.blurb)")
                     .accessibilityIdentifier("Activity category \(page.id)")
                     .accessibilityHint("Opens activities in this category")
                 }
+            }
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("Activity category grid")
+        }
+        if !suggestions.isEmpty {
+            SuggestedActionsRow(suggestions: Array(suggestions.prefix(3))) { suggestion in
+                execute(suggestion.request)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func opportunityContent() -> some View {
+        let state = simulator.state
+        if let offer = state.career.activityOpportunities?.pending,
+           state.character.age < offer.expiresAge {
+            VStack(alignment: .leading, spacing: 8) {
+                Text(offer.kind.title).font(.headline)
+                Text(offer.kind.detail).font(.subheadline)
+                Text("Open until age \(offer.expiresAge)").font(.caption).foregroundStyle(.secondary)
+                HStack {
+                    Button(offer.kind == .sport ? "Attend tryout" : "Accept invitation") {
+                        execute(.domain(.activityOpportunity(offer.id, true)))
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .disabled(simulator.availability(for: .domain(.activityOpportunity(offer.id, true))) != .available)
+                    Button("Decline") { execute(.domain(.activityOpportunity(offer.id, false))) }
+                        .buttonStyle(.bordered)
+                        .disabled(simulator.availability(for: .domain(.activityOpportunity(offer.id, false))) != .available)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(12).gameWash()
+        }
+        ForEach([ActivityOpportunityKind.music, .business], id: \.self) { kind in
+            if ActivityOpportunitySystem.hasAccess(kind, in: state) {
+                let id: ActionID = kind == .music ? .pursuePerformanceCareer : .pursueSpecialCareer
+                let request = ActionRequest.registered(id)
+                let availability = simulator.availability(for: request)
+                Button {
+                    preview(DomainActionRegistry.action(for: id), request: request)
+                } label: {
+                    DossierActionRow(title: kind == .music ? "Enter performance career" : "Start a company",
+                                     symbol: "briefcase.fill",
+                                     detail: availability.reason ?? "Earned pathway · Changes your current career",
+                                     availability: availability, preview: true)
+                }
+                .buttonStyle(.plain)
             }
         }
     }
 
     @ViewBuilder
     private func categoryContent(_ page: ActivityCategoryPage) -> some View {
-        Button {
-            selectedCategory = nil
-            selectedPerson = nil
-            previewMode = false
-        } label: {
-            Label("All activities", systemImage: "chevron.left")
-                .font(.subheadline.weight(.semibold))
-                .frame(minHeight: 44)
+        HStack(alignment: .center) {
+            Button {
+                selectedCategory = nil
+                selectedPerson = nil
+                previewMode = false
+            } label: {
+                Label("All activities", systemImage: "chevron.left")
+                    .font(.subheadline.weight(.semibold))
+                    .frame(minHeight: 44)
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("All activities")
+            Spacer()
         }
-        .buttonStyle(.plain)
-        .accessibilityIdentifier("All activities")
         Text(page.category.title)
             .font(DossierTheme.heading)
             .accessibilityAddTraits(.isHeader)
             .accessibilityIdentifier("Activity category title")
+        if page.category == .crime {
+            crimeActions
+        } else {
         if page.category == .wellness, simulator.state.athlete.sport != nil, simulator.state.recovery == nil {
             AthleteHighSchoolCard(state: simulator.state) { openSheet(.athleteProfile) }
         }
@@ -2172,14 +2947,26 @@ private struct ActivityHubView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.vertical, 8)
         }
+        if page.category == .creative, let record = simulator.state.career.musicHobby {
+            Text("Independent music · \(record.level) · \(record.activeYears) active years")
+                .font(.subheadline).foregroundStyle(.secondary)
+        }
+        if page.category == .wellness, let record = simulator.state.athlete.recreationalRecord {
+            Text("Recreational sport · \(record.level) · \(record.activeYears) active years")
+                .font(.subheadline).foregroundStyle(.secondary)
+            if ActivityOpportunitySystem.hasAccess(.sport, in: simulator.state) {
+                Label("Amateur club member", systemImage: "sportscourt.fill").font(.subheadline)
+            }
+        }
         if page.category == .social {
             PersonFocusPicker(simulator: simulator, selectedPerson: $selectedPerson)
         }
         Toggle(isOn: $previewMode) {
-            Label("Preview actions", systemImage: "eye").font(.subheadline.bold())
+            Label("Preview", systemImage: "eye").font(.subheadline.weight(.semibold))
         }
         .frame(minHeight: 44)
         .accessibilityIdentifier("Preview actions")
+        .accessibilityLabel("Preview actions")
         VStack(spacing: 8) {
             ForEach(page.routes) { route in
                 if case .registered(let id) = route, let request = route.request(focus: selectedPerson) {
@@ -2189,7 +2976,7 @@ private struct ActivityHubView: View {
                                       previewMode: previewMode,
                                       activityStatus: AdaptiveActivityCadence.status(for: action.id, in: simulator.state),
                                       disabled: simulator.state.pendingEvent != nil || simulator.state.isGameOver) {
-                        if previewMode || availability != .available {
+                        if previewMode || availability != .available || ActivityContentPack.requiresPreview(action) {
                             preview(action, request: request)
                         } else {
                             execute(request)
@@ -2197,12 +2984,64 @@ private struct ActivityHubView: View {
                     } onLongPress: {
                         preview(action, request: request)
                     }
+                } else if let request = route.request() {
+                    let availability = simulator.availability(for: request)
+                    Button {
+                        if previewMode { hobbyPreview = route } else { execute(request) }
+                    } label: {
+                        DossierActionRow(title: route.title, symbol: page.category.symbol,
+                                         detail: availability.reason ?? (route == .independentMusic ? "Home recording · Experience" : "Sporting experience · Physical effort"),
+                                         availability: availability, preview: previewMode)
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(availability != .available)
+                    .accessibilityIdentifier(route.title)
                 } else {
                     Button { openDetail(route) } label: {
                         DossierActionRow(title: route.title, symbol: page.category.symbol,
                                          detail: "Open details", availability: .available, preview: false)
                     }
                     .buttonStyle(.plain)
+                }
+            }
+        }
+        }
+    }
+
+    @ViewBuilder
+    private var crimeActions: some View {
+        let operations = simulator.availableSoloCrimeOperations()
+        let state = simulator.state
+        if !state.legal.cases.isEmpty {
+            Button { openSheet(.activityLegal) } label: {
+                DossierActionRow(title: "Legal cases", symbol: "exclamationmark.shield.fill",
+                                 detail: "\(state.legal.cases.count) on record",
+                                 availability: .available, preview: false)
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("Activity legal cases")
+        }
+        if operations.isEmpty {
+            Text(simulator.criminalCareerSnapshot().blocker ?? "No activities available right now.")
+                .font(.subheadline).foregroundStyle(.secondary)
+                .dossierSurface()
+        } else {
+            VStack(spacing: 8) {
+                ForEach(operations) { operation in
+                    let request = ActionRequest.domain(.soloCrime(operation))
+                    let availability = simulator.availability(for: request)
+                    let risk = simulator.soloCrimeRisk(operation).total
+                    let riskLabel = risk >= 65 ? "High legal risk" : (risk >= 35 ? "Moderate legal risk" : "Lower legal risk")
+                    Button { execute(request) } label: {
+                        DossierActionRow(title: operation.title, symbol: "exclamationmark.shield",
+                                         detail: riskLabel, availability: availability, preview: false)
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(availability != .available || !canExecute())
+                    .accessibilityLabel(operation.title)
+                    .accessibilityValue(availability.reason ?? riskLabel)
+                    .accessibilityIdentifier("Crime activity \(operation.rawValue)")
+                    .accessibilityHint(availability == .available ? "Attempts this activity immediately" : "Unavailable")
                 }
             }
         }
@@ -2223,11 +3062,43 @@ private struct ActivityHubView: View {
     private func openDetail(_ route: ActivityRoute) {
         guard canExecute() else { return }
         switch route {
-        case .criminalDetail: openSheet(.activityCrime)
+        case .criminalDetail: selectedCategory = .crime
         case .creativeDetail: openSheet(.activityCreative)
         case .prisonDetail: openSheet(.prison)
-        case .registered: break
+        case .registered, .independentMusic, .recreationalSport: break
         }
+    }
+}
+
+private struct ActivityCategoryTile: View {
+    let category: ActivityCategory
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 5) {
+            HStack {
+                Image(systemName: category.symbol)
+                    .font(.title3.weight(.semibold))
+                    .frame(minHeight: 24)
+                    .foregroundStyle(DossierTheme.teal)
+                    .accessibilityHidden(true)
+                Spacer()
+                Image(systemName: "chevron.right")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(DossierTheme.muted)
+                    .accessibilityHidden(true)
+            }
+            Text(category.title)
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(DossierTheme.ink)
+                .fixedSize(horizontal: false, vertical: true)
+            Text(category.blurb)
+                .font(.caption)
+                .foregroundStyle(DossierTheme.muted)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .frame(maxWidth: .infinity, minHeight: 66, maxHeight: .infinity, alignment: .topLeading)
+        .dossierSurface()
+        .contentShape(Rectangle())
     }
 }
 
@@ -2242,17 +3113,8 @@ private struct SuggestedActionsRow: View {
                 .foregroundStyle(.secondary)
             ForEach(suggestions) { suggestion in
                 Button { choose(suggestion) } label: {
-                    HStack(spacing: 10) {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(suggestion.title).font(.subheadline.bold())
-                            Text(suggestion.reason).font(.caption).foregroundStyle(.secondary)
-                        }
-                        Spacer()
-                        Image(systemName: "arrow.right.circle.fill")
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(11)
-                    .background(GamePalette.surface, in: RoundedRectangle(cornerRadius: 12))
+                    GameRow(icon: "arrow.turn.down.right", title: suggestion.title, detail: suggestion.reason)
+                        .dossierSurface()
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("Suggested Action \(suggestion.request.key)")
@@ -2515,29 +3377,38 @@ private struct PrisonDetailView: View {
 
 private struct CashGlanceCards: View {
     let state: LifeState
+    var showsOverview = true
     let openWork: () -> Void
     let openHousehold: () -> Void
     let openAssets: () -> Void
+    let openMove: () -> Void
     @Environment(\.dossierStyle) private var dossier
     var body: some View {
         let monthly = EconomyCalculator.forecast(state).detail.expectedNet / 12
         VStack(alignment: .leading, spacing: 12) {
+            if showsOverview {
             HStack(spacing: 12) {
                 GameEmblem(symbol: "wallet.bifold.fill", size: 54)
                 VStack(alignment: .leading, spacing: 3) {
                     Text("Available cash").font(.caption.bold())
+                        .accessibilityIdentifier("Overview Cash")
                     CashCountingText(amount: state.cash)
                         .font(.title2.bold())
                         .foregroundStyle(state.cash < 0 ? Color.red : .primary)
                         .accessibilityIdentifier("Money cash balance")
                     Text("Monthly forecast: \(monthly > 0 ? "+" : "")\(MoneyText.exact(monthly))/mo")
                         .font(.subheadline.weight(.medium))
+                        .accessibilityIdentifier("Overview Monthly net")
                         .foregroundStyle(monthly < 0 ? (dossier ? DossierTheme.rust : .red) : monthly > 0 ? (dossier ? DossierTheme.teal : .green) : .primary)
                     Text("Debt \(MoneyText.exact(state.totalDebt))")
                         .font(.caption).foregroundStyle(.secondary)
+                        .accessibilityIdentifier("Overview Debt")
                 }
                 Spacer(minLength: 0)
             }.padding(14).gameWash()
+                .accessibilityElement(children: .contain)
+                .accessibilityIdentifier("Domain overview")
+            }
             VStack(spacing: 0) { cards }.gameSurface()
         if let shortcut = careerShortcutTitle {
             Button(shortcut, action: openWork)
@@ -2571,17 +3442,22 @@ private struct CashGlanceCards: View {
             detail: state.career.lawEnforcement.map { LawEnforcementSystem.glanceDetail($0) }
                 ?? state.career.politics.map { politics in
                     politics.active
-                        ? "Approval \(politics.approval)% · burnout \(politics.burnout) · $\(state.career.annualIncome)/yr"
-                        : "Former officeholder · $\(state.career.annualIncome)/yr"
+                        ? "Approval \(politics.approval)% · Burnout \(politics.burnout)% · \(MoneyText.exact(EconomyCalculator.projectedPay(state)))/yr"
+                        : "Former officeholder · \(MoneyText.exact(EconomyCalculator.projectedPay(state)))/yr"
                 }
-                ?? "\(state.career.occupation?.title ?? "Choose an occupation") · $\(state.career.annualIncome)/yr · burnout \(state.career.burnout)",
+                ?? "\(state.career.occupation?.title ?? "Choose an occupation") · \(MoneyText.exact(EconomyCalculator.projectedPay(state)))/yr",
             symbol: "briefcase.fill",
             action: openWork
         )
         Divider().padding(.leading, 56)
         EssentialGlanceCard(title: "Household", value: "Income, costs and debt", detail: "", symbol: "house.fill", action: openHousehold)
         Divider().padding(.leading, 56)
-        EssentialGlanceCard(title: "Assets", value: "$\(state.assets.totalValue) value", detail: "\(state.assets.ownedCount) owned · \(state.assets.properties.count) properties", symbol: "shippingbox.fill", action: openAssets)
+        EssentialGlanceCard(title: "Assets", value: "\(MoneyText.exact(state.assets.totalValue)) value", detail: "\(state.assets.ownedCount) owned · \(state.assets.properties.count) properties", symbol: "shippingbox.fill", action: openAssets)
+        if state.character.age >= 18 {
+            Divider().padding(.leading, 56)
+            EssentialGlanceCard(title: "Move city", value: state.world.residence?.summary ?? "Compare cities",
+                                detail: "Housing, work and moving costs", symbol: "map.fill", action: openMove)
+        }
     }
 }
 
@@ -2594,6 +3470,14 @@ private struct LoveGlanceCards: View {
 
     private var activePeople: [NPCState] {
         state.npcs.all.filter { $0.activity != .dormant }
+    }
+
+    private var familySummary: String {
+        switch state.family.dependentLoad {
+        case 0: "No dependents"
+        case 1: "1 dependent"
+        default: "\(state.family.dependentLoad) dependents"
+        }
     }
 
     var body: some View {
@@ -2614,7 +3498,7 @@ private struct LoveGlanceCards: View {
     }
 
     @ViewBuilder private var cards: some View {
-        EssentialGlanceCard(title: "Family", value: "\(state.family.dependentLoad) dependent", detail: "\(state.family.intention.title) · care \(state.family.caregivingLoad)", symbol: "figure.2.and.child.holdinghands", action: openFamily)
+        EssentialGlanceCard(title: "Family", value: familySummary, detail: "\(state.family.intention.title) · Care load \(state.family.caregivingLoad)%", symbol: "figure.2.and.child.holdinghands", action: openFamily)
         Divider().padding(.leading, 56)
         EssentialGlanceCard(
             title: "People",
@@ -2653,7 +3537,7 @@ private struct WorkDetailView: View {
         NavigationStack {
             VStack(spacing: 0) {
                 if activityFocus == .crime {
-                    List { criminalActivitiesSection }
+                    List { legalCasesSection }
                 } else if activityFocus == .creative {
                     List { creativeProjectsSection }
                 } else if jobsOnly {
@@ -2710,6 +3594,12 @@ private struct WorkDetailView: View {
             }
             }
             if careerPill == .special {
+            if let city = state.world.residence, let path = city.jobMarket?.special {
+                Section(city.summary) {
+                    Text("\(path.title) · Up to 10 extra percentage points toward a successful year once you qualify.")
+                        .font(.subheadline)
+                }
+            }
             let specialPage = DomainPillCatalog.careerPage(in: state, selected: .special)
             if let empty = specialPage.emptyState {
                 Section {
@@ -2812,7 +3702,7 @@ private struct WorkDetailView: View {
                 }
             }
             }
-            .gameTitle(activityFocus?.title ?? (jobsOnly ? "Find or change jobs" : "My job"))
+            .gameTitle(activityFocus == .crime ? "Legal cases" : (activityFocus?.title ?? (jobsOnly ? "Find or change jobs" : "My job")))
             .toolbar { GameClose() }
         }
     }
@@ -2869,6 +3759,11 @@ private struct WorkDetailView: View {
                 criminalKitSection
             }
             criminalOrganizationSection
+            legalCasesSection
+    }
+
+    @ViewBuilder
+    private var legalCasesSection: some View {
             if !state.legal.cases.isEmpty {
                 Section("Legal cases") {
                     let availableLawyers = (state.career.criminalPath?.defenseTeam ?? []) + state.legal.personalLawyers
@@ -2979,7 +3874,25 @@ private struct WorkDetailView: View {
             guard let id = $0.actionID else { return false }
             return ![ActionID.negotiateRaise, .pursuePromotion, .acceptOvertime, .usePaidLeave].contains(id)
         }
-        ForEach(Array(Set(actions.map(\.sectionTitle))).sorted(), id: \.self) { sectionTitle in
+        if let city = state.world.residence, let market = city.jobMarket {
+            Section(city.summary) {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(city.definition.detail).font(.subheadline.weight(.semibold))
+                    let roles = ([market.lead] + market.related).map(\.title).joined(separator: ", ")
+                    Text("In demand · \(roles)")
+                        .font(.caption).foregroundStyle(.secondary)
+                        .accessibilityIdentifier("Local Career Demand")
+                    if let role = state.career.occupation, state.career.level.isEmployed,
+                       state.career.careerClass == .normal || state.career.careerClass == .partTime,
+                       market.demand(for: role) != nil {
+                        Text("Local demand reduces your layoff risk.").font(.caption)
+                    }
+                }
+            }
+        }
+        let sections = Array(Set(actions.map(\.sectionTitle))).sorted()
+        let priority = [state.career.track.title, "Work actions"].filter { sections.contains($0) }
+        ForEach(priority + sections.filter { !priority.contains($0) }, id: \.self) { sectionTitle in
             let sectionEntries = actions.filter { $0.sectionTitle == sectionTitle }
             Section(sectionTitle) {
                 ForEach(sectionEntries) { entry in
@@ -2988,6 +3901,7 @@ private struct WorkDetailView: View {
                             Button(entry.title) { _ = simulator.execute(actionID) }
                                 .disabled(!entry.isAvailable)
                             Text(entry.detail).font(.caption).foregroundStyle(.secondary)
+                                .accessibilityIdentifier("Career detail \(entry.id)")
                         }
                     }
                 }
@@ -3410,7 +4324,8 @@ private struct WorkDetailView: View {
                         Button("Improve formula ($500)") {
                             if simulator.execute(.domain(.improveDrugFormula)) != nil { organizationFeedback = "The formula improved, but visibility rose." }
                         }
-                        .disabled(state.cash < 500 || enterprise.productQuality >= 100)
+                        .disabled(state.cash < 500 || enterprise.productQuality >= 100
+                            || CrimeSystem.organizationActionUsed("formula", state: state))
                         ForEach(DrugEnterpriseRole.allCases) { role in
                             Button("Recruit \(role.title.lowercased()) ($\(role.cost))") {
                                 if simulator.execute(.domain(.recruitDrugEnterpriseRole(role))) != nil { organizationFeedback = "The network gained \(role.title.lowercased())." }
@@ -3498,12 +4413,13 @@ private struct WorkDetailView: View {
                                     organizationFeedback = "\(outcome.headline). \(outcome.narrative)"
                                 }
                             }
+                            .disabled(CrimeSystem.organizationActionUsed("relationship.\(specialist.id)", state: state))
                             Button("Reward $500") {
                                 if let outcome = simulator.execute(.domain(.rewardSpecialist(specialist.id))) {
                                     organizationFeedback = "\(outcome.headline). \(outcome.narrative)"
                                 }
                             }
-                            .disabled(state.cash < 500)
+                            .disabled(state.cash < 500 || CrimeSystem.organizationActionUsed("reward.\(specialist.id)", state: state))
                         }
                         Menu("Delegate work to \(specialist.name)") {
                             ForEach(CrimeSystem.starterOperations + [.robbery]) { operation in
@@ -3532,7 +4448,9 @@ private struct WorkDetailView: View {
                                 .font(.caption).foregroundStyle(.secondary)
                             HStack {
                                 Button("Negotiate") { _ = simulator.execute(.domain(.negotiateRival(rival.id))) }
+                                    .disabled(CrimeSystem.organizationActionUsed("negotiate.\(rival.id)", state: state))
                                 Button("Attack", role: .destructive) { _ = simulator.execute(.domain(.attackRival(rival.id))) }
+                                    .disabled(CrimeSystem.organizationActionUsed("attack.\(rival.id)", state: state))
                             }
                             .buttonStyle(.bordered)
                         }
@@ -3682,10 +4600,10 @@ private enum PendingAssetShopTransaction: Identifiable {
         }
     }
 
-    var message: String {
+    func message(in state: LifeState) -> String {
         switch self {
         case .purchase(let listing):
-            switch listing.terms {
+            switch AssetSystem.purchaseTerms(for: listing, state: state) {
             case .cash(let price): "Pay $\(price) now. Immediate resale would return $\(price * 65 / 100)."
             case .mortgage(let value, let down, let annual, _): "Pay $\(down) now for a $\(value) property, with a $\(value - down) mortgage. Annual mortgage payments $\(EconomyPolicy.monthlyMortgage(value - down) * 12), plus $\(annual) operating costs."
             }
@@ -3732,6 +4650,8 @@ private struct AssetShopView: View {
     @State private var pending: PendingAssetShopTransaction?
     @State private var presentedSheet: AssetShopSheet?
     @State private var transactionMessage: String?
+    /// The last purchase reports inside its own shop row instead of a banner.
+    @State private var purchaseReceipt: (listingID: String, message: String)?
 
     var body: some View {
         NavigationStack {
@@ -3745,6 +4665,7 @@ private struct AssetShopView: View {
                     HStack(spacing: 12) {
                         GameEmblem(symbol: "shippingbox.fill", size: 50)
                         VStack(alignment: .leading, spacing: 4) {
+                            Text("Asset equity").font(.caption.bold()).foregroundStyle(.secondary)
                             Text(MoneyText.exact(simulator.state.assets.totalValue)).font(.title2.bold())
                             Text("\(simulator.state.assets.ownedCount) owned").font(.subheadline).foregroundStyle(.secondary)
                             HStack(spacing: 4) {
@@ -3754,6 +4675,29 @@ private struct AssetShopView: View {
                         }
                     }.frame(maxWidth: .infinity, alignment: .leading)
                         .padding(14).gameWash().listRowInsets(EdgeInsets())
+                    if assetPill == .overview {
+                        LabeledContent("Annual commitments", value: MoneyText.exact(portfolio.annualCommitments))
+                        LabeledContent("Est. gross rent / year", value: MoneyText.exact(portfolio.projectedGrossRent))
+                            .foregroundStyle(portfolio.projectedGrossRent > 0 ? Color.green : Color.secondary)
+                        if portfolio.delinquentProperties > 0 {
+                            Label("\(portfolio.delinquentProperties) delinquent properties", systemImage: "exclamationmark.triangle.fill")
+                                .foregroundStyle(.red)
+                        }
+                        if portfolio.vacantRentals > 0 {
+                            Label("\(portfolio.vacantRentals) vacant rentals", systemImage: "house")
+                                .foregroundStyle(.secondary)
+                        }
+                        if portfolio.annualVehicleUpkeep > 0 {
+                            LabeledContent("Vehicle upkeep / year", value: MoneyText.exact(portfolio.annualVehicleUpkeep))
+                        }
+                        if simulator.state.character.age >= 18,
+                           simulator.state.cash + EconomyCalculator.forecast(simulator.state).detail.expectedNet < 0 {
+                            Label("Next year may leave unpaid bills", systemImage: "exclamationmark.triangle.fill")
+                                .font(.caption.bold()).foregroundStyle(.red)
+                        }
+                        Text("Commitments include property costs, mortgages and vehicle upkeep. Rent is estimated before costs.")
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
                     DisclosureGroup("Portfolio details") {
                     LabeledContent("Resale value", value: "$\(simulator.state.assets.currentResaleValue)")
                     LabeledContent("Gifts made", value: "\(simulator.state.assets.movableAssetsGifted)")
@@ -3799,6 +4743,10 @@ private struct AssetShopView: View {
                             LabeledContent("Supervision", value: "\(simulator.state.legal.supervisionYearsRemaining)y remaining")
                         }
                     }
+                }
+
+                if assetPill == .overview {
+                    portfolioHoldings
                 }
 
                 if assetPill != .overview, category == .guns {
@@ -3853,7 +4801,7 @@ private struct AssetShopView: View {
                                 }
                             }
                         }
-                        Text("Phase 1 covers ownership and resale only. Operation, licensing, maintenance, and travel effects arrive in the depth pass.")
+                        Text("Vehicle ownership adds annual upkeep. Repairs are handled separately when needed.")
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     }
@@ -3861,6 +4809,10 @@ private struct AssetShopView: View {
 
                 if assetPill != .overview {
                 Section("Shop") {
+                    // Keep the result visible if the bought listing left the shop.
+                    if let receipt = purchaseReceipt, !visibleListings.contains(where: { $0.id == receipt.listingID }) {
+                        purchaseResult(receipt.message)
+                    }
                     ForEach(visibleListings) { listing in
                         shopRow(listing)
                     }
@@ -3921,15 +4873,44 @@ private struct AssetShopView: View {
         }
         .gameDecision(
             pending?.title ?? "Confirm transaction",
+            // Purchases confirm inside the shop row; other transactions still ask here.
             isPresented: Binding(
-                get: { pending != nil },
+                get: {
+                    if case .purchase = pending { return false }
+                    return pending != nil
+                },
                 set: { if !$0 { pending = nil } }
             )
         ) {
             Button(pending?.confirmationLabel ?? "Confirm") { commitPendingTransaction() }
             Button("Cancel", role: .cancel) { pending = nil }
         } message: {
-            Text(pending?.message ?? "")
+            if case .purchase(let listing) = pending,
+               let preview = AssetSystem.purchasePreview(for: listing, state: simulator.state) {
+                VStack(spacing: 8) {
+                    LabeledContent("Due now", value: MoneyText.exact(preview.cashDue))
+                    LabeledContent("Cash after purchase", value: MoneyText.exact(preview.cashAfter))
+                        .foregroundStyle(preview.cashAfter < 0 ? Color.red : Color.secondary)
+                    if let depreciation = preview.estimatedFirstYearDepreciation {
+                        LabeledContent("Est. first-year value loss", value: MoneyText.exact(depreciation))
+                        Text("Depreciation reduces resale value and does not charge cash.")
+                            .font(.caption)
+                    }
+                    if preview.estimatedAnnualVehicleUpkeep > 0 {
+                        LabeledContent("Est. upkeep / year", value: MoneyText.exact(preview.estimatedAnnualVehicleUpkeep))
+                    }
+                    if preview.mortgageBalance > 0 {
+                        Divider()
+                        LabeledContent("Mortgage balance", value: MoneyText.exact(preview.mortgageBalance))
+                        LabeledContent("Mortgage payments / year", value: MoneyText.exact(preview.annualMortgagePayments))
+                        LabeledContent("Est. property costs / year", value: MoneyText.exact(preview.estimatedAnnualPropertyCosts))
+                        Text("Property costs can change with market conditions.")
+                            .font(.caption)
+                    }
+                }
+            } else {
+                Text(pending?.message(in: simulator.state) ?? "")
+            }
         }
         .gamePanel(item: $presentedSheet) { destination in
             switch destination {
@@ -3947,6 +4928,118 @@ private struct AssetShopView: View {
                 AssetLiquidationView(simulator: simulator)
             }
         }
+    }
+
+    private var portfolio: AssetPortfolioSummary {
+        AssetSystem.portfolioSummary(assets: simulator.state.assets, world: WorldSystem.modifiers(for: simulator.state.world))
+    }
+
+    @ViewBuilder private var portfolioHoldings: some View {
+        let properties = simulator.state.assets.properties
+        let vehicles = simulator.state.assets.movableAssets.filter { $0.vehicle != nil }
+        let jewelry = simulator.state.assets.movableAssets.filter { $0.category == .jewelry }
+        let propertiesNeedingAttention = properties.filter { $0.delinquentYears >= 2 || $0.condition < 50 || $0.use == .vacant }
+        let vehiclesNeedingAttention = vehicles.filter { $0.vehicle?.repairState != .healthy }
+        if !propertiesNeedingAttention.isEmpty || !vehiclesNeedingAttention.isEmpty {
+            Section("Needs attention") {
+                ForEach(propertiesNeedingAttention) { property in
+                    Button { presentedSheet = .manageProperty(property.id) } label: {
+                        assetAttentionRow(property.name, symbol: "house.fill",
+                                          reason: property.delinquentYears >= 2 ? "Mortgage delinquent"
+                                            : property.condition < 50 ? "Major repairs needed" : "Vacant")
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("Review property warning \(property.id)")
+                }
+                ForEach(vehiclesNeedingAttention) { owned in
+                    Button { presentedSheet = .manageVehicle(owned.id) } label: {
+                        assetAttentionRow(owned.displayName, symbol: owned.vehicle?.kind.symbol ?? "car.fill",
+                                          reason: owned.vehicle?.repairState == .totaled ? "Totaled" : "Repair needed")
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("Review vehicle warning \(owned.id)")
+                }
+            }
+        }
+        if !properties.isEmpty || !vehicles.isEmpty || !jewelry.isEmpty {
+            Section("Holdings") {
+                ForEach(properties) { property in
+                    let warning = property.delinquentYears >= 2 ? "Mortgage delinquent"
+                        : property.condition < 50 ? "Major repairs needed"
+                        : property.use == .vacant ? "Vacant" : nil
+                    Button { presentedSheet = .manageProperty(property.id) } label: {
+                        holdingSummary(
+                            property.name, symbol: "house.fill", value: property.equity,
+                            detail: "\(property.locationLabel) · condition \(property.condition)%",
+                            warning: warning
+                        )
+                    }.buttonStyle(.plain)
+                }
+                ForEach(vehicles) { owned in
+                    if let vehicle = owned.vehicle {
+                        Button { presentedSheet = .manageVehicle(owned.id) } label: {
+                            holdingSummary(
+                                owned.displayName, symbol: vehicle.kind.symbol, value: owned.resaleValue,
+                                detail: "\(vehicle.kind.title) · condition \(vehicle.condition)%",
+                                warning: vehicle.repairState == .needsRepair ? "Repair needed" : nil
+                            )
+                        }.buttonStyle(.plain)
+                    }
+                }
+                ForEach(jewelry) { owned in
+                    Button { assetPillID = AssetDomainPill.jewelry.rawValue } label: {
+                        holdingSummary(
+                            owned.displayName, symbol: "diamond.fill", value: owned.resaleValue,
+                            detail: owned.jewelry.map { "Condition \($0.condition)%" } ?? "Jewelry",
+                            warning: nil
+                        )
+                    }.buttonStyle(.plain)
+                }
+            }
+        }
+    }
+
+    private func assetAttentionRow(_ title: String, symbol: String, reason: String) -> some View {
+        HStack(alignment: .top, spacing: 12) {
+            Image(systemName: symbol).frame(width: 28).foregroundStyle(.secondary)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(title).font(.headline)
+                Text(reason).font(.caption.bold()).foregroundStyle(.red)
+            }
+            Spacer(minLength: 4)
+            Image(systemName: "chevron.right").font(.caption).foregroundStyle(.secondary)
+                .accessibilityHidden(true)
+        }
+        .frame(minHeight: 44, alignment: .center)
+        .accessibilityElement(children: .combine)
+        .accessibilityHint("Opens management options")
+    }
+
+    private func holdingSummary(_ title: String, symbol: String, value: Int, detail: String, warning: String?) -> some View {
+        let layout = dynamicTypeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 6))
+            : AnyLayout(HStackLayout(alignment: .top, spacing: 12))
+        return layout {
+            Image(systemName: symbol).frame(width: 28).foregroundStyle(.secondary)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(title).font(.headline)
+                Text(detail).font(.caption).foregroundStyle(.secondary)
+                if let warning {
+                    Label(warning, systemImage: "exclamationmark.triangle.fill")
+                        .font(.caption.bold()).foregroundStyle(.red)
+                }
+            }
+            if !dynamicTypeSize.isAccessibilitySize { Spacer(minLength: 4) }
+            Text(MoneyText.exact(value)).font(.subheadline.bold().monospacedDigit())
+            if !dynamicTypeSize.isAccessibilitySize {
+                Image(systemName: "chevron.right").font(.caption).foregroundStyle(.secondary)
+                    .accessibilityHidden(true)
+            }
+        }
+        .padding(.vertical, 4)
+        .accessibilityElement(children: .combine)
     }
 
     private var assetPill: AssetDomainPill { AssetDomainPill(rawValue: assetPillID) ?? .overview }
@@ -3974,7 +5067,7 @@ private struct AssetShopView: View {
                     .font(.caption.bold())
                     .foregroundStyle(.secondary)
             }
-            Text(termsText(listing.terms)).font(.subheadline)
+            Text(termsText(AssetSystem.purchaseTerms(for: listing, state: simulator.state))).font(.subheadline)
             if listing.category == .guns {
                 Text("Ownership only · secure storage required")
                     .font(.caption2)
@@ -3983,13 +5076,69 @@ private struct AssetShopView: View {
             if case .locked(let reason) = availability {
                 Text(reason).font(.caption.bold()).foregroundStyle(.red)
             }
-            Button("Buy") { pending = .purchase(listing) }
+            if case .purchase(let chosen) = pending, chosen.id == listing.id {
+                purchaseConfirmation(listing)
+            } else {
+                Button("Buy") {
+                    purchaseReceipt = nil
+                    pending = .purchase(listing)
+                }
                 .buttonStyle(.borderedProminent)
                 .disabled(availability != .available)
                 .frame(maxWidth: dynamicTypeSize.isAccessibilitySize ? .infinity : nil, alignment: .leading)
                 .accessibilityIdentifier("Buy \(listing.name)")
+            }
+            if let receipt = purchaseReceipt, receipt.listingID == listing.id {
+                purchaseResult(receipt.message)
+            }
         }
         .padding(.vertical, 4)
+    }
+
+    @ViewBuilder
+    private func purchaseConfirmation(_ listing: AssetListing) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            if let preview = AssetSystem.purchasePreview(for: listing, state: simulator.state) {
+                LabeledContent("Due now", value: MoneyText.exact(preview.cashDue))
+                LabeledContent("Cash after purchase", value: MoneyText.exact(preview.cashAfter))
+                    .foregroundStyle(preview.cashAfter < 0 ? Color.red : Color.secondary)
+                if let depreciation = preview.estimatedFirstYearDepreciation {
+                    LabeledContent("Est. first-year value loss", value: MoneyText.exact(depreciation))
+                    Text("Depreciation reduces resale value and does not charge cash.")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+                if preview.estimatedAnnualVehicleUpkeep > 0 {
+                    LabeledContent("Est. upkeep / year", value: MoneyText.exact(preview.estimatedAnnualVehicleUpkeep))
+                }
+                if preview.mortgageBalance > 0 {
+                    Divider()
+                    LabeledContent("Mortgage balance", value: MoneyText.exact(preview.mortgageBalance))
+                    LabeledContent("Mortgage payments / year", value: MoneyText.exact(preview.annualMortgagePayments))
+                    LabeledContent("Est. property costs / year", value: MoneyText.exact(preview.estimatedAnnualPropertyCosts))
+                    Text("Property costs can change with market conditions.")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+            }
+            let layout = dynamicTypeSize.isAccessibilitySize
+                ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
+                : AnyLayout(HStackLayout(spacing: 12))
+            layout {
+                Button("Confirm purchase") { commitPendingTransaction() }
+                    .buttonStyle(.borderedProminent)
+                    .accessibilityIdentifier("Confirm purchase")
+                Button("Cancel") { pending = nil }
+                    .buttonStyle(.bordered)
+                    .accessibilityIdentifier("Cancel")
+            }
+        }
+        .font(.subheadline)
+    }
+
+    private func purchaseResult(_ message: String) -> some View {
+        Label(message, systemImage: "checkmark.circle.fill")
+            .font(.footnote.bold())
+            .foregroundStyle(.green)
+            .accessibilityIdentifier("Asset Transaction Feedback")
     }
 
     @ViewBuilder
@@ -4075,7 +5224,7 @@ private struct AssetShopView: View {
         VStack(alignment: .leading, spacing: 7) {
             HStack {
                 Text(owned.name).font(.headline)
-                Text(owned.use.title).font(.caption.bold()).foregroundStyle(.secondary)
+                Text(owned.locationLabel).font(.caption.bold()).foregroundStyle(.secondary)
             }
             if let type = owned.propertyType, let tier = owned.propertyTier {
                 Text("\(tier.rawValue.capitalized) \(type.rawValue.capitalized)")
@@ -4088,6 +5237,14 @@ private struct AssetShopView: View {
             Text("$\(owned.totalAnnualCost)/yr · \(owned.amenities.count) amenit\(owned.amenities.count == 1 ? "y" : "ies")")
                 .font(.caption)
                 .foregroundStyle(.secondary)
+            if owned.use == .rental || owned.use == .vacant {
+                let flow = AssetSystem.propertyCashFlow(owned, world: WorldSystem.modifiers(for: simulator.state.world))
+                LabeledContent("Est. cash flow / year", value: MoneyText.exact(flow.netBeforeTax))
+                    .font(.caption.bold())
+                    .foregroundStyle(flow.netBeforeTax < 0 ? Color.red : flow.netBeforeTax > 0 ? Color.green : Color.secondary)
+                Text("Rent \(MoneyText.exact(flow.grossRent)) · mortgage \(MoneyText.exact(flow.mortgagePayments)) · costs \(MoneyText.exact(flow.operatingCosts))")
+                    .font(.caption2).foregroundStyle(.secondary)
+            }
             if owned.improvementValue > 0 {
                 Text("Improvement value +$\(owned.improvementValue) · upkeep $\(owned.amenityUpkeep)/yr")
                     .font(.caption.bold())
@@ -4171,7 +5328,14 @@ private struct AssetShopView: View {
         case .saleProperty(let owned):
             outcome = simulator.execute(.domain(.sellAsset(owned.id)))
         }
-        transactionMessage = outcome.map { "\($0.headline). \($0.narrative)" }
+        let message = outcome.map { "\($0.headline). \($0.narrative)" }
+        if case .purchase(let listing) = pending {
+            purchaseReceipt = message.map { (listing.id, $0) }
+            transactionMessage = nil
+        } else {
+            purchaseReceipt = nil
+            transactionMessage = message
+        }
         self.pending = nil
     }
 }
@@ -4330,11 +5494,35 @@ private struct FirearmManagerView: View {
     }
 }
 
+private enum VehicleDecision: Identifiable {
+    case maintenance(VehicleMaintenanceKind), sell
+
+    var id: String {
+        switch self {
+        case .maintenance(let kind): kind.rawValue
+        case .sell: "sell"
+        }
+    }
+}
+
+private struct OwnershipSaleSummary: View {
+    let proceeds: Int
+    let annualCosts: Int
+
+    var body: some View {
+        LabeledContent("Sale proceeds now", value: MoneyText.exact(proceeds))
+        LabeledContent("Annual costs if kept", value: MoneyText.exact(annualCosts))
+        Text("Selling ends ownership and future costs. Repair keeps the asset.")
+            .font(.caption).foregroundStyle(.secondary)
+    }
+}
+
 private struct VehicleManagerView: View {
     @ObservedObject var simulator: LifeSimulator
     let ownershipID: UInt64
     @Environment(\.gameDismiss) private var dismiss
     @State private var feedback: String?
+    @State private var pending: VehicleDecision?
 
     private var owned: OwnedAsset? {
         simulator.state.assets.movableAssets.first(where: { $0.id == ownershipID && $0.vehicle != nil })
@@ -4351,6 +5539,10 @@ private struct VehicleManagerView: View {
                         LabeledContent("Reliability", value: "\(vehicle.reliability)%")
                         LabeledContent("Current value", value: "$\(vehicle.currentValue)")
                         LabeledContent("Estimated resale", value: "$\(owned.resaleValue)")
+                        LabeledContent("Est. upkeep / year", value: MoneyText.exact(AssetSystem.vehicleUpkeep(
+                            purchasePrice: owned.purchasePrice, kind: vehicle.kind,
+                            world: WorldSystem.modifiers(for: simulator.state.world)
+                        )))
                         if vehicle.repairState == .needsRepair {
                             Text("This vehicle needs a breakdown repair.").foregroundStyle(.orange)
                         }
@@ -4366,13 +5558,11 @@ private struct VehicleManagerView: View {
                     Section("Management") {
                         ForEach(VehicleMaintenanceKind.allCases) { kind in
                             let availability = simulator.vehicleMaintenanceAvailability(kind, ownershipID: ownershipID)
-                            Button {
-                                if let outcome = simulator.execute(.domain(.maintainVehicle(ownershipID, kind))) {
-                                    feedback = "\(outcome.headline). \(outcome.narrative)"
-                                }
-                            } label: {
+                            Button { pending = .maintenance(kind) } label: {
                                 VStack(alignment: .leading, spacing: 3) {
-                                    Text("\(kind.title) · $\(AssetSystem.maintenanceCost(kind, vehicle: vehicle))")
+                                    Text(kind.title)
+                                    Text("\(MoneyText.exact(AssetSystem.maintenanceCost(kind, vehicle: vehicle))) · condition +\(kind.conditionGain)")
+                                        .font(.caption).foregroundStyle(.secondary)
                                     if case .locked(let reason) = availability {
                                         Text(reason).font(.caption).foregroundStyle(.secondary)
                                     }
@@ -4380,6 +5570,16 @@ private struct VehicleManagerView: View {
                             }
                             .disabled(availability != .available)
                         }
+                    }
+                    Section("Keep or sell") {
+                        OwnershipSaleSummary(proceeds: owned.resaleValue, annualCosts: AssetSystem.vehicleUpkeep(
+                            purchasePrice: owned.purchasePrice, kind: vehicle.kind,
+                            world: WorldSystem.modifiers(for: simulator.state.world)
+                        ))
+                        Button("Sell vehicle", role: .destructive) { pending = .sell }
+                            .disabled(simulator.state.pendingEvent != nil ||
+                                      AssetSystem.committedCriminalAssetIDs(state: simulator.state).contains(ownershipID))
+                            .accessibilityIdentifier("Sell managed vehicle")
                     }
                     Section("Vehicle modifications") {
                         ForEach(VehicleUpgradeCatalog.all) { upgrade in
@@ -4421,6 +5621,37 @@ private struct VehicleManagerView: View {
                 ToolbarItem(placement: .confirmationAction) { GameClose() }
             }
         }
+        .gameDecision("Confirm vehicle decision", isPresented: Binding(
+            get: { pending != nil }, set: { if !$0 { pending = nil } }
+        )) {
+            Button("Confirm") { commitDecision() }
+            Button("Cancel", role: .cancel) { pending = nil }
+        } message: {
+            Text(decisionMessage)
+        }
+    }
+
+    private var decisionMessage: String {
+        guard let pending, let owned, let vehicle = owned.vehicle else { return "" }
+        switch pending {
+        case .maintenance(let kind):
+            return "Pay \(MoneyText.exact(AssetSystem.maintenanceCost(kind, vehicle: vehicle))) to bring condition to \(min(100, vehicle.condition + kind.conditionGain))%."
+        case .sell:
+            return "Sell \(owned.displayName) for \(MoneyText.exact(owned.resaleValue))? You will stop paying its upkeep."
+        }
+    }
+
+    private func commitDecision() {
+        guard let pending else { return }
+        switch pending {
+        case .maintenance(let kind):
+            if let outcome = simulator.execute(.domain(.maintainVehicle(ownershipID, kind))) {
+                feedback = "\(outcome.headline). \(outcome.narrative)"
+            }
+        case .sell:
+            if simulator.execute(.domain(.sellAsset(ownershipID))) != nil { dismiss() }
+        }
+        self.pending = nil
     }
 }
 
@@ -4522,6 +5753,7 @@ private struct VehicleRenameView: View {
 private enum PendingPropertyManagement: Identifiable {
     case list(RentalStrategy), change(RentalStrategy), withdraw, repair(PropertyRepairKind)
     case payDownMortgage, inspectTenant, hostHouseEvent, flauntWealth
+    case sell
 
     var id: String {
         switch self {
@@ -4533,6 +5765,7 @@ private enum PendingPropertyManagement: Identifiable {
         case .inspectTenant: "inspect-tenant"
         case .hostHouseEvent: "host-house-event"
         case .flauntWealth: "flaunt-wealth"
+        case .sell: "sell"
         }
     }
 }
@@ -4562,11 +5795,15 @@ private struct PropertyManagerView: View {
             List {
                 if let property {
                     Section("Glance") {
-                        LabeledContent("Use", value: property.use.title)
+                        LabeledContent("Use", value: property.locationLabel)
                         LabeledContent("Annual mortgage payment", value: MoneyText.exact(property.mortgageMonthlyPayment * 12))
                         LabeledContent("Operating arrears", value: MoneyText.exact(property.operatingArrears))
+                        if property.use == .rental || property.use == .vacant {
+                            let flow = AssetSystem.propertyCashFlow(property, world: WorldSystem.modifiers(for: simulator.state.world))
+                            LabeledContent("Est. cash flow before tax", value: MoneyText.exact(flow.netBeforeTax))
+                                .foregroundStyle(flow.netBeforeTax < 0 ? Color.red : Color.green)
+                        }
                         if property.use == .rental {
-                            LabeledContent("Expected rent after costs", value: MoneyText.exact(property.expectedMarketRent - property.totalAnnualCost - property.mortgageMonthlyPayment * 12))
                             LabeledContent("Restricted deposit", value: MoneyText.exact(property.rental?.restrictedDeposit ?? 0))
                         }
                         LabeledContent("Condition", value: "\(property.condition)% · \(property.conditionBand.title)")
@@ -4618,10 +5855,17 @@ private struct PropertyManagerView: View {
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
                         } else if property.use == .vacant {
-                            Picker("Rent strategy", selection: $selectedStrategy) {
-                                ForEach(RentalStrategy.allCases) { strategy in Text(strategy.title).tag(strategy) }
+                            if dynamicTypeSize.isAccessibilitySize {
+                                Picker("Rent strategy", selection: $selectedStrategy) {
+                                    ForEach(RentalStrategy.allCases) { strategy in Text(strategy.title).tag(strategy) }
+                                }
+                                .pickerStyle(.menu)
+                            } else {
+                                Picker("Rent strategy", selection: $selectedStrategy) {
+                                    ForEach(RentalStrategy.allCases) { strategy in Text(strategy.title).tag(strategy) }
+                                }
+                                .pickerStyle(.segmented)
                             }
-                            .pickerStyle(.segmented)
                             LabeledContent("Projected rent", value: "$\(projectedRent(property, strategy: selectedStrategy))/yr")
                             Button("List for Rent") { pending = .list(selectedStrategy) }
                                 .buttonStyle(.borderedProminent)
@@ -4678,6 +5922,19 @@ private struct PropertyManagerView: View {
                         }
                     }
 
+                    Section("Keep or sell") {
+                        let flow = AssetSystem.propertyCashFlow(property, world: WorldSystem.modifiers(for: simulator.state.world))
+                        OwnershipSaleSummary(proceeds: property.saleProceeds,
+                                             annualCosts: flow.operatingCosts + flow.mortgagePayments)
+                        if property.isPrimaryResidence {
+                            Text("Selling your primary residence brings household rent back into the budget.")
+                                .font(.caption).foregroundStyle(.secondary)
+                        }
+                        Button("Sell property", role: .destructive) { pending = .sell }
+                            .disabled(simulator.state.pendingEvent != nil)
+                            .accessibilityIdentifier("Sell managed property")
+                    }
+
                     Section("Upgrades") {
                         NavigationLink("Manage Amenities") {
                             PropertyAmenityView(simulator: simulator, propertyID: propertyID)
@@ -4731,6 +5988,7 @@ private struct PropertyManagerView: View {
         case .inspectTenant: "Review the current tenant's reliability and care without changing the lease."
         case .hostHouseEvent: "Spend $\(AssetSystem.houseEventCost(for: property)) to host people at the property and build a positive impression."
         case .flauntWealth: "Spend $\(AssetSystem.flauntWealthCost(for: property)) on a public display tied to this property."
+        case .sell: "Sell \(property.name) for net proceeds of \(MoneyText.exact(property.saleProceeds)) after the mortgage and closing costs."
         }
     }
 
@@ -4745,7 +6003,9 @@ private struct PropertyManagerView: View {
         case .inspectTenant: simulator.execute(.domain(.inspectTenant(propertyID)))
         case .hostHouseEvent: simulator.execute(.domain(.hostHouseEvent(propertyID)))
         case .flauntWealth: simulator.execute(.domain(.flauntPropertyWealth(propertyID)))
+        case .sell: simulator.execute(.domain(.sellAsset(propertyID)))
         }
+        if case .sell = pending, outcome != nil { dismiss() }
         feedback = outcome.map { "\($0.headline). \($0.narrative)" } ?? "The property decision could not be completed."
         self.pending = nil
     }
@@ -4913,6 +6173,48 @@ private struct IdentityProfileView: View {
                         .background(GamePalette.header, in: RoundedRectangle(cornerRadius: 18))
                         .listRowInsets(EdgeInsets())
                 }
+                if let place = state.world.birthplace {
+                    Section("Origins") {
+                        if let scenario = state.startingScenario {
+                            LabeledContent("Starting scenario", value: scenario.title)
+                                .accessibilityElement(children: .ignore)
+                                .accessibilityLabel("Starting scenario")
+                                .accessibilityValue(scenario.title)
+                                .accessibilityIdentifier("Identity Starting Scenario")
+                        }
+                        LabeledContent("Birthplace", value: place.summary)
+                            .accessibilityElement(children: .ignore)
+                            .accessibilityLabel("Birthplace")
+                            .accessibilityValue(place.summary)
+                            .accessibilityIdentifier("Identity Birthplace")
+                    }
+                }
+                if let home = state.world.residence {
+                    Section("Current residence") {
+                        LabeledContent("Home", value: home.summary)
+                            .accessibilityElement(children: .ignore)
+                            .accessibilityLabel("Current residence")
+                            .accessibilityValue(home.summary)
+                            .accessibilityIdentifier("Identity Residence")
+                        LabeledContent("Community", value: home.settlement.title)
+                        if home.definition.jurisdiction != nil {
+                            LabeledContent("Local industries", value: home.definition.detail)
+                        }
+                        Text(home.tradeoffs).font(.caption).foregroundStyle(.secondary)
+                    }
+                }
+                if let appearance = state.character.appearance {
+                    Section("Appearance") {
+                        AppearanceTraitSummary(appearance: appearance)
+                        LabeledContent("Hair style", value: appearance.style.hair.title)
+                            .accessibilityElement(children: .ignore)
+                            .accessibilityLabel("Hair style")
+                            .accessibilityValue(appearance.style.hair.title)
+                            .accessibilityIdentifier("Identity Hair Style")
+                        LabeledContent("Hair color", value: appearance.composition(age: state.character.age).hairColor.title)
+                        LabeledContent("Glasses", value: appearance.style.glasses.title)
+                    }
+                }
                 Section("Your personality") {
                     PersonalityProfileSummaryView(profile: state.personality)
                     LabeledContent("Core trait", value: state.personality.definingTrait.title)
@@ -5064,6 +6366,10 @@ private struct FamilyDetailView: View {
                         .padding(14).gameWash().listRowInsets(EdgeInsets())
                     LabeledContent("Dependent load", value: "\(state.family.dependentLoad)")
                     LabeledContent("Caregiving load", value: "\(state.family.caregivingLoad)")
+                    if let kind = state.family.startingHousehold {
+                        LabeledContent("Starting household", value: kind.title)
+                        LabeledContent("Siblings at start", value: "\(state.family.startingSiblingCount)")
+                    }
                 }
                 Section("Children") {
                     if state.family.children.isEmpty {
@@ -5084,17 +6390,21 @@ private struct FamilyDetailView: View {
                 if !state.family.contacts.isEmpty {
                     Section("Care circle") {
                         ForEach(state.family.contacts) { contact in
-                            let person = DossierPersonVisual(contact: contact)
+                            let person = DossierPersonVisual(contact: contact, currentAge: state.character.age)
                             HStack(spacing: 12) {
                                 DossierBondPortrait(person: person, diameter: 48)
                                 VStack(alignment: .leading, spacing: 4) {
                                     Text(person.name).font(.headline)
                                     Text("\(person.role) · \(person.status)").font(.caption).foregroundStyle(person.tone.color)
                                     Text("Bond \(person.bond)%").font(.caption)
+                                    if let member = contact.startingMember {
+                                        Text("At 14: age \(member.ageAtStart) · \(member.livedAtHome ? "lived with you" : "lived elsewhere")")
+                                            .font(.caption).foregroundStyle(.secondary)
+                                    }
                                 }
                             }
                             .accessibilityElement(children: .ignore)
-                            .accessibilityLabel(person.accessibilitySummary)
+                            .accessibilityLabel(person.accessibilitySummary + (contact.startingMember.map { ", at your start: age \($0.ageAtStart), \($0.livedAtHome ? "lived with you" : "lived elsewhere")" } ?? ""))
                         }
                     }
                 }
@@ -5560,187 +6870,85 @@ private struct HintChip: View {
 
 // MARK: - Pressures
 
-private struct PressuresRow: View {
-    let pressures: [DomainPressure]
-    var onSelect: ((DomainPressure) -> Void)? = nil
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack {
-                Text("Current conditions")
-                    .font(.caption.bold())
-                    .foregroundStyle(.secondary)
-                Spacer()
-                if onSelect != nil {
-                    Text("Tap to inspect")
-                        .font(.caption2)
-                        .foregroundStyle(.tertiary)
-                }
-            }
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 8) {
-                    ForEach(pressures) { pressure in
-                        if let onSelect {
-                            Button { onSelect(pressure) } label: {
-                                PressureChip(pressure: pressure, showsDisclosure: true)
-                            }
-                            .buttonStyle(.plain)
-                            .accessibilityHint("Opens pressure details and response options")
-                        } else {
-                            PressureChip(pressure: pressure)
-                        }
-                    }
-                }
-            }
-        }
-        .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("Pressures Row")
-    }
-}
-
-private struct PressureChip: View {
-    let pressure: DomainPressure
-    var showsDisclosure = false
-
-    var body: some View {
-        HStack(spacing: 6) {
-            Image(systemName: pressure.symbol)
-                .font(.caption)
-            VStack(alignment: .leading, spacing: 1) {
-                Text(pressure.label).font(.caption.bold())
-                Text(pressure.level.title)
-                    .font(.caption2)
-                    .foregroundStyle(levelColor)
-            }
-            if showsDisclosure {
-                Image(systemName: "chevron.right")
-                    .font(.caption2.bold())
-                    .foregroundStyle(.tertiary)
-            }
-        }
-        .padding(.horizontal, 10)
-        .padding(.vertical, 8)
-        .background(levelColor.opacity(0.14), in: Capsule())
-        .help(pressure.detail)
-        .accessibilityLabel("\(pressure.label) \(pressure.level.title). \(pressure.detail)")
-        .accessibilityIdentifier("Pressure \(pressure.label)")
-    }
-
-    private var levelColor: Color {
-        switch pressure.level {
-        case .low: .secondary
-        case .medium: .orange
-        case .high: .red
-        }
-    }
-}
-
 private struct PressureDetailView: View {
     let pressure: DomainPressure
     let domain: Domain
     @ObservedObject var simulator: LifeSimulator
     let completed: () -> Void
-    @Environment(\.gameDismiss) private var dismiss
+    @State private var executionGate = InstantExecutionGate()
 
-    private var actions: [DomainAction] {
-        let all = simulator.visibleActions(in: domain)
-        let related = all.filter { action in
-            action.requirements.values.contains { requirement in
-                guard case .pressureAtLeast(let requiredDomain, let id, _) = requirement else { return false }
-                return requiredDomain == domain && id == pressure.id
-            }
+    private var current: DomainPressure? {
+        dossierConditions(for: domain, simulator: simulator).first { $0.id == pressure.id }
+    }
+
+    private func responses(to condition: DomainPressure) -> [ActionSuggestion] {
+        let suggestions = simulator.suggestedActions(in: domain)
+            .filter { DossierConditions.matches($0, pressure: condition, domain: domain) }
+        let related = DossierConditions.responseIDs(for: condition, in: domain).compactMap { id -> ActionSuggestion? in
+            let action = DomainActionRegistry.action(for: id)
+            let request = ActionRequest.registered(id)
+            guard simulator.visibleActions(in: action.domain).contains(where: { $0.id == id }),
+                  simulator.availability(for: request) == .available else { return nil }
+            return ActionSuggestion(request: request, title: action.name, reason: action.shortDescription, score: 0)
         }
-        return Array((related + all.filter { candidate in !related.contains(where: { $0.id == candidate.id }) }).prefix(3))
+        var seen = Set<String>()
+        return Array((suggestions + related)
+            .filter { simulator.availability(for: $0.request) == .available && seen.insert($0.request.key).inserted }.prefix(3))
     }
 
     var body: some View {
         NavigationStack {
-            List {
-                Section {
-                    HStack(alignment: .top, spacing: 12) {
-                        Image(systemName: pressure.symbol)
-                            .font(.title2)
-                            .foregroundStyle(levelColor)
-                            .frame(width: 42, height: 42)
-                            .background(levelColor.opacity(0.12), in: Circle())
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text(pressure.level == .low ? "Under control" : "Needs attention")
-                                .font(.headline)
-                            Text(pressure.detail)
-                                .font(.subheadline)
-                                .foregroundStyle(.secondary)
+            ScrollView {
+                VStack(alignment: .leading, spacing: DossierTheme.spacing) {
+                    if let current {
+                        HStack(alignment: .top, spacing: 12) {
+                            Image(systemName: current.symbol)
+                                .font(.title2)
+                                .foregroundStyle(current.level == .high ? DossierTheme.rust : DossierTheme.attention)
+                                .frame(width: 36, height: 36)
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text("\(current.level.title) concern").font(DossierTheme.heading)
+                                Text(current.detail).font(DossierTheme.body).foregroundStyle(DossierTheme.muted)
+                            }
+                            Spacer(minLength: 0)
                         }
-                    }
-                    .padding(.vertical, 4)
-                }
-
-                Section("Ways to respond") {
-                    ForEach(actions) { action in
-                        let availability = simulator.availability(for: action)
-                        Button {
-                            guard availability == .available else { return }
-                            simulator.execute(action.id)
-                            completed()
-                        } label: {
-                            PressureActionLabel(action: action, availability: availability)
+                        .dossierSurface()
+                        let choices = responses(to: current)
+                        if choices.isEmpty {
+                            Text("No relevant action is available right now.")
+                                .font(DossierTheme.detail).foregroundStyle(DossierTheme.muted)
+                                .dossierSurface()
+                        } else {
+                            Text("Ways to respond").font(DossierTheme.heading).accessibilityAddTraits(.isHeader)
+                            ForEach(choices) { suggestion in
+                                Button {
+                                    guard simulator.availability(for: suggestion.request) == .available,
+                                          executionGate.begin(key: suggestion.request.key) else { return }
+                                    defer { executionGate.end() }
+                                    _ = simulator.execute(suggestion.request)
+                                    completed()
+                                } label: {
+                                    GameRow(icon: "arrow.turn.down.right", title: suggestion.title, detail: suggestion.reason)
+                                        .dossierSurface()
+                                }
+                                .buttonStyle(.plain)
+                                .accessibilityIdentifier("Pressure Action \(suggestion.title)")
+                            }
                         }
-                        .disabled(availability != .available)
-                        .accessibilityIdentifier("Pressure Action \(action.name)")
+                    } else {
+                        Label("Under control", systemImage: "checkmark.circle")
+                            .font(DossierTheme.heading).foregroundStyle(DossierTheme.teal)
+                            .dossierSurface()
                     }
                 }
-
-                Section {
-                    Text("Act now or see how this develops next year.")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
+                .padding()
             }
-            .gameTitle(pressure.label)
+            .gameTitle(current?.label ?? pressure.label)
             .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
-                    GameClose()
-                }
+                ToolbarItem(placement: .topBarTrailing) { GameClose() }
             }
         }
         .accessibilityIdentifier("Pressure Detail")
-    }
-
-    private var levelColor: Color {
-        switch pressure.level {
-        case .low: .secondary
-        case .medium: .orange
-        case .high: .red
-        }
-    }
-}
-
-private struct PressureActionLabel: View {
-    let action: DomainAction
-    let availability: Availability
-
-    var body: some View {
-        HStack(alignment: .top, spacing: 10) {
-            Image(systemName: action.category.symbol)
-                .frame(width: 24)
-            VStack(alignment: .leading, spacing: 3) {
-                Text(action.name).font(.subheadline.bold())
-                Text(detail)
-                    .font(.caption)
-                    .foregroundStyle(availability == .available ? Color.secondary : Color.orange)
-                if let effect = action.displayEffectPreviewLines.first {
-                    Text(effect)
-                        .font(.caption2.bold())
-                        .foregroundStyle(.secondary)
-                }
-            }
-            Spacer(minLength: 0)
-            Image(systemName: availability == .available ? "arrow.right.circle.fill" : "lock.fill")
-                .foregroundStyle(availability == .available ? Color.accentColor : Color.secondary)
-        }
-    }
-
-    private var detail: String {
-        availability.reason ?? action.shortDescription
     }
 }
 
@@ -5767,29 +6975,28 @@ private struct InstantActionGrid: View {
                 previewSwitch
             }
             if categories.count > 1 {
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 8) {
-                        ForEach(categories) { category in
-                            Button { selectedCategory = category } label: {
-                                Label(category.title, systemImage: category.symbol)
-                                    .font(.caption.bold())
-                                    .padding(.horizontal, 10)
-                                    .padding(.vertical, 7)
-                                    .frame(minHeight: 44)
-                                    .foregroundStyle(active == category ? Color.accentColor : .secondary)
-                                    .background(
-                                        active == category ? Color.accentColor.opacity(0.12) : Color.clear,
-                                        in: Capsule()
-                                    )
-                                    .overlay(
-                                        Capsule().strokeBorder(
-                                            active == category ? Color.accentColor.opacity(0.4) : Color.secondary.opacity(0.2)
-                                        )
-                                    )
-                            }
-                                .buttonStyle(.plain)
-                                .accessibilityAddTraits(active == category ? .isSelected : [])
+                let chips = HStack(spacing: 8) {
+                    ForEach(categories) { category in
+                        Button { selectedCategory = category } label: {
+                            Label(category.title, systemImage: category.symbol)
+                                .font(.caption.bold())
+                                .lineLimit(1)
+                                .padding(.horizontal, 12)
+                                .padding(.vertical, 8)
+                                .frame(minHeight: 36)
+                                .foregroundStyle(active == category ? DossierTheme.teal : DossierTheme.muted)
+                                .background(active == category ? DossierTheme.tealWash : Color.clear, in: Capsule())
+                                .overlay(Capsule().strokeBorder(active == category ? DossierTheme.teal : DossierTheme.line, lineWidth: 1))
                         }
+                        .buttonStyle(.plain)
+                        .accessibilityAddTraits(active == category ? .isSelected : [])
+                    }
+                }
+                Group {
+                    if dynamicTypeSize.isAccessibilitySize {
+                        VStack(alignment: .leading, spacing: 6) { chips }
+                    } else {
+                        ScrollView(.horizontal, showsIndicators: false) { chips }
                     }
                 }
                 .accessibilityIdentifier("Action Categories")
@@ -5823,13 +7030,12 @@ private struct InstantActionGrid: View {
 
     private var previewSwitch: some View {
         Toggle(isOn: $previewMode) {
-            Label("Preview actions", systemImage: "eye").font(.subheadline.bold())
-            Text(previewMode ? "Tap an action to see its effects." : "Tap to act now or hold to preview.")
-                .font(.caption).foregroundStyle(.secondary)
+            Label("Preview", systemImage: "eye").font(.subheadline.weight(.semibold))
         }
-        .tint(.accentColor)
+        .tint(DossierTheme.teal)
         .frame(minHeight: 44)
         .accessibilityIdentifier("Preview actions")
+        .accessibilityLabel("Preview actions")
     }
 
     private var defaultCategory: ActionCategory {
@@ -6079,6 +7285,7 @@ private struct AthleteProfileSheet: View {
 
 private struct CollegeFoundationView: View {
     let state: LifeState
+    var showsMetrics = true
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -6086,10 +7293,10 @@ private struct CollegeFoundationView: View {
                 Label("College foundation", systemImage: "graduationcap.fill")
                     .font(.caption.bold())
                 Spacer()
-                Text("$\(state.education.college.institution?.annualDebt ?? 0)/yr debt")
+                Text("\(MoneyText.exact(state.education.college.institution?.annualDebt ?? 0))/yr debt")
                     .font(.caption2.monospacedDigit())
                     .foregroundStyle(.secondary)
-                    .accessibilityLabel("$\(state.education.college.institution?.annualDebt ?? 0)/yr debt")
+                    .accessibilityIdentifier("College annual debt")
             }
             .accessibilityElement(children: .contain)
             Text(state.education.college.institution?.title ?? "College")
@@ -6097,6 +7304,7 @@ private struct CollegeFoundationView: View {
             Text(state.education.college.field?.title ?? "Choose a field")
                 .font(.caption)
                 .foregroundStyle(.secondary)
+            if showsMetrics {
             HStack(spacing: 8) {
                 CollegeStatusValue(
                     title: "Credits",
@@ -6113,6 +7321,7 @@ private struct CollegeFoundationView: View {
                     value: "\(state.education.college.campusBelonging)",
                     symbol: "person.2.fill"
                 )
+            }
             }
             if state.education.launchInfluenceYearsRemaining > 0 {
                 Text("School influence · \(state.education.launchInfluenceYearsRemaining)y remaining")
@@ -6148,6 +7357,7 @@ private struct CollegeStatusValue: View {
 
 private struct EducationRecoveryFoundationView: View {
     let state: LifeState
+    var showsMetrics = true
 
     var body: some View {
         let recovery = state.education.recovery
@@ -6163,11 +7373,13 @@ private struct EducationRecoveryFoundationView: View {
             Text(recovery.kind?.title ?? "Second-chance education")
                 .font(.headline)
             HStack {
-                CollegeStatusValue(
-                    title: "Progress",
-                    value: "\(recovery.progress)/\(recovery.target)",
-                    symbol: "checkmark.seal.fill"
-                )
+                if showsMetrics {
+                    CollegeStatusValue(
+                        title: "Progress",
+                        value: "\(recovery.progress)/\(recovery.target)",
+                        symbol: "checkmark.seal.fill"
+                    )
+                }
                 CollegeStatusValue(
                     title: "Started",
                     value: recovery.startedAge.map(String.init) ?? "—",
@@ -6220,6 +7432,7 @@ private struct InstantActionCard: View {
     let previewMode: Bool
     let activityStatus: ActivityCadenceStatus?
     let disabled: Bool
+    var suppressLockDetail = false
     let onTap: () -> Void
     let onLongPress: () -> Void
     @Environment(\.dossierStyle) private var dossier
@@ -6228,11 +7441,11 @@ private struct InstantActionCard: View {
         Button(action: onTap) {
             if dossier {
                 DossierActionRow(title: action.name, symbol: DossierActionVisual.symbol(for: action, fallback: action.category.symbol),
-                    detail: activityStatus?.rawValue ?? DossierActionVisual.preview(for: action),
-                    availability: availability, preview: previewMode)
+                    detail: activityDetail ?? DossierActionVisual.preview(for: action),
+                    availability: availability, preview: previewMode, showsReason: !suppressLockDetail)
             } else {
                 GameRow(icon: action.category.symbol, title: action.name,
-                        detail: availability.reason ?? activityStatus?.rawValue ?? action.displayEffectPreviewLines.first,
+                        detail: availability.reason ?? activityDetail ?? action.displayEffectPreviewLines.first,
                         hint: previewMode && availability == .available ? "Preview" : nil,
                         locked: availability != .available)
             }
@@ -6253,8 +7466,13 @@ private struct InstantActionCard: View {
         .accessibilityAction(named: "Show preview") { onLongPress() }
     }
 
+    private var activityDetail: String? {
+        let parts = [activityStatus?.rawValue, ActivityContentPack.priceLabel(for: action)].compactMap { $0 }
+        return parts.isEmpty ? nil : parts.joined(separator: " · ")
+    }
+
     private var accessibilityValue: String {
-        let effects = action.displayEffectPreviewLines.joined(separator: ", ")
+        let effects = (action.displayEffectPreviewLines + [ActivityContentPack.priceLabel(for: action)].compactMap { $0 }).joined(separator: ", ")
         if case .locked(let reason) = availability {
             return effects.isEmpty ? "Locked. \(reason)" : "Locked. \(reason). \(effects)"
         }
@@ -6262,7 +7480,7 @@ private struct InstantActionCard: View {
     }
 
     private var accessibilityHint: String {
-        if previewMode { return "Shows the effects without taking this action" }
+        if previewMode || ActivityContentPack.requiresPreview(action) { return "Shows the effects without taking this action" }
         if case .locked = availability {
             return "Opens requirements and effects"
         }
@@ -6411,6 +7629,43 @@ private struct ActionPreviewSheet: View {
 }
 
 // MARK: - Life feed
+private struct LifeFeedOpeningCard: View {
+    let chapter: DossierOpeningChapter
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 7) {
+            Label(chapter.headline, systemImage: "book.closed")
+                .font(DossierTheme.heading)
+                .foregroundStyle(DossierTheme.ink)
+                .fixedSize(horizontal: false, vertical: true)
+            Text(chapter.background)
+                .font(DossierTheme.detail)
+                .foregroundStyle(DossierTheme.muted)
+                .fixedSize(horizontal: false, vertical: true)
+            Text(chapter.identity)
+                .font(.subheadline.weight(.medium))
+                .fixedSize(horizontal: false, vertical: true)
+            if let friend = chapter.friend {
+                Label("Friend: \(friend)", systemImage: "person.2.fill")
+                    .font(.subheadline)
+                    .foregroundStyle(DossierTheme.muted)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            if let guidance = chapter.guidance {
+                Divider()
+                Text(guidance)
+                    .font(.caption)
+                    .foregroundStyle(DossierTheme.muted)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("Opening guidance")
+            }
+        }
+        .dossierSurface()
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("Life feed opening")
+    }
+}
+
 private struct LifeFeedYearCard: View {
     let summary: YearSummary
     let headlineRepeated: Bool
@@ -6603,6 +7858,7 @@ private struct RecoveryCard: View {
         .padding()
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(.red.opacity(0.12), in: RoundedRectangle(cornerRadius: 14))
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("Recovery Card")
     }
 }
@@ -6652,6 +7908,8 @@ private struct BottomControls: View {
                     yearButton
                 }
             }
+            // Persistent bars cap text growth so page content keeps most of the screen.
+            .dynamicTypeSize(...DynamicTypeSize.xxLarge)
         } else {
         VStack(spacing: 4) {
             VitalityBar(state: simulator.state, openHealth: openHealth, openLedger: openLedger, openJournal: openJournal)
@@ -6672,7 +7930,11 @@ private struct BottomControls: View {
 
     @ViewBuilder private var domainTabs: some View {
         if dossier {
-            DossierDock(selected: presentedDomain, enrolled: simulator.state.flags.attendsSchool, home: openLife, choose: selectDomain, schoolTitle: schoolTitle)
+            DossierDock(selected: presentedDomain, enrolled: simulator.state.flags.attendsSchool,
+                        home: openLife, choose: selectDomain, schoolTitle: schoolTitle,
+                        attentionDomains: Set(Domain.primaryTabs.filter { domain in
+                            dossierConditions(for: domain, simulator: simulator).contains { $0.level == .high }
+                        }))
         } else {
             GameTabs(selected: presentedDomain, inSchool: simulator.state.flags.attendsSchool, choose: selectDomain)
         }
@@ -6712,6 +7974,8 @@ private struct BottomControls: View {
         if simulator.state.isGameOver { return "Life complete" }
         if simulator.state.pendingEvent != nil { return "Resolve the current moment first" }
         if simulator.state.recovery != nil { return "Stabilize this crisis first" }
+        let repairs = AssetSystem.repairAttentionCount(assets: simulator.state.assets)
+        if repairs > 0 { return repairs == 1 ? "1 asset needs attention" : "\(repairs) assets need attention" }
         return "Age \(simulator.state.character.age) → \(simulator.state.character.age + 1)"
     }
 }
@@ -6857,12 +8121,15 @@ private struct LifeMomentSceneStyle {
 
 private struct HealthOverview: View {
     let state: LifeState
+    var showsMetrics = true
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
+            if showsMetrics {
             GameMeter(title: "Overall health", value: state.stats.health)
             LabeledContent("Physical health", value: "\(state.health.physicalWellbeing)%")
             LabeledContent("Mental health", value: "\(state.health.mentalWellbeing)%")
+            }
             Text("Physical strain \(state.health.bodyLoad) · Care access \(state.health.careAccess.rawValue)")
                 .font(.caption).foregroundStyle(.secondary)
             ForEach(state.health.conditions) { condition in
@@ -6914,6 +8181,12 @@ private struct JournalView: View {
                 }
                 if state.finance.economy.conversionAge != nil { Text("Entries before the economy update keep their original money amounts.").font(.caption) }
                 Section("Full history") {
+                    if state.history.isEmpty && state.historyArchive.isEmpty {
+                        Text("No recorded events yet. Actions and yearly changes will appear here.")
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                            .accessibilityIdentifier("Journal empty")
+                    }
                     ForEach(state.fullHistory) { entry in
                         JournalHistoryRow(entry: entry, historicalCutoff: state.finance.economy.historicalSequence)
                             .accessibilityIdentifier("journal-history-\(entry.id)")
@@ -6979,7 +8252,7 @@ private struct LifeReviewView: View {
             List {
                 Section {
                     HStack(spacing: 14) {
-                        PortraitPlaceholder()
+                        PortraitPlaceholder(appearance: state.character.appearance, age: state.character.age)
                         Text(review.legacyHeadline).font(.title3.bold())
                     }.padding(.vertical, 6)
                     Text(review.legacySummary).font(.subheadline)

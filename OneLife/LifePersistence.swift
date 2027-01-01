@@ -532,6 +532,33 @@ final class LifePersistence: LifePersisting, @unchecked Sendable {
             // v64 uses existing age-keyed action and crime records for shared
             // commitments. No new bonus window or inferred side-work history.
             break
+        case 64:
+            // v65 adds optional hobby records and a bounded opportunity ledger.
+            // Existing athlete and side-work histories are preserved.
+            break
+        case 65:
+            // New activities share existing practice windows and accepted
+            // reward ledgers. No new counters or retroactive reward grants.
+            break
+        case 71:
+            // v72 WorldState decodes residence from the saved origin, preserving unlocated lives.
+            break
+        case 70:
+            // v71 adds an optional curated starting scenario. Existing lives stay as saved.
+            break
+        case 69:
+            // v70 adds optional persisted appearance. Never invent old faces.
+            break
+        case 68:
+            // v69 expands generated households. Existing contacts stay as saved.
+            break
+        case 67:
+            // v68 adds optional geographic origin; do not invent a location for prior lives.
+            break
+        case 66:
+            // v67 adds optional generated identity and historical household data.
+            // Keep old identities and relationships exactly as saved.
+            break
         default:
             break
         }

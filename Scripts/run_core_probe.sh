@@ -22,6 +22,8 @@ SOURCES=(
   "$ROOT/OneLife/LifePersistence.swift"
   "$ROOT/OneLife/LifeSimulator.swift"
   "$ROOT/OneLife/LifeState.swift"
+  "$ROOT/OneLife/CharacterAppearance.swift"
+  "$ROOT/OneLife/StartingScenario.swift"
   "$ROOT/OneLife/LifeSystems.swift"
   "$ROOT/OneLife/PartnerReactivitySystem.swift"
   "$ROOT/OneLife/PersonalitySystem.swift"
@@ -30,6 +32,7 @@ SOURCES=(
   "$ROOT/OneLife/PlaytestRecorder.swift"
   "$ROOT/OneLife/PrisonState.swift"
   "$ROOT/OneLife/SeededRandom.swift"
+  "$ROOT/OneLife/GeographyCatalog.swift"
   "$ROOT/OneLife/WorldState.swift"
 )
 

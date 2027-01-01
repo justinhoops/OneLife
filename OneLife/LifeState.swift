@@ -2,15 +2,34 @@ import Foundation
 
 // MARK: - Character & stats
 
+enum CharacterGender: String, Codable, CaseIterable, Identifiable {
+    case female, male, nonbinary
+    var id: String { rawValue }
+    var title: String { self == .nonbinary ? "Nonbinary" : rawValue.capitalized }
+}
+
 struct Character: Codable, Equatable, Identifiable {
     let id: UUID
     var name: String
     var age: Int
+    // Optional for saves created before generated identities existed.
+    var surname: String?
+    var gender: CharacterGender?
+    var appearance: CharacterAppearance?
 
-    init(id: UUID = UUID(uuidString: "00000000-0000-0000-0000-000000000001")!, name: String, age: Int = 18) {
+    var displayName: String {
+        guard !name.isEmpty else { return "" }
+        return [name, surname].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " ")
+    }
+
+    init(id: UUID = UUID(uuidString: "00000000-0000-0000-0000-000000000001")!, name: String, age: Int = 18,
+         surname: String? = nil, gender: CharacterGender? = nil, appearance: CharacterAppearance? = nil) {
         self.id = id
         self.name = name
         self.age = age
+        self.surname = surname
+        self.gender = gender
+        self.appearance = appearance
     }
 }
 
@@ -250,6 +269,7 @@ struct AthleteState: Codable, Equatable {
     var seasonsPlayed = 0
     var lastResolvedAge = 0
     var practiceWindow: AthletePracticeWindow?
+    var recreationalRecord: ActivityExperienceRecord?
 
     var isActive: Bool { phase == .highSchool && sport != nil }
 
@@ -1882,6 +1902,7 @@ enum LifeTimelineResolver {
     }
 
     nonisolated static func isMilestone(_ entry: HistoryEntry) -> Bool {
+        if entry.actionKey == "world.relocate" { return true }
         if let summary = entry.yearSummary {
             return summary.importance >= .major || summary.stageTransition != nil || summary.mortalityWarning != nil
         }
@@ -2078,7 +2099,7 @@ struct LifeAggregateState: Codable, Equatable {
 }
 
 struct LifeState: Equatable {
-    static let currentSaveVersion = 64
+    static let currentSaveVersion = 72
 
     var saveVersion = currentSaveVersion
     var character: Character
@@ -2097,6 +2118,7 @@ struct LifeState: Equatable {
     var family = FamilyState()
     var health = HealthState()
     var startingContext: StartingContext = .ordinary
+    var startingScenario: StartingScenario?
     var coreTrait: CoreTrait = .adaptable
     var personality: PersonalityProfile = .neutral
     var lifeThreads: [LifeThread] = []
@@ -2173,7 +2195,8 @@ struct LifeState: Equatable {
         origin: OriginPreset = .balanced,
         context: StartingContext = .ordinary,
         trait: CoreTrait = .adaptable,
-        startingAge: Int = 18
+        startingAge: Int = 18,
+        birthplace: CityID? = nil
     ) {
         character = Character(name: name, age: startingAge)
         runSeed = seed
@@ -2182,8 +2205,8 @@ struct LifeState: Equatable {
         assets = AssetSystem.initialize(runSeed: seed)
         legal = LegalSystem.initialize(runSeed: seed)
         prison = PrisonState(prisonRandom: SeededRandom(seed: seed ^ 0x505249534F4E))
-        world = WorldSystem.initialize(runSeed: seed)
-        education.schoolEnvironment = EducationSystem.schoolEnvironment(for: seed)
+        world = WorldSystem.initialize(runSeed: seed, birthplace: birthplace)
+        education.schoolEnvironment = EducationSystem.schoolEnvironment(for: seed, birthplace: birthplace)
         if startingAge < 18 {
             career.level = .unemployed
             career.lastTransition = .started
@@ -2520,7 +2543,9 @@ struct LifeReviewModel: Equatable {
         } ?? "No special talent defined this life."
         let recordedWorldShifts = state.world.recentEventIDs.count + state.world.publicHealth.recentEventIDs.count
         let price = state.world.conditions.price.map { ", with \($0.rawValue) still active" } ?? ""
-        let world = "Lived through a \(state.world.profile.costEnvironment.rawValue) cost environment, \(state.world.profile.laborStructure.rawValue) labor, and a \(state.world.profile.safetyNet.rawValue) safety net. Recorded \(recordedWorldShifts) major world shift\(recordedWorldShifts == 1 ? "" : "s"); ended during \(state.world.conditions.macro.rawValue) conditions and \(state.world.publicHealth.condition.rawValue) public health\(price)."
+        let residence = state.world.residence != state.world.birthplace
+            ? (state.world.residence.map { "Last lived in \($0.summary). " } ?? "") : ""
+        let world = (state.startingScenario.map { "Started in \($0.title). " } ?? "") + (state.world.birthplace.map { "Born in \($0.summary). " } ?? "") + residence + "Lived through a \(state.world.profile.costEnvironment.rawValue) cost environment, \(state.world.profile.laborStructure.rawValue) labor, and a \(state.world.profile.safetyNet.rawValue) safety net. Recorded \(recordedWorldShifts) major world shift\(recordedWorldShifts == 1 ? "" : "s"); ended during \(state.world.conditions.macro.rawValue) conditions and \(state.world.publicHealth.condition.rawValue) public health\(price)."
 
         let pivotal = Array(state.history.filter { entry in
             entry.yearSummary?.stageTransition != nil
@@ -2597,7 +2622,7 @@ struct LifeReviewModel: Equatable {
 extension LifeState: Codable {
     enum CodingKeys: String, CodingKey {
         case saveVersion, character, stats, cash, flags, education, athlete, career, burnout, finance, assets, legal, prison, world, family, health, partner, formerRelationships, resolvedRelationshipSituations
-        case startingContext, coreTrait, personality, lifeThreads, storyArcs, connectedStories
+        case startingContext, startingScenario, coreTrait, personality, lifeThreads, storyArcs, connectedStories
         case npcs, influenceLedger, momentum, recovery, isGameOver, aggregates
         case history, historyArchive, timeline, historySequence, recentEventIDs, eventExposureAges, recentDecisionSignals, pendingEvent, lastYearSummary, runSeed, random, randomStreams
         case lifeStage, mortalityPressure, endReason, actionUsage, actionUseRecords, activityCadence, recentFlavorIDs, reactions, queuedYearEvents, yearChoicesResolved
@@ -2638,6 +2663,7 @@ extension LifeState: Codable {
         health = try c.decodeIfPresent(HealthState.self, forKey: .health)
             ?? HealthState(physicalWellbeing: legacyHealth, mentalWellbeing: legacyHealth)
         startingContext = try c.decodeIfPresent(StartingContext.self, forKey: .startingContext) ?? .ordinary
+        startingScenario = try c.decodeIfPresent(StartingScenario.self, forKey: .startingScenario)
         coreTrait = try c.decodeIfPresent(CoreTrait.self, forKey: .coreTrait) ?? .adaptable
         personality = try c.decodeIfPresent(PersonalityProfile.self, forKey: .personality)
             ?? PersonalitySystem.legacyPlayer(trait: coreTrait)
@@ -2717,8 +2743,8 @@ enum OriginPreset: String, CaseIterable, Identifiable {
     var detail: String {
         switch self {
         case .balanced: "No changes — a middling start."
-        case .academic: "Smart +15 · Fun −12 · Cash −100"
-        case .social: "Happy +15 · Looks +12 · Smart −10 · Cash −100"
+        case .academic: "Smart +15 · Fun −12"
+        case .social: "Connection +15 · Looks +12 · Smart −10"
         }
     }
 

@@ -183,6 +183,7 @@ enum DomainPillCatalog {
                 sectionTitle: "Current role"
             )
         ]
+        let policy = WorldSystem.modifiers(for: state.world)
         let occupationActions = DomainActionRegistry.all.filter { $0.previewTags.contains("Occupation") }
         entries += occupationActions.map { action in
             let occupation = occupation(for: action.id)
@@ -191,10 +192,22 @@ enum DomainPillCatalog {
                 if state.career.occupation != nil { return "Change careers to choose another job" }
                 return action.requirements.unmetReason(in: state)
             }()
+            var detail = reason ?? action.shortDescription
+            if let occupation, let market = policy.hiringMarket, reason == nil {
+                if state.career.level == .unemployed {
+                    var candidate = state
+                    candidate.career.occupation = occupation
+                    let search = CareerSystem.jobSearch(state: candidate, world: policy)
+                    let demand = search.demand == nil ? "" : " · In demand"
+                    detail = "\(search.chance)% hiring chance\(demand) · \(action.shortDescription)"
+                } else if market.jobs?.demand(for: occupation) != nil {
+                    detail = "In demand · Lower layoff risk"
+                }
+            }
             return DomainPillEntry(
                 id: action.id.rawValue,
                 title: occupation?.title ?? action.name,
-                detail: reason ?? action.shortDescription,
+                detail: detail,
                 actionID: action.id,
                 sectionTitle: occupation?.track.title ?? "Other work",
                 isAvailable: reason == nil
@@ -209,7 +222,10 @@ enum DomainPillCatalog {
                 && action.requirements.unmetReason(in: state) == nil
         }
         entries += actions.map { action in
-            DomainPillEntry(id: action.id.rawValue, title: action.name, detail: action.shortDescription, actionID: action.id, sectionTitle: "Work actions")
+            let detail = action.id == .jobSearch && policy.hiringMarket != nil
+                ? CareerSystem.jobSearch(state: state, world: policy).summary
+                : action.shortDescription
+            return DomainPillEntry(id: action.id.rawValue, title: action.name, detail: detail, actionID: action.id, sectionTitle: "Work actions")
         }
         return entries
     }
@@ -229,6 +245,8 @@ enum DomainPillCatalog {
         case .chooseCaregiver: .caregiver
         case .chooseRestaurantManager: .restaurantManager
         case .chooseDesigner: .designer
+        case .chooseActor: .actor
+        case .chooseEngineer: .engineer
         case .chooseDeveloper: .developer
         case .chooseConsultant: .consultant
         case .chooseIndependentContractor: .independentContractor
@@ -405,7 +423,7 @@ struct LifeConsoleView: View {
     var body: some View {
         NavigationStack {
             List {
-                Section("\(simulator.state.character.name), age \(simulator.state.character.age)") {
+                Section("\(simulator.state.character.displayName), age \(simulator.state.character.age)") {
                     Text("School \(simulator.state.stats.school) · Cash $\(simulator.state.cash) · Looks \(simulator.state.stats.looks)")
                     Text("Love \(simulator.state.stats.love) · Play \(simulator.state.stats.play) · Health \(simulator.state.stats.health) · \(simulator.state.job.tier.rawValue.capitalized)")
                     Text("Identity \(simulator.state.personality.identitySignature.title) · \(simulator.state.personality.salientFlags.map(\.title).joined(separator: ", "))")

@@ -1,0 +1,1718 @@
+diff --git a/OneLife/ContentView.swift b/OneLife/ContentView.swift
+--- a/OneLife/ContentView.swift
++++ b/OneLife/ContentView.swift
+@@ -495,6 +495,7 @@
+     @State private var definingTrait: PersonalityFlag = .adaptable
+     @State private var talent: SpecialTalent?
+     @State private var customSeed = UInt64.random(in: 1...UInt64.max)
++    @State private var characterDesignPreview: LifeGenerationPreview?
+ 
+     init(
+         message: String?,
+@@ -580,6 +581,17 @@
+                     customControls
+                     if let preview = customPreview { GeneratedLifePreviewCard(preview: preview) }
+                 }
++                #if DEBUG
++                Button {
++                    characterDesignPreview = selectedPreview
++                } label: {
++                    Label("Character Design (Coming Soon)", systemImage: "person.crop.rectangle")
++                        .frame(maxWidth: .infinity, minHeight: 44)
++                }
++                .buttonStyle(.bordered)
++                .disabled(selectedPreview == nil)
++                .accessibilityIdentifier("Character Design Coming Soon")
++                #endif
+             }
+             .padding(28)
+             .padding(.bottom, 72)
+@@ -600,6 +612,25 @@
+                 .background(GamePalette.surface)
+         }
+         .onAppear { if randomPreview == nil { reroll() } }
++        .sheet(item: $characterDesignPreview) { preview in
++            NavigationStack {
++                ScrollView {
++                    VStack(alignment: .leading, spacing: 12) {
++                        Text("Coming soon").font(.title2.bold())
++                        Text("Character design is not available yet. This is your existing generated life summary; nothing can be edited or saved here.")
++                            .font(.body)
++                        GeneratedLifePreviewCard(preview: preview)
++                    }.padding()
++                }
++                .navigationTitle("Character Design")
++                .navigationBarTitleDisplayMode(.inline)
++                .toolbar {
++                    ToolbarItem(placement: .topBarLeading) {
++                        Button("Back") { characterDesignPreview = nil }
++                    }
++                }
++            }
++        }
+         .background(GamePalette.canvas)
+     }
+ 
+@@ -720,7 +751,7 @@
+     @State private var sheet: DashboardSheet?
+     @State private var originDomain: Domain?
+     @State private var decision: DomainAction?
+-    @State private var previewAction: DomainAction?
++    @State private var previewAction: ActionPreviewRequest?
+     @Environment(\.verticalSizeClass) private var verticalSizeClass
+     @State private var moment: DashboardMoment?
+     @State private var saveNotice: String?
+@@ -729,6 +760,12 @@
+     @State private var lastObservedHistorySequence: UInt64 = 0
+     @State private var floatingDeltas: [FloatingDelta] = []
+     @State private var statusExpanded = false
++    #if DEBUG
++    @State private var dossierEnabled = ProcessInfo.processInfo.arguments.contains("-editorialSlice")
++    #else
++    @State private var dossierEnabled = false
++    #endif
++    @State private var schoolPage = false
+     @State private var toast: FeedbackBannerModel?
+     @State private var toastTask: Task<Void, Never>?
+     private var reduceMotion: Bool { accessibilityReduceMotion || uiTestReduceMotion }
+@@ -745,6 +782,123 @@
+     }
+ 
+     var body: some View {
++        Group {
++            if dossierEnabled {
++                NavigationStack {
++                    dashboard
++                        .navigationTitle("Life Story")
++                        .toolbar(.hidden, for: .navigationBar)
++                        .navigationDestination(isPresented: $schoolPage) {
++                            schoolDestination
++                        }
++                }
++            } else {
++                dashboard
++            }
++        }
++        .gameObscured(sheet != nil || moment != nil || saveNotice != nil)
++        .background(dossierEnabled ? DossierTheme.paper : GamePalette.canvas)
++        .overlay {
++            if let sheet { presented(sheet) }
++        }
++        .environment(\.dossierStyle, dossierEnabled)
++        .fontDesign(dossierEnabled ? .default : .rounded)
++        .tint(dossierEnabled ? DossierTheme.teal : GamePalette.ocean)
++        .gamePanel(item: $previewAction, style: .dialog) { request in
++            ActionPreviewSheet(action: request.action, availability: simulator.availability(for: .registered(request.action.id, target: request.target)), simulator: simulator, target: request.target)
++                .tint(request.action.domain.gameColor).environment(\.gameColor, request.action.domain.gameColor)
++        }
++        .careerDecision($decision, simulator: simulator)
++        .gameObscured(moment != nil)
++        .overlay {
++            if moment != nil {
++                LifeMomentOverlay(moment: $moment, simulator: simulator, reduceMotion: reduceMotion)
++                    .environment(\.dossierStyle, dossierEnabled)
++            }
++        }
++        .onReceive(simulator.$saveErrorMessage) { saveNotice = $0 }
++        .gameDecision("Save needs attention", isPresented: Binding(
++            get: { saveNotice != nil }, set: { if !$0 { saveNotice = nil } }
++        )) {
++            Button("Try Again") { saveNotice = nil; simulator.saveForLifecycle() }
++            Button("Continue", role: .cancel) { saveNotice = nil }
++        } message: {
++            Text(saveNotice ?? "")
++        }
++        .animation(reduceMotion ? nil : .easeOut(duration: 0.19), value: sheet?.id)
++        .animation(reduceMotion ? nil : .easeOut(duration: 0.19), value: moment != nil)
++        .onReceive(simulator.$state) { state in
++            if state.finance.economy.conversionNotice { sheet = .economyConversion }
++            else if state.isGameOver { sheet = .review }
++            else if let event = state.pendingEvent {
++                if case .event = moment { return }
++                moment = .event(event)
++            }
++        }
++        .onReceive(simulator.$lastOutcome) { outcome in
++            guard let outcome else { return }
++            let sequence = simulator.state.historySequence
++            guard sequence > lastObservedHistorySequence else { return }
++            lastObservedHistorySequence = sequence
++            absorb(outcome)
++            previousLevel = simulator.state.career.level
++        }
++        .onChange(of: sheet?.id) { _, _ in
++            lastObservedHistorySequence = simulator.state.historySequence
++            if sheet == nil { originDomain = nil }
++        }
++        .onAppear {
++            previousLevel = simulator.state.career.level
++            lastObservedHistorySequence = simulator.state.historySequence
++            if simulator.state.finance.economy.conversionNotice { sheet = .economyConversion; return }
++            let arguments = ProcessInfo.processInfo.arguments
++            if (arguments.contains("-uiTestWorldNews")
++                || arguments.contains("-uiTestPublicHealth")
++                || arguments.contains("-uiTestQuietRecap")),
++               let summary = simulator.state.lastYearSummary {
++                moment = .recap(summary)
++            }
++            if let event = simulator.state.pendingEvent { moment = .event(event) }
++        }
++    }
++
++    private var schoolDestination: some View {
++        DomainActionSheet(domain: .school, simulator: simulator,
++                          selectedPerson: $selectedPerson, openSheet: openChild,
++                          decision: $decision, previewAction: $previewAction, canExecute: { moment == nil && previewAction == nil && decision == nil && saveNotice == nil }, fullPage: true)
++            .background(DossierTheme.paper)
++            .navigationTitle(simulator.state.flags.attendsSchool ? "School" : "Skills / Career")
++            .navigationBarTitleDisplayMode(.inline)
++            .toolbar(.visible, for: .navigationBar)
++            .overlay(alignment: .top) {
++                if sheet == nil, let toast {
++                    FeedbackBanner(model: toast)
++                        .padding(.horizontal)
++                        .padding(.top, 8)
++                        .allowsHitTesting(false)
++                }
++            }
++            .safeAreaInset(edge: .bottom) {
++                dossierControls(selected: .school)
++                    .padding(.horizontal, 12).padding(.vertical, 6)
++                    .background(DossierTheme.paper)
++            }
++
++            .onChange(of: simulator.state.recovery != nil) { _, recovery in
++                if recovery { schoolPage = false }
++            }
++    }
++
++    private func dossierControls(selected: Domain?) -> some View {
++        BottomControls(presentedDomain: selected,
++                       openHealth: { switchDomain(.health) },
++                       openLedger: { sheet = .household },
++                       openJournal: { sheet = .journal },
++                       simulator: simulator, selectDomain: switchDomain, ageUp: ageUp,
++                       dossier: true, openLife: { sheet = nil; schoolPage = false })
++    }
++
++    private var dashboard: some View {
+         ScrollViewReader { proxy in
+             VStack(spacing: 0) {
+                 dashboardHeader {
+@@ -753,6 +907,17 @@
+                 }
+                 ScrollView {
+                     VStack(alignment: .leading, spacing: 12) {
++                        if dossierEnabled {
++                            Button { sheet = .identity } label: {
++                                LifeLogHeader(state: simulator.state)
++                                    .padding(14)
++                                    .frame(maxWidth: .infinity, alignment: .leading)
++                                    .background(DossierTheme.dark, in: RoundedRectangle(cornerRadius: DossierTheme.radius))
++                                    .foregroundStyle(DossierTheme.onDark)
++                            }
++                            .buttonStyle(.plain)
++                            .accessibilityIdentifier("Character profile")
++                        }
+                         if simulator.state.prison.isIncarcerated {
+                             PrisonGlanceCard(state: simulator.state) { sheet = .prison }
+                         }
+@@ -782,7 +947,11 @@
+                     }
+                 }
+                 .safeAreaInset(edge: .bottom) {
+-                    BottomControls(
++                    Group {
++                        if dossierEnabled {
++                            dossierControls(selected: nil)
++                        } else {
++                            BottomControls(
+                         presentedDomain: sheetDomain,
+                         openHealth: { switchDomain(.health) },
+                         openLedger: { sheet = .household },
+@@ -790,10 +959,12 @@
+                         simulator: simulator,
+                         selectDomain: switchDomain,
+                         ageUp: ageUp
+-                    )
++                            )
++                        }
++                    }
+                     .padding(.horizontal)
+                     .padding(.vertical, 6)
+-                    .background(GamePalette.surface)
++                    .background(dossierEnabled ? DossierTheme.paper : GamePalette.surface)
+                     .overlay(alignment: .top) { Divider() }
+                 }
+                 .overlay {
+@@ -843,77 +1014,23 @@
+                     }
+                 }
+             }
+-            .gameObscured(sheet != nil || moment != nil || saveNotice != nil)
+-        }
+-        .background(GamePalette.canvas)
+-        .overlay {
+-            if let sheet { presented(sheet) }
+-        }
+-        .gamePanel(item: $previewAction, style: .dialog) { action in
+-            ActionPreviewSheet(action: action, availability: simulator.availability(for: action), simulator: simulator)
+-                .tint(action.domain.gameColor).environment(\.gameColor, action.domain.gameColor)
+-        }
+-        .careerDecision($decision, simulator: simulator)
+-        .gameObscured(moment != nil)
+-        .overlay {
+-            if moment != nil {
+-                LifeMomentOverlay(moment: $moment, simulator: simulator, reduceMotion: reduceMotion)
+-            }
+-        }
+-        .onReceive(simulator.$saveErrorMessage) { saveNotice = $0 }
+-        .gameDecision("Save needs attention", isPresented: Binding(
+-            get: { saveNotice != nil }, set: { if !$0 { saveNotice = nil } }
+-        )) {
+-            Button("Try Again") { saveNotice = nil; simulator.saveForLifecycle() }
+-            Button("Continue", role: .cancel) { saveNotice = nil }
+-        } message: {
+-            Text(saveNotice ?? "")
+-        }
+-        .animation(reduceMotion ? nil : .easeOut(duration: 0.19), value: sheet?.id)
+-        .animation(reduceMotion ? nil : .easeOut(duration: 0.19), value: moment != nil)
+-        .onReceive(simulator.$state) { state in
+-            if state.finance.economy.conversionNotice { sheet = .economyConversion }
+-            else if state.isGameOver { sheet = .review }
+-            else if let event = state.pendingEvent {
+-                if case .event = moment { return }
+-                moment = .event(event)
+-            }
+-        }
+-        .onReceive(simulator.$lastOutcome) { outcome in
+-            guard let outcome else { return }
+-            let sequence = simulator.state.historySequence
+-            guard sequence > lastObservedHistorySequence else { return }
+-            lastObservedHistorySequence = sequence
+-            absorb(outcome)
+-            previousLevel = simulator.state.career.level
+-        }
+-        .onChange(of: sheet?.id) { _, _ in
+-            lastObservedHistorySequence = simulator.state.historySequence
+-            if sheet == nil { originDomain = nil }
+-        }
+-        .onAppear {
+-            previousLevel = simulator.state.career.level
+-            lastObservedHistorySequence = simulator.state.historySequence
+-            if simulator.state.finance.economy.conversionNotice { sheet = .economyConversion; return }
+-            let arguments = ProcessInfo.processInfo.arguments
+-            if (arguments.contains("-uiTestWorldNews")
+-                || arguments.contains("-uiTestPublicHealth")
+-                || arguments.contains("-uiTestQuietRecap")),
+-               let summary = simulator.state.lastYearSummary {
+-                moment = .recap(summary)
+-            }
+-            if let event = simulator.state.pendingEvent { moment = .event(event) }
+-        }
+-
++        }
++        .background(dossierEnabled ? DossierTheme.paper : GamePalette.canvas)
+     }
+ 
+     private func switchDomain(_ domain: Domain) {
+-        originDomain = domain
+-        sheet = domain == .health ? .health : .domain(domain)
++        if dossierEnabled && domain == .school {
++            sheet = nil
++            originDomain = nil
++            schoolPage = true
++        } else {
++            originDomain = domain
++            sheet = domain == .health ? .health : .domain(domain)
++        }
+     }
+ 
+     private func openChild(_ child: DashboardSheet) {
+-        originDomain = sheetDomain
++        originDomain = sheetDomain ?? (schoolPage ? .school : nil)
+         sheet = child
+     }
+ 
+@@ -943,6 +1060,7 @@
+                     }
+                 }
+                 .tint(accent)
++                .environment(\.dossierStyle, false)
+                 .environment(\.gameColor, accent)
+             }
+             .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
+@@ -961,7 +1079,7 @@
+                         domain: domain,
+                         simulator: simulator,
+                         selectedPerson: $selectedPerson, openSheet: openChild,
+-                        decision: $decision, previewAction: $previewAction
++                        decision: $decision, previewAction: $previewAction, canExecute: { moment == nil && previewAction == nil && decision == nil && saveNotice == nil }
+                     )
+                 case .suggestion(let id):
+                     let action = DomainActionRegistry.action(for: id)
+@@ -971,7 +1089,7 @@
+                         simulator.execute(id)
+                     }
+                 case .health:
+-                    DomainActionSheet(domain: .health, simulator: simulator, selectedPerson: $selectedPerson, openSheet: openChild, decision: $decision, previewAction: $previewAction)
++                    DomainActionSheet(domain: .health, simulator: simulator, selectedPerson: $selectedPerson, openSheet: openChild, decision: $decision, previewAction: $previewAction, canExecute: { moment == nil && previewAction == nil && decision == nil && saveNotice == nil })
+                 case .review:
+                     LifeReviewView(
+                         review: simulator.lifeReview(),
+@@ -1032,7 +1150,8 @@
+         return VStack(alignment: .leading, spacing: 4) {
+             HStack(spacing: 6) {
+                 Image(systemName: "circle.hexagongrid.circle.fill").foregroundStyle(GamePalette.gold)
+-                Text("OneLife").font(.title2.weight(.heavy))
++                Text(dossierEnabled ? "Life Story" : "OneLife")
++                    .font(dossierEnabled ? DossierTheme.chapter : .title2.weight(.heavy))
+                 Spacer()
+                 Button(action: toggle) {
+                     Image(systemName: statusExpanded ? "chart.bar.fill" : "chart.bar")
+@@ -1040,6 +1159,13 @@
+                 }
+                 .accessibilityLabel("Life details").accessibilityIdentifier("Status")
+                 Menu {
++                    #if DEBUG
++                    Button(dossierEnabled ? "Use classic dashboard" : "Try Life Dossier", systemImage: "book.closed") {
++                        schoolPage = false
++                        dossierEnabled.toggle()
++                    }
++                    .accessibilityIdentifier("Toggle Life Dossier")
++                    #endif
+                     Button("Identity", systemImage: "person.text.rectangle") { sheet = .identity }
+                     Button("Journal", systemImage: "book.closed") { sheet = .journal }
+                     #if DEBUG
+@@ -1055,7 +1181,7 @@
+                 .accessibilityLabel("Menu")
+             }
+             .font(.title3.bold())
+-            if !compact {
++            if !compact && !dossierEnabled {
+                 Button { sheet = .identity } label: { LifeLogHeader(state: simulator.state) }
+                     .accessibilityIdentifier("Character profile")
+             }
+@@ -1065,7 +1191,7 @@
+         .foregroundStyle(.white)
+         .padding(.horizontal, 18)
+         .padding(.bottom, compact ? 0 : 15)
+-        .background(GamePalette.header.ignoresSafeArea(edges: .top))
++        .background((dossierEnabled ? DossierTheme.dark : GamePalette.header).ignoresSafeArea(edges: .top))
+     }
+ 
+     private var statusRow: some View {
+@@ -1075,7 +1201,7 @@
+                     if let id = item.suggestedAction {
+                         sheet = .suggestion(id)
+                     } else {
+-                        sheet = item.domain == .health ? .health : .domain(item.domain)
++                        switchDomain(item.domain)
+                     }
+                 }
+             }
+@@ -1097,7 +1223,8 @@
+     private var lifeLog: some View {
+         VStack(alignment: .leading, spacing: 8) {
+             HStack {
+-                Text("Life story").font(.title3.bold())
++                Text(dossierEnabled ? "Your journal" : "Life story")
++                    .font(dossierEnabled ? DossierTheme.chapter : .title3.bold())
+                 Spacer()
+                 Button("Journal") { sheet = .journal }
+                     .font(.subheadline.weight(.medium))
+@@ -1111,7 +1238,19 @@
+                     .padding(12)
+                     .background(GamePalette.surface, in: RoundedRectangle(cornerRadius: 14))
+             } else {
+-                ForEach(simulator.state.history.prefix(8)) { entry in
++                let visibleEntries = dossierEnabled ? DossierStorySelector.entries(simulator.state.history) : Array(simulator.state.history.prefix(8))
++                ForEach(Array(visibleEntries.enumerated()), id: \.element.id) { index, entry in
++                    if dossierEnabled {
++                        let entries = visibleEntries
++                        if index == 0 || entries[index - 1].age != entry.age {
++                            Text("Age \(entry.age)").font(DossierTheme.chapter)
++                                .foregroundStyle(DossierTheme.teal)
++                                .accessibilityAddTraits(.isHeader)
++                        }
++                        JournalHistoryRow(entry: entry, historicalCutoff: simulator.state.finance.economy.historicalSequence)
++                            .dossierSurface(emphasized: entry.yearSummary != nil)
++                            .id(entry.id)
++                    } else {
+                     HStack(alignment: .top, spacing: 11) {
+                         Image(systemName: entry.isSilence ? "moon.stars.fill" : entry.yearSummary != nil ? "calendar" : "bookmark.fill")
+                             .font(.caption.bold()).foregroundStyle(GamePalette.ocean)
+@@ -1125,6 +1264,7 @@
+                     }
+                     .padding(.vertical, 4)
+                     .id(entry.id)
++                    }
+                 }
+             }
+         }
+@@ -1132,6 +1272,9 @@
+     }
+ 
+     private func ageUp() {
++        guard moment == nil, sheet == nil, decision == nil, previewAction == nil,
++              saveNotice == nil, simulator.state.pendingEvent == nil,
++              !simulator.state.isGameOver, simulator.state.recovery == nil else { return }
+         simulator.ageUp()
+         pulse(.medium)
+         if simulator.state.isGameOver {
+@@ -1175,6 +1318,13 @@
+             || (outcome.severity == .major && outcome.actionKey?.hasPrefix("domain:") != true) {
+             pulse(.heavy)
+             moment = .outcome(outcome, promoted: previousLevel != nil && previousLevel != simulator.state.career.level && simulator.state.career.lastTransition == .promoted)
++            return
++        }
++        if (InstantMomentPolicy.usesLightweightBeat(outcome) && (sheetDomain == .play || sheetDomain == .love))
++            || (dossierEnabled && schoolPage && sheet == nil && InstantMomentPolicy.usesSchoolBeat(outcome)) {
++            // Already committed by the simulator. Continue only dismisses.
++            toast = nil
++            moment = .instantBeat(outcome)
+             return
+         }
+         spawnFloating(from: outcome)
+@@ -1302,12 +1452,38 @@
+     case event(PresentedEvent)
+     case recap(YearSummary)
+     case outcome(ActionOutcome, promoted: Bool)
++    case instantBeat(ActionOutcome)
++}
++
++private struct ActionPreviewRequest: Identifiable {
++    let action: DomainAction
++    let target: PersonReference?
++    var id: ActionID { action.id }
+ }
+ 
+ private struct LifeLogHeader: View {
+     let state: LifeState
+-
+-    var body: some View {
++    @Environment(\.dossierStyle) private var dossier
++    @Environment(\.dynamicTypeSize) private var type
++
++    var body: some View {
++        if dossier {
++            let layout = type.isAccessibilitySize
++                ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
++                : AnyLayout(HStackLayout(alignment: .center, spacing: 13))
++            layout {
++                PortraitPlaceholder(diameter: 56)
++                VStack(alignment: .leading, spacing: 4) {
++                    Text(state.character.name).font(DossierTheme.chapter).fixedSize(horizontal: false, vertical: true)
++                    Text(roleLine).font(DossierTheme.detail)
++                    Text("Age \(state.character.age) · \(state.lifeStage.title)").font(DossierTheme.detail)
++                }
++                if !type.isAccessibilitySize { Spacer() }
++            }
++            .accessibilityElement(children: .combine)
++            .accessibilityLabel("\(state.character.name), \(roleLine), age \(state.character.age)")
++            .accessibilityHint("Opens your profile")
++        } else {
+         HStack(spacing: 13) {
+             PortraitPlaceholder()
+             VStack(alignment: .leading, spacing: 3) {
+@@ -1323,6 +1499,7 @@
+         .accessibilityElement(children: .combine)
+         .accessibilityLabel("\(state.character.name), \(roleLine)")
+         .accessibilityHint("Opens your profile")
++        }
+     }
+ 
+     private var roleLine: String {
+@@ -1345,6 +1522,7 @@
+ private struct JournalHistoryRow: View {
+     let entry: HistoryEntry
+     let historicalCutoff: UInt64?
++    @Environment(\.dossierStyle) private var dossier
+ 
+     var body: some View {
+         VStack(alignment: .leading, spacing: 4) {
+@@ -1363,8 +1541,8 @@
+                 }
+             }
+             Text(entry.detail)
+-                .font(.caption)
+-                .foregroundStyle(.secondary)
++                .font(dossier ? DossierTheme.body : .caption)
++                .foregroundStyle(dossier ? DossierTheme.ink : .secondary)
+             if !entry.deltas.lines.isEmpty {
+                 AdaptiveDeltaRow(deltas: YearSummarySystem.rankedImpacts(entry.deltas, limit: 3))
+             }
+@@ -1418,7 +1596,7 @@
+         Group {
+             switch moment {
+             case .event(let event):
+-                DecisionMomentView(event: event, availability: { simulator.choiceAvailability($0, eventID: event.id) }) {
++                DecisionMomentView(event: event, availability: { simulator.choiceAvailability($0, eventID: event.id) }, cue: DossierEventCue.resolve(event, state: simulator.state)) {
+                     resolve($0, in: event)
+                 }.id(event.id)
+             case .recap(let summary):
+@@ -1427,6 +1605,8 @@
+                 }
+             case .outcome(let outcome, let promoted):
+                 OutcomeDialog(outcome: outcome, promoted: promoted, state: simulator.state) { moment = nil }
++            case .instantBeat(let outcome):
++                InstantOutcomeBeat(outcome: outcome) { moment = nil }
+             case nil: EmptyView()
+             }
+         }
+@@ -1455,6 +1635,35 @@
+ 
+     private func announce(_ text: String) {
+         if UIAccessibility.isVoiceOverRunning { UIAccessibility.post(notification: .announcement, argument: text) }
++    }
++}
++
++private struct InstantOutcomeBeat: View {
++    let outcome: ActionOutcome
++    let finish: () -> Void
++    @AccessibilityFocusState private var focused: Bool
++
++    var body: some View {
++        GameDialog {
++            Label("Right now", systemImage: "checkmark.circle")
++                .font(.subheadline.weight(.semibold)).foregroundStyle(GamePalette.ocean)
++            Text(outcome.headline).font(.title2.bold())
++                .accessibilityAddTraits(.isHeader)
++                .accessibilityFocused($focused)
++                .accessibilityIdentifier("Instant outcome headline")
++            Text(outcome.narrative).font(.body)
++                .fixedSize(horizontal: false, vertical: true)
++                .accessibilityIdentifier("Instant outcome narrative")
++            if !outcome.deltas.semanticLines.isEmpty {
++                AdaptiveDeltaRow(deltas: Array(outcome.deltas.semanticLines.prefix(4)))
++            }
++            Button("Continue", action: finish).buttonStyle(GamePrimary())
++                .accessibilityIdentifier("Instant outcome Continue")
++        }
++        .accessibilityElement(children: .contain)
++        .accessibilityIdentifier("Instant outcome beat")
++        .accessibilityAction(.escape, finish)
++        .onAppear { focused = true }
+     }
+ }
+ 
+@@ -1495,9 +1704,12 @@
+     @Binding var selectedPerson: PersonReference?
+     let openSheet: (DashboardSheet) -> Void
+     @Binding var decision: DomainAction?
+-    @Binding var previewAction: DomainAction?
++    @Binding var previewAction: ActionPreviewRequest?
++    let canExecute: () -> Bool
++    var fullPage = false
+     @State private var banner: ActionOutcome?
+     @State private var bannerBaseline: UInt64 = 0
++    @State private var executionGate = InstantExecutionGate()
+ 
+ 
+     var body: some View {
+@@ -1508,7 +1720,7 @@
+                     .accessibilityAddTraits(.isHeader)
+                     .accessibilityIdentifier("Domain title")
+                 Spacer()
+-                GameClose().buttonStyle(.plain)
++                if !fullPage { GameClose().buttonStyle(.plain) }
+             }
+             .padding(.horizontal, 18).padding(.bottom, 6)
+             ScrollView {
+@@ -1516,47 +1728,77 @@
+                     if let banner {
+                         FeedbackBanner(model: FeedbackBannerModel(id: simulator.state.historySequence, outcome: banner))
+                     }
++                    if fullPage {
++                        VStack(alignment: .leading, spacing: 4) {
++                            Text("Focus").font(.caption.weight(.semibold)).foregroundStyle(DossierTheme.teal)
++                            Text(simulator.state.education.commitment?.title ?? simulator.state.lifeStage.focusLine)
++                                .font(DossierTheme.heading)
++                            Text("Age \(simulator.state.character.age) · \(simulator.state.lifeStage.title)")
++                                .font(DossierTheme.detail).foregroundStyle(DossierTheme.muted)
++                        }.dossierSurface(emphasized: true)
++                    }
+                     glance
+                     if domain == .love || domain == .play {
+                         PersonFocusPicker(simulator: simulator, selectedPerson: $selectedPerson)
+                     }
+                     let pressures = simulator.pressures(for: domain).filter {
+-                        $0.level != .low && !(simulator.state.lifeStage == .adolescence && $0.id == "credential")
++                        fullPage || ($0.level != .low && !(simulator.state.lifeStage == .adolescence && $0.id == "credential"))
+                     }
+                     if !pressures.isEmpty {
+-                        PressuresRow(pressures: pressures) { openSheet(.pressure($0, domain)) }
++                        if fullPage {
++                            VStack(alignment: .leading, spacing: 6) {
++                                Text("Current conditions").font(DossierTheme.heading)
++                                ForEach(pressures) { pressure in
++                                    Button { openSheet(.pressure(pressure, domain)) } label: {
++                                        VStack(alignment: .leading, spacing: 4) {
++                                            Text("\(pressure.label) · \(pressure.level.title)")
++                                                .font(DossierTheme.heading)
++                                                .foregroundStyle(pressure.level == .high ? DossierTheme.rust : DossierTheme.teal)
++                                            Text(pressure.detail).font(DossierTheme.detail)
++                                                .foregroundStyle(DossierTheme.muted)
++                                        }.frame(minHeight: DossierTheme.target, alignment: .leading)
++                                            .dossierSurface()
++                                    }.buttonStyle(.plain)
++                                      .accessibilityIdentifier("Pressure \(pressure.label)")
++                                      .accessibilityHint("Opens condition details and response options")
++                                }
++                            }.accessibilityIdentifier("Pressures Row")
++                        } else {
++                            PressuresRow(pressures: pressures) { openSheet(.pressure($0, domain)) }
++                        }
+                     }
+                     let suggestions: [ActionSuggestion] = domain == .health ? [] : simulator.suggestedActions(in: domain, focus: selectedPerson)
+                     if !suggestions.isEmpty {
+                         SuggestedActionsRow(suggestions: suggestions) { suggestion in
++                            guard canExecute(), executionGate.begin() else { return }
++                            defer { executionGate.end() }
+                             _ = simulator.execute(suggestion.request)
+                         }
+                     }
+                     InstantActionGrid(
+                         domain: domain,
+                         simulator: simulator,
++                        availabilityFor: { action in
++                            simulator.availability(for: .registered(action.id, target: target(for: action)))
++                        },
+                         onTap: { action in
+-                            guard previewAction == nil else { return }
++                            guard canExecute(), executionGate.begin() else { return }
++                            defer { executionGate.end() }
+                             if action.id == .negotiateRaise || action.id == .pursuePromotion {
+                                 decision = action
+                                 return
+                             }
+-                            let target: PersonReference? = {
+-                                guard domain == .love || domain == .play else { return nil }
+-                                switch selectedPerson {
+-                                case .some(.partner): return .partner
+-                                case .some(.cast) where action.id == .reachOut || action.id == .seeFriends: return selectedPerson
+-                                case .some(.child) where action.isContextualOnly: return selectedPerson
+-                                default: return nil
+-                                }
+-                            }()
+-                            _ = simulator.execute(.registered(action.id, target: target))
++                            _ = simulator.execute(.registered(action.id, target: target(for: action)))
+                         },
+                         onLongPress: { action in
+-                            simulator.markLongPressSeen()
+-                            previewAction = action
++                            guard canExecute() else { return }
++                            previewAction = ActionPreviewRequest(action: action, target: target(for: action))
+                         }
+                     )
++                    if fullPage && simulator.visibleActions(in: domain).isEmpty {
++                        Text("No actions available in this chapter.").font(DossierTheme.body)
++                            .dossierSurface()
++                    }
+                     schoolContext
+                 }
+                 .padding()
+@@ -1568,7 +1810,19 @@
+                   let outcome = simulator.lastOutcome,
+                   !outcome.isYearly,
+                   simulator.state.pendingEvent == nil else { return }
+-            banner = outcome
++            // The root owns the lightweight beat; don't show a second result
++            // underneath it. Major outcomes and other action paths stay intact.
++            banner = (InstantMomentPolicy.usesLightweightBeat(outcome) && (domain == .play || domain == .love)) || (fullPage && InstantMomentPolicy.usesSchoolBeat(outcome)) ? nil : outcome
++        }
++    }
++
++    private func target(for action: DomainAction) -> PersonReference? {
++        guard domain == .love || domain == .play else { return nil }
++        switch selectedPerson {
++        case .some(.partner): return .partner
++        case .some(.cast) where action.id == .reachOut || action.id == .seeFriends: return selectedPerson
++        case .some(.child) where action.isContextualOnly: return selectedPerson
++        default: return nil
+         }
+     }
+ 
+@@ -4840,9 +5094,30 @@
+ private struct WhatMattersCard: View {
+     let items: [WhatMattersItem]
+     var onSelect: (WhatMattersItem) -> Void
+-
+-    var body: some View {
+-        if !items.isEmpty {
++    @Environment(\.dossierStyle) private var dossier
++
++    var body: some View {
++        if dossier && !items.isEmpty {
++            VStack(alignment: .leading, spacing: 8) {
++                Text("What needs attention").font(DossierTheme.heading)
++                    .foregroundStyle(DossierTheme.rust).accessibilityAddTraits(.isHeader)
++                ForEach(items) { item in
++                    Button { onSelect(item) } label: {
++                        VStack(alignment: .leading, spacing: 4) {
++                            Text(item.pressureLabel).font(DossierTheme.heading)
++                            Text(item.reason).font(DossierTheme.detail).foregroundStyle(DossierTheme.muted)
++                            Label(item.actionName, systemImage: "arrow.right.circle")
++                                .font(DossierTheme.detail.weight(.semibold)).foregroundStyle(DossierTheme.teal)
++                        }
++                        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
++                        .contentShape(Rectangle())
++                    }.buttonStyle(.plain)
++                    .accessibilityIdentifier("What Matters \(item.id)")
++                    .accessibilityHint("Review before acting")
++                    if item.id != items.last?.id { Divider() }
++                }
++            }.dossierSurface().accessibilityIdentifier("What Matters")
++        } else if !items.isEmpty {
+             VStack(alignment: .leading, spacing: 0) {
+                 Text("What needs attention").font(.caption.bold()).foregroundStyle(GamePalette.ocean).padding(.vertical, 6)
+                 ForEach(items) { item in
+@@ -5153,6 +5428,7 @@
+ private struct InstantActionGrid: View {
+     let domain: Domain
+     @ObservedObject var simulator: LifeSimulator
++    let availabilityFor: (DomainAction) -> Availability
+     let onTap: (DomainAction) -> Void
+     let onLongPress: (DomainAction) -> Void
+     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+@@ -5177,6 +5453,7 @@
+                                     .font(.caption.bold())
+                                     .padding(.horizontal, 10)
+                                     .padding(.vertical, 7)
++                                    .frame(minHeight: 44)
+                                     .foregroundStyle(active == category ? Color.accentColor : .secondary)
+                                     .background(
+                                         active == category ? Color.accentColor.opacity(0.12) : Color.clear,
+@@ -5199,7 +5476,7 @@
+                 let visible = actions.filter { $0.category == active }
+                 ForEach(visible) { action in
+                     if action.id != visible.first?.id { Divider().padding(.leading, 56) }
+-                    let availability = simulator.availability(for: action)
++                    let availability = availabilityFor(action)
+                     InstantActionCard(
+                         action: action,
+                         availability: availability,
+@@ -5227,6 +5504,7 @@
+                 .font(.caption).foregroundStyle(.secondary)
+         }
+         .tint(.accentColor)
++        .frame(minHeight: 44)
+         .accessibilityIdentifier("Preview actions")
+     }
+ 
+@@ -5604,13 +5882,20 @@
+     let disabled: Bool
+     let onTap: () -> Void
+     let onLongPress: () -> Void
++    @Environment(\.dossierStyle) private var dossier
+ 
+     var body: some View {
+         Button(action: onTap) {
+-            GameRow(icon: action.category.symbol, title: action.name,
+-                    detail: availability.reason ?? action.effectPreviewLines.first,
+-                    hint: previewMode && availability == .available ? "Preview" : nil,
+-                    locked: availability != .available)
++            if dossier {
++                DossierActionRow(title: action.name,
++                    detail: availability.reason ?? (action.effectPreviewLines.first.map { "Estimate: " + $0 } ?? action.shortDescription),
++                    availability: availability, preview: previewMode)
++            } else {
++                GameRow(icon: action.category.symbol, title: action.name,
++                        detail: availability.reason ?? action.effectPreviewLines.first,
++                        hint: previewMode && availability == .available ? "Preview" : nil,
++                        locked: availability != .available)
++            }
+         }
+         .buttonStyle(.plain)
+         .disabled(disabled)
+@@ -5664,11 +5949,12 @@
+     let action: DomainAction
+     let availability: Availability
+     @ObservedObject var simulator: LifeSimulator
++    var target: PersonReference? = nil
+     var confirm: (() -> Void)? = nil
+     @Environment(\.gameDismiss) private var dismiss
+ 
+     var body: some View {
+-        let resolved = SocialReactivitySystem().preview(action: action, state: simulator.state)
++        let resolved = SocialReactivitySystem().preview(action: action, target: target, state: simulator.state)
+         NavigationStack {
+             List {
+                 Section {
+@@ -5680,7 +5966,9 @@
+                         Text(action.microBeat).foregroundStyle(.secondary)
+                     }
+                 }
+-                Section("Effects") {
++                Section("Estimated effects") {
++                    Text("Estimates, not outcomes. Actual results may vary.")
++                        .font(.subheadline).foregroundStyle(.secondary)
+                     let talentEffects = TalentSystem.modifiedEffects(for: action, state: simulator.state)
+                     ForEach(talentEffects.previewLines, id: \.self) { Text($0) }
+                     if action.effectPreviewLines.isEmpty {
+@@ -5695,7 +5983,7 @@
+                     Text(simulator.state.personality.salientFlags.isEmpty
+                         ? "No strong current tendency"
+                         : simulator.state.personality.salientFlags.map(\.title).joined(separator: " · "))
+-                    if let partnerFlag = simulator.state.partner?.personality.salientFlags.first {
++                    if (target == nil || target == .partner), let partnerFlag = simulator.state.partner?.personality.salientFlags.first {
+                         Text("\(partnerFlag.title) partner")
+                     }
+                     if let talentContext = TalentSystem.context(for: action, state: simulator.state) {
+@@ -5964,13 +6252,11 @@
+     var body: some View {
+         VStack(alignment: .leading, spacing: 6) {
+             Text(model.outcome.headline).font(.subheadline.bold())
++            Text(model.outcome.narrative)
++                .font(.subheadline)
++                .foregroundStyle(.secondary)
+             if !model.outcome.deltas.semanticLines.isEmpty {
+                 AdaptiveDeltaRow(deltas: Array(model.outcome.deltas.semanticLines.prefix(4)))
+-            } else {
+-                Text(model.outcome.narrative)
+-                    .font(.caption)
+-                    .foregroundStyle(.secondary)
+-                    .lineLimit(2)
+             }
+             if let context = model.outcome.personalityContext {
+                 Text(context)
+@@ -6132,8 +6418,38 @@
+     @ObservedObject var simulator: LifeSimulator
+     let selectDomain: (Domain) -> Void
+     let ageUp: () -> Void
+-
+-    var body: some View {
++    var dossier = false
++    var openLife: () -> Void = {}
++    @Environment(\.dynamicTypeSize) private var type
++
++    var body: some View {
++        if dossier {
++            VStack(spacing: 6) {
++                if !type.isAccessibilitySize {
++                    VitalityBar(state: simulator.state, openHealth: openHealth, openLedger: openLedger, openJournal: openJournal)
++                } else {
++                    ScrollView(.horizontal, showsIndicators: false) {
++                        HStack {
++                            Button("Net worth: \(MoneyText.compact(simulator.state.netWorth))", action: openLedger)
++                                .frame(minHeight: 44).accessibilityIdentifier("Net worth")
++                            Button("Health: \(simulator.state.stats.health)%", action: openHealth)
++                                .frame(minHeight: 44).accessibilityIdentifier("Health actions")
++                            Button("Age: \(simulator.state.character.age)", action: openJournal)
++                                .frame(minHeight: 44).accessibilityIdentifier("Age")
++                        }.buttonStyle(.bordered).controlSize(.large)
++                    }
++                }
++                if verticalSizeClass == .compact {
++                    HStack(spacing: 8) {
++                        domainTabs
++                        yearButton.frame(maxWidth: 240)
++                    }
++                } else {
++                    yearButton
++                    domainTabs
++                }
++            }
++        } else {
+         VStack(spacing: 4) {
+             VitalityBar(state: simulator.state, openHealth: openHealth, openLedger: openLedger, openJournal: openJournal)
+             Divider()
+@@ -6148,22 +6464,33 @@
+             }
+         }
+         .dynamicTypeSize(...DynamicTypeSize.xxLarge)
+-    }
+-
+-    private var domainTabs: some View {
+-        GameTabs(selected: presentedDomain, inSchool: simulator.state.flags.attendsSchool, choose: selectDomain)
++        }
++    }
++
++    @ViewBuilder private var domainTabs: some View {
++        if dossier {
++            DossierDock(selected: presentedDomain, enrolled: simulator.state.flags.attendsSchool, home: openLife, choose: selectDomain)
++        } else {
++            GameTabs(selected: presentedDomain, inSchool: simulator.state.flags.attendsSchool, choose: selectDomain)
++        }
+     }
+ 
+     private var yearButton: some View {
+         Button(action: ageUp) {
++            ViewThatFits(in: .horizontal) {
+             HStack(spacing: 9) {
+                 Label("Age up", systemImage: "arrow.up.circle.fill")
+                 Text(ageUpContext)
+                     .font(.caption2.weight(.medium))
+                     .opacity(0.86)
+             }
+-        }
+-            .buttonStyle(AgeUpButtonStyle())
++            VStack(spacing: 2) {
++                Label("Age up", systemImage: "arrow.up.circle.fill")
++                Text(ageUpContext).font(.caption).multilineTextAlignment(.center)
++            }
++            }
++        }
++            .buttonStyle(AgeUpButtonStyle(dossier: dossier))
+             .frame(maxWidth: .infinity, minHeight: 56)
+             .disabled(ageUpDisabled)
+             .accessibilityIdentifier("Age Up")
+@@ -6181,6 +6508,7 @@
+         if simulator.state.isGameOver { return "Life complete" }
+         if simulator.state.pendingEvent != nil { return "Resolve the current moment first" }
+         if simulator.state.recovery != nil { return "Stabilize this crisis first" }
++        if dossier { return "Age \(simulator.state.character.age) → \(simulator.state.character.age + 1)" }
+         let expected = EconomyCalculator.forecast(simulator.state).detail.expectedNet
+         let signed = expected > 0 ? "+\(MoneyText.compact(expected))" : MoneyText.compact(expected)
+         return "To age \(simulator.state.character.age + 1) · year forecast \(signed)"
+@@ -6188,6 +6516,7 @@
+ }
+ 
+ private struct AgeUpButtonStyle: ButtonStyle {
++    var dossier = false
+     @Environment(\.accessibilityReduceMotion) private var accessibilityReduceMotion
+     @Environment(\.uiTestReduceMotion) private var uiTestReduceMotion
+     @Environment(\.isEnabled) private var isEnabled
+@@ -6200,7 +6529,7 @@
+             .frame(maxWidth: .infinity, minHeight: 56)
+             .background(
+                 isEnabled
+-                    ? (configuration.isPressed ? GamePalette.button.opacity(0.75) : GamePalette.button)
++                    ? (configuration.isPressed ? (dossier ? DossierTheme.ageUp : GamePalette.button).opacity(0.75) : (dossier ? DossierTheme.ageUp : GamePalette.button))
+                     : Color.secondary.opacity(0.35),
+                 in: RoundedRectangle(cornerRadius: 16)
+             )
+@@ -6214,7 +6543,9 @@
+ struct DecisionMomentView: View {
+     let event: PresentedEvent
+     let availability: (EventChoice) -> Availability
++    var cue: DossierEventCue? = nil
+     let choose: (EventChoiceID) -> Void
++    @Environment(\.dossierStyle) private var dossier
+     private var scene: LifeMomentSceneStyle {
+         LifeMomentSceneStyle(style: LifeMomentPresentationStyle.resolve(for: event))
+     }
+@@ -6223,6 +6554,14 @@
+         GameDialog {
+             GameEmblem(symbol: scene.symbol, size: 68)
+                 .environment(\.gameColor, scene.accent)
++            if dossier, let cue {
++                Label(cue.title, systemImage: cue.isStatic ? "bookmark.fill" : "arrow.turn.down.right")
++                    .font(.subheadline.weight(.semibold))
++                    .padding(8)
++                    .background(cue.isStatic ? DossierTheme.rust.opacity(0.12) : DossierTheme.teal.opacity(0.08), in: RoundedRectangle(cornerRadius: 8))
++                    .shadow(color: cue.isStatic ? DossierTheme.rust.opacity(0.18) : .clear, radius: 7)
++                    .accessibilityIdentifier("Event provenance")
++            }
+             Text(scene.contextTitle)
+                 .font(.caption.bold()).tracking(1.2).foregroundStyle(scene.accent)
+                 .accessibilityIdentifier("Life Moment Scene Header")
+diff --git a/OneLife/DomainAction.swift b/OneLife/DomainAction.swift
+--- a/OneLife/DomainAction.swift
++++ b/OneLife/DomainAction.swift
+@@ -525,6 +525,8 @@
+     let npcContext: String?
+     let npcRapportDelta: Int
+     let reactionRules: [ReactionRule]
++    var partnerName: String? = nil
++    var npcReaction: String? = nil
+ 
+     var hasPersonalityResponse: Bool { !appliedBranches.isEmpty || !reactionRules.isEmpty }
+ 
+@@ -665,6 +667,35 @@
+     var text: String {
+         guard let change else { return label }
+         return "\(label) \(change > 0 ? "+" : "")\(change)"
++    }
++}
++
++/// Presentation-only pilot. The existing action registry remains authoritative.
++enum InstantMomentPolicy {
++    static func isPilot(_ id: ActionID) -> Bool {
++        [.seeFriends, .pursueHobby, .reachOut].contains(id)
++    }
++
++    static func headline(for id: ActionID) -> String? {
++        switch id {
++        case .seeFriends: "Time with friends"
++        case .pursueHobby: "Time for a hobby"
++        case .reachOut: "Reached out"
++        default: nil
++        }
++    }
++
++    static func usesSchoolBeat(_ outcome: ActionOutcome) -> Bool {
++        guard let key = outcome.actionKey, let id = ActionID(rawValue: key),
++              [.study, .attendClass, .networkContacts, .developSkill, .skillCourse].contains(id),
++              !outcome.isYearly else { return false }
++        return outcome.severity == .micro || outcome.severity == .minor
++    }
++
++    static func usesLightweightBeat(_ outcome: ActionOutcome) -> Bool {
++        guard let key = outcome.actionKey, let id = ActionID(rawValue: key),
++              isPilot(id), !outcome.isYearly else { return false }
++        return outcome.severity == .micro || outcome.severity == .minor
+     }
+ }
+ 
+@@ -975,3 +1006,14 @@
+         return .low
+     }
+ }
++
++/// A transient UI execution gate, independent of persisted action cadence.
++struct InstantExecutionGate {
++    private var inFlight = false
++    mutating func begin() -> Bool {
++        guard !inFlight else { return false }
++        inFlight = true
++        return true
++    }
++    mutating func end() { inFlight = false }
++}
+diff --git a/OneLife/GameDesign.swift b/OneLife/GameDesign.swift
+--- a/OneLife/GameDesign.swift
++++ b/OneLife/GameDesign.swift
+@@ -233,3 +233,182 @@
+         background(GamePalette.surface, in: RoundedRectangle(cornerRadius: 17))
+     }
+ }
++
++// MARK: - Optional Life Dossier presentation (no simulation or save dependencies)
++enum DossierTheme {
++    private static func adaptive(_ light: UInt32, _ dark: UInt32) -> Color {
++        Color(uiColor: UIColor { traits in
++            let hex = traits.userInterfaceStyle == .dark ? dark : light
++            return UIColor(red: CGFloat((hex >> 16) & 255) / 255,
++                           green: CGFloat((hex >> 8) & 255) / 255,
++                           blue: CGFloat(hex & 255) / 255, alpha: 1)
++        })
++    }
++    static let paper = adaptive(0xF5F0E7, 0x242722)
++    static let surface = adaptive(0xFFFCF6, 0x30352F)
++    static let ink = adaptive(0x222824, 0xF5F0E7)
++    static let muted = adaptive(0x555C54, 0xC3C9C0)
++    static let line = adaptive(0xD9D1C3, 0x626B62)
++    static let teal = adaptive(0x23685F, 0xA5D6C7)
++    static let tealWash = adaptive(0xDCEAE3, 0x354B43)
++    static let rust = adaptive(0xA0442F, 0xFFB5A1)
++    static let ageUp = Color(red: 160/255, green: 68/255, blue: 47/255)
++    static let dark = Color(red: 37/255, green: 45/255, blue: 41/255)
++    static let onDark = Color(red: 249/255, green: 245/255, blue: 236/255)
++    static let spacing: CGFloat = 12
++    static let radius: CGFloat = 14
++    static let target: CGFloat = 44
++    static let chapter: Font = .system(.title2, design: .serif).weight(.bold)
++    static let heading: Font = .system(.headline, design: .default).weight(.semibold)
++    static let body: Font = .system(.body, design: .default)
++    static let detail: Font = .system(.subheadline, design: .default)
++    static let motion: Animation = .easeOut(duration: 0.18)
++    static func symbol(for domain: Domain, enrolled: Bool) -> String {
++        domain.displaySymbol(attendsSchool: enrolled)
++    }
++}
++extension EnvironmentValues {
++    @Entry var dossierStyle: Bool = false
++}
++struct DossierSurface: ViewModifier {
++    var emphasized = false
++    func body(content: Content) -> some View {
++        content.padding(DossierTheme.spacing)
++            .frame(maxWidth: .infinity, alignment: .leading)
++            .background(emphasized ? DossierTheme.tealWash : DossierTheme.surface,
++                        in: RoundedRectangle(cornerRadius: DossierTheme.radius))
++            .overlay(RoundedRectangle(cornerRadius: DossierTheme.radius)
++                .strokeBorder(DossierTheme.line, lineWidth: 1))
++            .foregroundStyle(DossierTheme.ink)
++    }
++}
++extension View {
++    func dossierSurface(emphasized: Bool = false) -> some View {
++        modifier(DossierSurface(emphasized: emphasized))
++    }
++}
++
++/// Five destinations are real entry points. At large type sizes labels remain
++/// scalable and the pill scrolls horizontally rather than shrinking them.
++struct DossierDock: View {
++    let selected: Domain?
++    let enrolled: Bool
++    let home: () -> Void
++    let choose: (Domain) -> Void
++    @Environment(\.dynamicTypeSize) private var type
++    var body: some View {
++        ViewThatFits(in: .horizontal) {
++            HStack(spacing: 2) { tabs }
++            ScrollView(.horizontal, showsIndicators: false) {
++                HStack(spacing: 2) { tabs }
++            }
++        }
++        .padding(5)
++        .background(DossierTheme.surface, in: RoundedRectangle(cornerRadius: 26))
++        .overlay(RoundedRectangle(cornerRadius: 26).strokeBorder(DossierTheme.line, lineWidth: 1))
++        .accessibilityElement(children: .contain)
++    }
++    @ViewBuilder private var tabs: some View {
++        tab("Life", symbol: "book.closed", active: selected == nil, id: "Domain Life", action: home)
++        ForEach(Domain.primaryTabs) { domain in
++            tab(domain.displayTitle(attendsSchool: enrolled),
++                symbol: DossierTheme.symbol(for: domain, enrolled: enrolled),
++                active: selected == domain, id: "Domain \(domain.title)") { choose(domain) }
++        }
++    }
++    private func tab(_ label: String, symbol: String, active: Bool, id: String,
++                     action: @escaping () -> Void) -> some View {
++        Button(action: action) {
++            VStack(spacing: 3) {
++                Image(systemName: symbol).font(.body.weight(.semibold)).accessibilityHidden(true)
++                Text(label).font(.caption.weight(.semibold)).fixedSize(horizontal: true, vertical: false)
++            }
++            .padding(.horizontal, 4)
++            .frame(minWidth: DossierTheme.target, minHeight: DossierTheme.target)
++            .frame(maxWidth: .infinity)
++            .foregroundStyle(active ? DossierTheme.teal : DossierTheme.ink)
++            .background(active ? DossierTheme.tealWash : .clear, in: RoundedRectangle(cornerRadius: 20))
++            .overlay(RoundedRectangle(cornerRadius: 20)
++                .strokeBorder(active ? DossierTheme.teal : .clear, lineWidth: 1))
++            .contentShape(Rectangle())
++        }
++        .buttonStyle(.plain)
++        .accessibilityLabel(label)
++        .accessibilityIdentifier(id)
++        .accessibilityAddTraits(active ? .isSelected : [])
++    }
++}
++
++struct DossierActionRow: View {
++    let title: String
++    let detail: String
++    let availability: Availability
++    let preview: Bool
++    var body: some View {
++        VStack(alignment: .leading, spacing: 5) {
++            ViewThatFits(in: .horizontal) {
++                HStack(alignment: .firstTextBaseline) {
++                    Text(title).font(DossierTheme.heading)
++                    Spacer(minLength: 8)
++                    stateLabel
++                }
++                VStack(alignment: .leading, spacing: 4) {
++                    Text(title).font(DossierTheme.heading)
++                    stateLabel
++                }
++            }
++            Text(detail).font(DossierTheme.detail).foregroundStyle(DossierTheme.muted)
++                .fixedSize(horizontal: false, vertical: true)
++        }
++        .frame(minHeight: DossierTheme.target, alignment: .leading)
++        .dossierSurface()
++        .contentShape(Rectangle())
++    }
++    private var stateLabel: some View {
++        Label(availability == .available ? (preview ? "Preview" : "Ready") : "Locked",
++              systemImage: availability == .available ? (preview ? "eye" : "checkmark.circle") : "lock")
++            .font(.caption.weight(.semibold))
++            .foregroundStyle(availability == .available ? DossierTheme.teal : DossierTheme.rust)
++            .fixedSize(horizontal: true, vertical: false)
++    }
++}
++
++// Display-only curation: retain the newest ordinary beat per action and age.
++// Full journal and simulation history remain unchanged.
++enum DossierStorySelector {
++    static func entries(_ history: [HistoryEntry], limit: Int = 8) -> [HistoryEntry] {
++        var seen = Set<String>()
++        return Array(history.filter { entry in
++            guard !LifeTimelineResolver.isMilestone(entry), entry.yearSummary == nil,
++                  let key = entry.actionKey, ActionID(rawValue: key) != nil else { return true }
++            return seen.insert("\(entry.age):\(key)").inserted
++        }.prefix(limit))
++    }
++}
++
++// The event's instant/yearly kind is independent of its provenance.
++struct DossierEventCue {
++    let title: String
++    let isStatic: Bool
++    static func resolve(_ event: PresentedEvent, state: LifeState) -> Self? {
++        if LifeEventRegistry.all.contains(where: { $0.id == event.id }) ||
++            BundledLifeContentRegistry.eventIDs.contains(event.id) {
++            return Self(title: "Authored event", isStatic: true)
++        }
++        if event.id.hasPrefix("milestone-") || event.id.hasPrefix("education-milestone-") ||
++            event.id.hasPrefix("high-school-graduation") {
++            return Self(title: "Milestone", isStatic: true)
++        }
++        if event.isPartnerEvent, let partner = state.partner {
++            return Self(title: "Relationship reaction · \(partner.name)", isStatic: false)
++        }
++        if let id = event.choices.compactMap(\.castMemberID).first,
++           let person = state.npcs.member(id: id) {
++            return Self(title: "Situation involving \(person.name)", isStatic: false)
++        }
++        if event.choices.contains(where: { $0.familyContactID != nil }) {
++            return Self(title: "Family situation", isStatic: false)
++        }
++        return nil
++    }
++}
+diff --git a/OneLife/LifeSimulator.swift b/OneLife/LifeSimulator.swift
+--- a/OneLife/LifeSimulator.swift
++++ b/OneLife/LifeSimulator.swift
+@@ -2348,7 +2348,11 @@
+         impacts: [ActionImpact] = [],
+         actionKey: String? = nil
+     ) {
+-        let resolvedDetail = NarrativeFlavorSystem.compose(detail: detail, key: actionKey ?? headline, state: &state)
++        let composedDetail = NarrativeFlavorSystem.compose(detail: detail, key: actionKey ?? headline, state: &state)
++        // Keep the existing narrative lane bookkeeping, but don't append
++        // unrelated generic mood filler to the three concrete pilot moments.
++        let resolvedDetail = actionKey.flatMap(ActionID.init(rawValue:)).map(InstantMomentPolicy.isPilot) == true
++            ? detail : composedDetail
+         state.historySequence &+= 1
+         let entry = HistoryEntry(
+             id: state.historySequence,
+diff --git a/OneLife/LifeSystems.swift b/OneLife/LifeSystems.swift
+--- a/OneLife/LifeSystems.swift
++++ b/OneLife/LifeSystems.swift
+@@ -646,8 +646,15 @@
+         action: DomainAction,
+         social: SocialActionResolution,
+         deltas: DeltaSummary,
++        before: LifeState,
+         state: LifeState
+     ) -> InstantNarrativeResolution {
++        if InstantMomentPolicy.isPilot(action.id) {
++            let detail = concreteMoment(action: action, social: social, deltas: deltas, before: before, state: state)
++            let contexts = [social.personalityContext, social.npcContext].compactMap { $0 }.joined(separator: " · ")
++            return InstantNarrativeResolution(detail: detail, reaction: detail,
++                personalityContext: contexts.isEmpty ? nil : contexts)
++        }
+         let contextual = social.hasPersonalityResponse || social.npcEffect != EffectRange()
+         let progressionReaction = reaction(for: action, deltas: deltas, state: state)
+         let socialReaction = contextual ? social.narrative : nil
+@@ -657,7 +664,11 @@
+                 if !unique.contains(line) { unique.append(line) }
+             }
+         let reaction = reactions.isEmpty ? nil : reactions.joined(separator: " ")
+-        let contexts = [social.personalityContext, social.npcContext]
++        let partnerContext = social.partnerName.flatMap { name in
++            (!social.appliedBranches.isEmpty || social.reactionRules.contains { $0.predicate.role == .partner })
++                ? "\(name) · Partner" : nil
++        }
++        let contexts = [partnerContext, social.personalityContext, social.npcContext]
+             .compactMap { $0 }
+             .joined(separator: " · ")
+         let rawDetail: String
+@@ -671,6 +682,60 @@
+             reaction: reaction,
+             personalityContext: contexts.isEmpty ? nil : contexts
+         )
++    }
++
++    /// A short account of the action that actually resolved. No invented
++    /// encounter, named person, or mechanical effect.
++    private static func concreteMoment(
++        action: DomainAction, social: SocialActionResolution, deltas: DeltaSummary, before: LifeState, state: LifeState
++    ) -> String {
++        let person = social.npc
++        let opening: String
++        switch action.id {
++        case .seeFriends:
++            if let person, person.role == .friend {
++                opening = "You spent time with \(person.name), your friend."
++            } else { opening = "You made time to see friends." }
++        case .pursueHobby:
++            opening = "You spent time on a hobby of your own."
++        case .reachOut:
++            if let person { opening = "You reached out to \(person.name) (\(person.role.title.lowercased()))." }
++            else if let name = social.partnerName { opening = "You checked in with \(name), your partner." }
++            else { opening = "You reached out to someone in your life." }
++        default: opening = action.narrative
++        }
++        var candidates: [String] = []
++        if let person, let previous = before.npcs.member(id: person.memberID) {
++            let gap = before.character.age - previous.lastInteractionAge
++            if gap > 1 { candidates.append("It's been \(gap) years since your last contact.") }
++            else if gap == 1 { candidates.append("You hadn't connected since last year.") }
++            if let updated = state.npcs.member(id: person.memberID), updated.rapport != previous.rapport {
++                candidates.append(updated.rapport > previous.rapport
++                    ? "You're a little closer than you were before."
++                    : "The distance between you grew.")
++            }
++        }
++        // The authored response belongs to the resolved cast member, not a partner.
++        if person != nil, let response = social.npcReaction { candidates.append(response) }
++        if let partnerName = social.partnerName, person == nil {
++            if let previous = before.partner, before.character.age - previous.lastInteractionAge > 1 {
++                candidates.append("It's been a while since you made time for each other.")
++            }
++            if deltas.resentment < 0 { candidates.append("The tension with \(partnerName) eased.") }
++            if deltas.resentment > 0 { candidates.append("The tension with \(partnerName) hasn't passed.") }
++            if deltas.bond > 0 { candidates.append("You two are closer now.") }
++            if deltas.bond < 0 { candidates.append("You two feel further apart.") }
++        }
++        if action.id == .pursueHobby {
++            if deltas.play > 0 && before.stats.play < 40 { candidates.append("A little enjoyment came back into your life.") }
++            if deltas.play > 0 { candidates.append("It was time for something you actually enjoy.") }
++            if deltas.health < 0 { candidates.append("It took some energy out of you.") }
++        }
++        let recent = before.history.prefix(8).filter { $0.actionKey == action.id.rawValue }
++        // Prefer new grounded phrasing; do not invent a fact merely to vary prose.
++        let line = candidates.first { candidate in !recent.contains { $0.detail.contains(candidate) } }
++        if let line { return opening + " " + line }
++        return opening
+     }
+ 
+     private static func reaction(for action: DomainAction, deltas: DeltaSummary, state: LifeState) -> String? {
+diff --git a/OneLife/PartnerReactivitySystem.swift b/OneLife/PartnerReactivitySystem.swift
+--- a/OneLife/PartnerReactivitySystem.swift
++++ b/OneLife/PartnerReactivitySystem.swift
+@@ -109,10 +109,29 @@
+         let npcBranch = npc.flatMap { npc in action.npcPersonalityBranches.first { $0.matches(npc) } }
+         let effectiveNPCBranch = socialRule == nil ? npcBranch : nil
+         let genericRules = [playerRule, socialRule, worldRule, talentRule].compactMap { $0 }
+-        let headline = genericRules.first?.headline ?? (core ?? learned)?.headline ?? effectiveNPCBranch?.headline ?? action.name
+-        let narratives = partnerBranches.map(\.narrative)
+-            + (effectiveNPCBranch.map { [$0.narrative] } ?? [])
+-            + genericRules.map(\.narrative)
++        let authoredHeadline = genericRules.first?.headline ?? (core ?? learned)?.headline ?? effectiveNPCBranch?.headline ?? action.name
++        // Independent partner and NPC pathways can both be relevant. Do not
++        // attach a partner-specific headline to a different named contact.
++        let partnerContributes = selectedPartnerRule != nil || !partnerBranches.isEmpty
++        let headline = partnerContributes && npc != nil ? action.name : authoredHeadline
++        let partnerNarratives: [String] = partnerBranches.map { branch in
++            if npc != nil, let partner { return "\(partner.name) (partner): \(branch.narrative)" }
++            return branch.narrative
++        }
++        let npcNarratives: [String] = effectiveNPCBranch.map { branch -> [String] in
++            if partnerContributes, let npc { return ["\(npc.name) (\(npc.role.title.lowercased())): \(branch.narrative)"] }
++            return [branch.narrative]
++        } ?? []
++        let ruleNarratives: [String] = genericRules.map { rule in
++            if npc != nil, rule.id == selectedPartnerRule?.id, let partner {
++                return "\(partner.name) (partner): \(rule.narrative)"
++            }
++            if partnerContributes, rule.id == selectedNPCRule?.id, let npc {
++                return "\(npc.name) (\(npc.role.title.lowercased())): \(rule.narrative)"
++            }
++            return rule.narrative
++        }
++        let narratives = partnerNarratives + npcNarratives + ruleNarratives
+         let contexts = partnerBranches.map { $0.requiredFlags.map(\.title).joined(separator: " + ") }
+             + (effectiveNPCBranch.map { [$0.requiredFlags.map(\.title).joined(separator: " + ")] } ?? [])
+             + genericRules.map { "\($0.channel.title): \($0.cause.isEmpty ? $0.previewHint : $0.cause)" }
+@@ -136,7 +155,9 @@
+             npcRapportDelta: (effectiveNPCBranch?.rapportDelta ?? 0) + (selectedNPCRule?.rapportDelta ?? 0)
+                 + (target != nil && action.id == .addressJealousy ? 3 : 0)
+                 + ((target != nil && (action.id == .reachOut || action.id == .seeFriends)) ? 2 : 0),
+-            reactionRules: genericRules
++            reactionRules: genericRules,
++            partnerName: partner?.name,
++            npcReaction: selectedNPCRule?.narrative ?? effectiveNPCBranch?.narrative
+         )
+     }
+ 
+diff --git a/OneLife/PersistentSituations.swift b/OneLife/PersistentSituations.swift
+--- a/OneLife/PersistentSituations.swift
++++ b/OneLife/PersistentSituations.swift
+@@ -1448,7 +1448,7 @@
+             bond: (state.partner?.bond ?? 0) - (before.partner?.bond ?? 0),
+             resentment: (state.partner?.resentment ?? 0) - (before.partner?.resentment ?? 0)
+         )
+-        let narrative = InstantNarrativeSystem.resolve(action: action, social: socialResolution, deltas: deltas, state: state)
++        let narrative = InstantNarrativeSystem.resolve(action: action, social: socialResolution, deltas: deltas, before: before, state: state)
+         let combinedReactionNote = ([narrative.reaction] + reactionPass.visibleLines).compactMap { $0 }.joined(separator: " ")
+         let recovery = activeSystems.contains(.recovery) ? HealthSystem.resolveRecoveryIfPossible(state: &state) : nil
+         state.flags.seenInstantHint = true
+@@ -1456,7 +1456,7 @@
+             .compactMap { $0 }
+             .joined(separator: " · ")
+         return InstantActionResolution(
+-            headline: domain.resolution.headline ?? socialResolution.headline,
++            headline: domain.resolution.headline ?? InstantMomentPolicy.headline(for: action.id) ?? socialResolution.headline,
+             detail: ([domain.resolution.detail ?? narrative.detail] + reactionPass.visibleLines).joined(separator: " "),
+             deltas: deltas,
+             reactionNote: combinedReactionNote.isEmpty ? nil : combinedReactionNote,
+diff --git a/OneLifeTests/OneLifeTests.swift b/OneLifeTests/OneLifeTests.swift
+--- a/OneLifeTests/OneLifeTests.swift
++++ b/OneLifeTests/OneLifeTests.swift
+@@ -2343,6 +2343,154 @@
+         let url = URL(fileURLWithPath: NSTemporaryDirectory())
+             .appendingPathComponent("onelife-test-\(UUID().uuidString).json")
+         return LifeSimulator(state: state, store: LifePersistence(saveURL: url))
++    }
++
++    @Test func pilotPreviewReadsEntireStateWithoutMutation() throws {
++        let simulator = isolatedSimulator(state: partneredState(seed: 811))
++        let before = simulator.state
++        for id in [ActionID.seeFriends, .pursueHobby, .reachOut, .study] {
++            let action = DomainActionRegistry.action(for: id)
++            _ = simulator.availability(for: .registered(id))
++            _ = SocialReactivitySystem().preview(action: action, state: simulator.state)
++            _ = TalentSystem.modifiedEffects(for: action, state: simulator.state)
++            _ = TalentSystem.context(for: action, state: simulator.state)
++            _ = simulator.worldPreviewLines(for: action)
++        }
++        #expect(simulator.state == before)
++        #expect(simulator.lastOutcome == nil)
++    }
++
++    @Test func instantGateRejectsReentrantExecution() {
++        var gate = InstantExecutionGate()
++        let first = gate.begin()
++        let reentrant = gate.begin()
++        gate.end()
++        let next = gate.begin()
++        #expect(first)
++        #expect(!reentrant)
++        #expect(next)
++    }
++
++    @Test func dossierCuratesRepeatedActionsWithoutChangingHistory() {
++        let entries = [
++            HistoryEntry(id: 5, age: 20, headline: "A hobby", detail: "New", deltas: DeltaSummary(), actionKey: ActionID.pursueHobby.rawValue),
++            HistoryEntry(id: 4, age: 20, headline: "A hobby", detail: "Old", deltas: DeltaSummary(), actionKey: ActionID.pursueHobby.rawValue),
++            HistoryEntry(id: 3, age: 20, headline: "Graduated", detail: "School", deltas: DeltaSummary()),
++            HistoryEntry(id: 2, age: 19, headline: "A hobby", detail: "Earlier", deltas: DeltaSummary(), actionKey: ActionID.pursueHobby.rawValue)
++        ]
++        #expect(DossierStorySelector.entries(entries).map(\.id) == [5, 3, 2])
++        #expect(entries.count == 4)
++    }
++
++    @Test func pilotNarrativeUsesActualGapAndAvoidsRecentLine() throws {
++        var state = LifeState(name: "Pilot", seed: 802)
++        state.character.age = 20
++        state.lifeStage = LifeStage.stage(for: 20)
++        state.flags.attendsSchool = false
++        state.npcs[.friend] = NPCState(name: "Jamie", role: .friend, importance: .recurring,
++            coreFlags: [.sociable, .dependable], lastInteractionAge: 17)
++        let simulator = isolatedSimulator(state: state)
++        let first = try #require(simulator.execute(.seeFriends))
++        #expect(first.narrative.contains("Jamie"))
++        #expect(first.narrative.contains("3 years"))
++        if simulator.availability(for: .registered(.seeFriends)) == .available {
++            let second = try #require(simulator.execute(.seeFriends))
++            #expect(second.narrative != first.narrative)
++        }
++    }
++
++    @Test func dossierEventCuePreservesKindAndUnknownProvenance() throws {
++        let state = LifeState(name: "Pilot", seed: 801)
++        let authored = PresentedEvent(try #require(LifeEventRegistry.all.first), kind: .yearly)
++        #expect(DossierEventCue.resolve(authored, state: state)?.isStatic == true)
++        #expect(authored.kind == .yearly)
++        let unknown = PresentedEvent(id: "unknown", headline: "Unknown", detail: "", choices: [],
++            yearDeltas: DeltaSummary(), isPartnerEvent: false, kind: .instant)
++        #expect(DossierEventCue.resolve(unknown, state: state) == nil)
++        #expect(unknown.kind == .instant)
++    }
++
++    @Test func reactivePilotActionsResolveOnceAtCurrentAge() throws {
++        var state = LifeState(name: "Pilot", seed: 802)
++        state.character.age = 20
++        state.lifeStage = LifeStage.stage(for: 20)
++        state.flags.attendsSchool = false
++        state.stats.play = 74
++        state.npcs[.friend] = NPCState(name: "Jamie", role: .friend, importance: .recurring,
++            coreFlags: [.sociable, .dependable], lastInteractionAge: 20)
++        let simulator = isolatedSimulator(state: state)
++        let before = simulator.state
++        let action = DomainActionRegistry.action(for: .seeFriends)
++        _ = SocialReactivitySystem().preview(action: action, state: simulator.state)
++        #expect(simulator.state == before)
++        let result = try #require(simulator.execute(.seeFriends))
++        #expect(simulator.state.character.age == 20)
++        #expect(simulator.state.actionUseCount(for: ActionID.seeFriends.rawValue) == 1)
++        #expect(simulator.state.historySequence == before.historySequence + 1)
++        #expect(simulator.state.stats.play - before.stats.play == result.deltas.play)
++        #expect(result.deltas.play > 0)
++        #expect(result.narrative.contains("Jamie"))
++        #expect(!result.narrative.contains("Standing still feels less natural"))
++        #expect(simulator.state.history.first?.detail == result.narrative)
++        #expect(InstantMomentPolicy.usesLightweightBeat(result))
++
++        let hobby = try #require(simulator.execute(.pursueHobby))
++        #expect(simulator.state.character.age == 20)
++        #expect(simulator.state.actionUseCount(for: ActionID.pursueHobby.rawValue) == 1)
++        #expect(hobby.narrative.contains("hobby"))
++        #expect(!hobby.narrative.contains("Standing still feels less natural"))
++        #expect(simulator.state.historySequence == before.historySequence + 2)
++    }
++
++    @Test func reactivePilotReachOutBindsSelectedTeacherNotPartner() throws {
++        var state = partneredState(seed: 804, flags: [.supportive, .loyal])
++        let teacher = NPCState(name: "Dr. Patel", role: .teacher, importance: .pivotal,
++            coreFlags: [.encouraging], lastInteractionAge: state.character.age)
++        state.npcs[.teacher] = teacher
++        let simulator = isolatedSimulator(state: state)
++        // The cast store assigns the stable identity when the NPC is inserted.
++        let storedTeacher = try #require(simulator.state.npcs[.teacher])
++        let target = PersonReference.cast(storedTeacher.memberID)
++        let before = simulator.state
++        let preview = SocialReactivitySystem().preview(action: DomainActionRegistry.action(for: .reachOut),
++            target: target, state: before)
++        #expect(preview.npc?.name == "Dr. Patel")
++        #expect(preview.partnerName == nil)
++        #expect(simulator.state == before)
++        let result = try #require(simulator.execute(.registered(.reachOut, target: target)))
++        #expect(result.headline == "Reached out")
++        #expect(result.narrative.contains("Dr. Patel (teacher)"))
++        #expect(!result.narrative.contains("Morgan"))
++        #expect(simulator.state.partner == before.partner)
++        #expect(simulator.state.character.age == before.character.age)
++    }
++
++    @Test func reactiveMixedTeacherAndPartnerKeepSeparateRoles() throws {
++        var state = partneredState(seed: 805)
++        state.partner?.personality = .neutral
++        state.partner?.personality.current[.drive] = 85
++        state.partner?.personality.refreshEstablishedFlags()
++        state.npcs[.teacher] = NPCState(name: "Dr. Patel", role: .teacher, importance: .pivotal,
++            coreFlags: [.encouraging], lastInteractionAge: state.character.age)
++        let action = DomainActionRegistry.action(for: .study)
++        let preview = SocialReactivitySystem().preview(action: action, state: state)
++        #expect(preview.reactionRules.contains { $0.predicate.role == .partner })
++        #expect(preview.headline == action.name)
++        #expect(preview.partnerName == "Morgan")
++        #expect(preview.npcContext == "Dr. Patel · Teacher")
++        #expect(preview.narrative.contains("Morgan (partner):"))
++    }
++
++    @Test func reactivePilotDoesNotReplaceMajorOrYearlyOutcomes() {
++        let minor = ActionOutcome(headline: "Friends", narrative: "Time together.", deltas: DeltaSummary(play: 4),
++                                  actionKey: ActionID.seeFriends.rawValue)
++        #expect(InstantMomentPolicy.usesLightweightBeat(minor))
++        var major = minor
++        major.severity = .major
++        #expect(!InstantMomentPolicy.usesLightweightBeat(major))
++        var yearly = minor
++        yearly.isYearly = true
++        #expect(!InstantMomentPolicy.usesLightweightBeat(yearly))
+     }
+ 
+     @Test func lifeMomentPresentationStylesUseExistingEventContext() {
+diff --git a/OneLifeUITests/OneLifeUITests.swift b/OneLifeUITests/OneLifeUITests.swift
+--- a/OneLifeUITests/OneLifeUITests.swift
++++ b/OneLifeUITests/OneLifeUITests.swift
+@@ -68,6 +68,120 @@
+         } else {
+             app.swipeDown()
+         }
++    }
++
++    func testReactivePilotPreviewThenOutcomeReturnsToActivities() {
++        let app = XCUIApplication()
++        app.launchArguments = ["-uiTestReset", "-uiTestPostSchool", "-uiTestReduceMotion"]
++        app.launch()
++        XCTAssertTrue(app.buttons["Domain Play"].waitForExistence(timeout: 5))
++        let age = app.buttons["Age"].value as? String
++        XCTAssertEqual(age, "26")
++        app.buttons["Domain Play"].tap()
++        let meter = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@", "Fun, ")).firstMatch
++        XCTAssertTrue(meter.waitForExistence(timeout: 4))
++        let before = meter.label
++        let action = app.buttons["See friends"]
++        let preview = app.switches["Preview actions"]
++        let scroll = app.scrollViews.firstMatch
++        for _ in 0..<6 where !preview.isHittable { scroll.swipeUp() }
++        preview.tap()
++        for _ in 0..<6 where !action.isHittable || action.frame.midY > app.frame.height - 100 { scroll.swipeUp() }
++        action.tap()
++        XCTAssertTrue(app.navigationBars["See friends"].waitForExistence(timeout: 4))
++        app.navigationBars["See friends"].buttons["Done"].tap()
++        XCTAssertTrue(meter.waitForExistence(timeout: 4))
++        XCTAssertEqual(meter.label, before)
++        for _ in 0..<6 where !preview.isHittable { scroll.swipeDown() }
++        preview.tap()
++        for _ in 0..<6 where !action.isHittable || action.frame.midY > app.frame.height - 100 { scroll.swipeUp() }
++        action.doubleTap()
++        let dismiss = app.buttons["Instant outcome Continue"]
++        XCTAssertTrue(dismiss.waitForExistence(timeout: 4))
++        XCTAssertTrue(app.staticTexts["Instant outcome narrative"].exists)
++        dismiss.tap()
++        XCTAssertTrue(app.staticTexts["Domain title"].waitForExistence(timeout: 4))
++        XCTAssertNotEqual(meter.label, before)
++        XCTAssertFalse(dismiss.exists)
++        let afterFriends = meter.label
++        let hobby = app.buttons["Pursue a hobby"]
++        for _ in 0..<6 where !hobby.isHittable || hobby.frame.midY > app.frame.height - 100 { scroll.swipeUp() }
++        hobby.tap()
++        XCTAssertTrue(dismiss.waitForExistence(timeout: 4))
++        XCTAssertTrue(app.staticTexts["Instant outcome narrative"].label.contains("hobby"))
++        dismiss.tap()
++        XCTAssertTrue(meter.waitForExistence(timeout: 4))
++        XCTAssertNotEqual(meter.label, afterFriends)
++        app.buttons["Done"].firstMatch.tap()
++        XCTAssertEqual(app.buttons["Age"].value as? String, age)
++        app.buttons["Age"].tap()
++        XCTAssertTrue(app.navigationBars["Journal"].waitForExistence(timeout: 4))
++        let friendRecord = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@", "Age 26. Time with friends.")).firstMatch
++        let hobbyRecord = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@", "Age 26. Time for a hobby.")).firstMatch
++        XCTAssertTrue(friendRecord.exists)
++        XCTAssertTrue(hobbyRecord.exists)
++        XCTAssertEqual(app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@", "Age 26. Time with friends.")).count, 1)
++    }
++
++    // Dossier-specific regressions; the classic dashboard remains the default.
++    func testDossierSchoolNavigationAndLockedPreview() {
++        let app = XCUIApplication()
++        app.launchArguments = ["-uiTestReset", "-editorialSlice", "-uiTestHighSchoolIdentity"]
++        app.launch()
++        XCTAssertTrue(app.buttons["Domain School"].waitForExistence(timeout: 5))
++        app.buttons["Domain School"].tap()
++        XCTAssertTrue(app.navigationBars["School"].waitForExistence(timeout: 5))
++        XCTAssertTrue(app.buttons["Age Up"].isHittable)
++        let locked = app.buttons["Find your people"]
++        let scroll = app.scrollViews.firstMatch
++        let dockTop = app.buttons["Age Up"].frame.minY
++        for _ in 0..<8 where !locked.exists || locked.frame.maxY > dockTop { scroll.swipeUp() }
++        XCTAssertTrue(locked.exists)
++        XCTAssertLessThan(locked.frame.maxY, dockTop)
++        XCTAssertTrue((locked.value as? String ?? "").contains("Locked"))
++        locked.tap()
++        XCTAssertTrue(app.navigationBars["Find your people"].waitForExistence(timeout: 4))
++        XCTAssertTrue(app.staticTexts["Estimated effects"].exists || app.staticTexts["Estimated effects".uppercased()].exists)
++        app.buttons["Done"].firstMatch.tap()
++        app.buttons["Domain Life"].tap()
++        XCTAssertTrue(app.buttons["Character profile"].waitForExistence(timeout: 3))
++        app.buttons["Domain Cash"].tap()
++        XCTAssertTrue(app.staticTexts["Domain title"].waitForExistence(timeout: 3))
++    }
++
++    func testDossierPostSchoolUsesRealSkillsAndAgeUp() {
++        let app = XCUIApplication()
++        app.launchArguments = ["-uiTestReset", "-editorialSlice", "-uiTestPostSchool", "-uiTestReduceMotion"]
++        app.launch()
++        app.buttons["Domain School"].tap()
++        XCTAssertTrue(app.navigationBars["Skills / Career"].waitForExistence(timeout: 4))
++        let network = app.buttons["Network"]
++        for _ in 0..<12 where !network.isHittable { app.swipeUp() }
++        XCTAssertTrue(network.isHittable)
++        XCTAssertFalse(app.buttons["Study"].exists)
++        network.tap()
++        XCTAssertTrue(app.buttons["Instant outcome Continue"].waitForExistence(timeout: 4))
++        app.buttons["Instant outcome Continue"].tap()
++        let age = app.buttons["Age Up"]
++        XCTAssertTrue(age.isHittable)
++        age.tap()
++        resolvePendingEventIfPresent(app)
++        XCTAssertTrue(age.waitForExistence(timeout: 5))
++        XCTAssertTrue((age.value as? String ?? "").contains("28"))
++    }
++
++    func testDossierCharacterDesignReadOnlyPlaceholder() {
++        let app = XCUIApplication()
++        app.launchArguments = ["-uiTestReset", "-editorialSlice"]
++        app.launch()
++        let placeholder = app.buttons["Character Design Coming Soon"]
++        for _ in 0..<10 where !placeholder.isHittable { app.swipeUp() }
++        XCTAssertTrue(placeholder.isHittable)
++        placeholder.tap()
++        XCTAssertTrue(app.navigationBars["Character Design"].waitForExistence(timeout: 4))
++        XCTAssertTrue(app.staticTexts["Coming soon"].exists)
++        app.buttons["Back"].tap()
++        XCTAssertTrue(app.buttons["Start This Life"].waitForExistence(timeout: 4))
+     }
+ 
+     func testRandomPreviewRerollStartAndIdentityJourney() {

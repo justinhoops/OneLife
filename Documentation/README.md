@@ -24,3 +24,11 @@ This directory is the current documentation root for One Life.
 Historical plans and references that describe the retired pre-core-refactor codebase live in `Archive/2026-pre-core-refactor/`. They are retained for context only and are not implementation authority.
 
 - [Current economy specification](ECONOMY.md) — dollar calibration, accounting, hardship, and v33 save conversion.
+
+## Engineering onboarding
+
+Start with [project overview](PROJECT_OVERVIEW.md), [current state](CURRENT_STATE.md) and [architecture](Architecture.md). Follow [system interactions](SYSTEM_INTERACTIONS.md) for domain seams, [testing](TESTING.md) for commands, and [engineering workflow](ENGINEERING_WORKFLOW.md) for review handoffs.
+
+[Design philosophy](DESIGN_PHILOSOPHY.md), [technical debt](TECHNICAL_DEBT.md), [decision log](DECISION_LOG.md) and [roadmap](ROADMAP.md) provide further context. Claude uses [the audit plan](CLAUDE_AUDIT_PLAN.md) and [root entry point](../CLAUDE.md). Historical notes remain under Working and Archive. Current state and source take precedence over dated status claims.
+
+[Handoff validation](HANDOFF_VALIDATION.md) records the baseline, current gate results and open questions. The previous architecture guide is retained in [the handoff archive](Archive/Handoffs/Architecture-before-2027-01-01.md).

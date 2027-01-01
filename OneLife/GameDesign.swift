@@ -41,16 +41,116 @@ extension EnvironmentValues {
     @Entry var gameBack: (() -> Void)? = nil
 }
 
+/// Runtime only consumes explicitly approved, shipped assets. The manifest
+/// is intentionally absent until the Asset Factory publishes its first export.
+enum PortraitLayerLoader {
+    private struct Catalog: Decodable {
+        let schemaVersion: Int
+        let templateID: String
+        let approvedSourceIDs: [String]
+    }
+
+    private static let approved: Set<String> = {
+        guard let url = Bundle.main.url(forResource: "ApprovedPortraitCatalog", withExtension: "json"),
+              let data = try? Data(contentsOf: url),
+              let catalog = try? JSONDecoder().decode(Catalog.self, from: data),
+              catalog.schemaVersion == 1, catalog.templateID == "face-front-v1" else { return [] }
+        return Set(catalog.approvedSourceIDs)
+    }()
+
+    static func layers(_ appearance: CharacterAppearance, age: Int) -> [UIImage]? {
+        guard !approved.isEmpty else { return nil }
+        let ids = appearance.composition(age: age).orderedSourceIDs
+        guard ids.allSatisfy(approved.contains) else { return nil }
+        let images = ids.compactMap { UIImage(named: "ApprovedPortraits/" + $0) }
+        return images.count == ids.count ? images : nil
+    }
+
+    static func isAvailable(_ appearance: CharacterAppearance, age: Int) -> Bool {
+        layers(appearance, age: age) != nil
+    }
+}
+
 struct PortraitPlaceholder: View {
     var diameter: CGFloat = 56
+    var appearance: CharacterAppearance? = nil
+    var age: Int = 14
     var body: some View {
-        Image(systemName: "person.fill")
-            .font(.system(size: diameter * 0.56, weight: .medium))
-            .foregroundStyle(GamePalette.header)
-            .frame(width: diameter, height: diameter)
-            .background(Color(red: 1, green: 0.86, blue: 0.66), in: Circle())
-            .overlay(Circle().strokeBorder(.white.opacity(0.85), lineWidth: 2))
-            .accessibilityHidden(true)
+        Group {
+            if let appearance, let layers = PortraitLayerLoader.layers(appearance, age: age) {
+                ZStack {
+                    ForEach(Array(layers.enumerated()), id: \.offset) { _, image in
+                        Image(uiImage: image).resizable().scaledToFit()
+                    }
+                }
+            } else {
+                Image(systemName: "person.fill")
+                    .font(.system(size: diameter * 0.56, weight: .medium))
+                    .foregroundStyle(GamePalette.header)
+            }
+        }
+        .frame(width: diameter, height: diameter)
+        .background(Color(red: 1, green: 0.86, blue: 0.66), in: Circle())
+        .clipShape(Circle())
+        .overlay(Circle().strokeBorder(.white.opacity(0.85), lineWidth: 2))
+        .accessibilityHidden(true)
+    }
+}
+
+struct AppearanceTraitSummary: View {
+    let appearance: CharacterAppearance
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            let dna = appearance.dna
+            swatch("Skin tone", title: dna.skin.title, rgb: skinRGB(dna.skin))
+            swatch("Eye color", title: dna.irisColor.title, rgb: irisRGB(dna.irisColor))
+            swatch("Natural hair", title: dna.naturalHairColor.title,
+                   rgb: dna.naturalHairColor == .chestnut ? 0x603B2A : 0x302725)
+            LabeledContent("Face", value: dna.head.title)
+            LabeledContent("Eyes", value: dna.eyes.title)
+            LabeledContent("Brows", value: dna.brows.title)
+            LabeledContent("Nose", value: dna.nose.title)
+            LabeledContent("Lips", value: dna.mouth.title)
+            LabeledContent("Freckles", value: dna.freckles ? "Yes" : "No")
+        }
+        .font(.subheadline)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("Inherited Features")
+    }
+
+    private func swatch(_ label: String, title: String, rgb: UInt32) -> some View {
+        LabeledContent(label) {
+            HStack(spacing: 6) {
+                Circle().fill(Color(red: Double((rgb >> 16) & 255) / 255,
+                                    green: Double((rgb >> 8) & 255) / 255,
+                                    blue: Double(rgb & 255) / 255))
+                    .frame(width: 16, height: 16)
+                    .overlay(Circle().strokeBorder(Color.secondary.opacity(0.5)))
+                    .accessibilityHidden(true)
+                Text(title)
+            }
+        }
+    }
+
+    private func skinRGB(_ tone: PortraitSkin) -> UInt32 {
+        switch tone {
+        case .porcelain: 0xE9B99D
+        case .warm: 0xCC8A61
+        case .bronze: 0xA96742
+        case .umber: 0x805039
+        case .deep: 0x573A30
+        }
+    }
+
+    private func irisRGB(_ tone: PortraitIris) -> UInt32 {
+        switch tone {
+        case .darkBrown: 0x493227
+        case .brown: 0x785237
+        case .hazel: 0x777044
+        case .green: 0x52765D
+        case .blue: 0x52768A
+        }
     }
 }
 
@@ -75,6 +175,8 @@ struct GameMeter: View {
     let title: String
     let value: Int
     var warning = false
+    /// Neutral stats stay teal. The domain accent is reserved for a real warning.
+    var neutral = false
     @Environment(\.gameColor) private var color
     var body: some View {
         VStack(spacing: 6) {
@@ -84,7 +186,7 @@ struct GameMeter: View {
                 Text("\(value)%").bold().monospacedDigit()
             }.font(.caption)
             ProgressView(value: Double(min(100, max(0, value))), total: 100)
-                .tint(warning && value >= 70 ? Color.red : warning ? .orange : color)
+                .tint(warning && value >= 70 ? Color.red : warning ? .orange : (neutral ? DossierTheme.teal : color))
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("\(title), \(value) percent")
@@ -174,6 +276,7 @@ struct GameTabs: View {
 struct CareerSummary: View {
     let state: LifeState
     var workplace = false
+    var showsMetrics = true
     @Environment(\.dynamicTypeSize) private var type
     private var career: CareerState { state.career }
     var body: some View {
@@ -184,15 +287,17 @@ struct CareerSummary: View {
                     Text(career.politics.flatMap { $0.active ? $0.office.title : nil }
                          ?? career.occupation?.title ?? career.rankTitle).font(.headline)
                     if workplace { Text(career.workplace.employer.title).font(.subheadline) }
-                    Text("\(MoneyText.exact(career.annualIncome))/yr · \(career.tenure) years")
+                    Text("\(MoneyText.exact(EconomyCalculator.projectedPay(state)))/yr · \(career.tenure) years")
                         .font(.subheadline).foregroundStyle(.secondary)
                 }
                 Spacer(minLength: 0)
             }
-            let layout = type.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 12)) : AnyLayout(HStackLayout(spacing: 20))
-            layout {
-                GameMeter(title: workplace ? "Security" : "Performance", value: workplace ? career.security : career.performance)
-                GameMeter(title: "Burnout", value: career.burnout, warning: true)
+            if showsMetrics {
+                let layout = type.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 12)) : AnyLayout(HStackLayout(spacing: 20))
+                layout {
+                    GameMeter(title: workplace ? "Security" : "Performance", value: workplace ? career.security : career.performance)
+                    GameMeter(title: "Burnout", value: career.burnout, warning: true)
+                }
             }
         }.padding(14).gameWash()
     }
@@ -265,17 +370,24 @@ enum DossierTheme {
                            blue: CGFloat(hex & 255) / 255, alpha: 1)
         })
     }
-    static let paper = adaptive(0xF5F0E7, 0x242722)
-    static let surface = adaptive(0xFFFCF6, 0x30352F)
+    static let paper = adaptive(0xF5F0E7, 0x141816)
+    static let surface = adaptive(0xFFFCF6, 0x2A312E)
     static let ink = adaptive(0x222824, 0xF5F0E7)
     static let muted = adaptive(0x555C54, 0xC3C9C0)
-    static let line = adaptive(0xD9D1C3, 0x626B62)
+    static let line = adaptive(0xD9D1C3, 0x8E9890)
     static let teal = adaptive(0x23685F, 0xA5D6C7)
     static let tealWash = adaptive(0xDCEAE3, 0x354B43)
     static let rust = adaptive(0xA0442F, 0xFFB5A1)
     static let attention = adaptive(0x80551B, 0xF0C478)
     static let ageUp = Color(red: 35/255, green: 104/255, blue: 95/255)
-    static let dark = Color(red: 37/255, green: 45/255, blue: 41/255)
+    // Brand colors are separate from semantic green/teal and warning red.
+    static let brandAccent = adaptive(0x795419, 0xE9C574)
+    static let brandWash = adaptive(0xF3E8CF, 0x3C3528)
+    static let brandGold = Color(red: 233/255, green: 197/255, blue: 116/255)
+    static let dark = adaptive(0x14243D, 0x0D192C)
+    /// Life profile. Light mode keeps the dark header fill. Dark mode lifts it
+    /// off the page so the card does not disappear into the paper.
+    static let profile = adaptive(0x14243D, 0x26354D)
     static let onDark = Color(red: 249/255, green: 245/255, blue: 236/255)
     static let spacing: CGFloat = 12
     static let radius: CGFloat = 14
@@ -292,6 +404,156 @@ enum DossierTheme {
 extension EnvironmentValues {
     @Entry var dossierStyle: Bool = false
 }
+
+private struct DossierDockClearance: ViewModifier {
+    @Environment(\.dossierStyle) private var dossier
+
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        if dossier {
+            // The dock is a layout sibling, not an overlay. The scroll view's
+            // container already represents the area above it.
+            content.modifier(DossierScrollIndicator())
+        } else {
+            content
+        }
+    }
+}
+
+/// The indicator measures its own scroll view, independent of simulation state.
+struct DossierScrollProgress: Equatable {
+    let visibleFraction: CGFloat
+    let position: CGFloat
+
+    init(contentHeight: CGFloat, containerHeight: CGFloat, topInset: CGFloat = 0,
+         bottomInset: CGFloat = 0, offset: CGFloat = 0) {
+        let viewport = max(0, containerHeight - topInset - bottomInset)
+        let travel = contentHeight - viewport
+        guard viewport > 0, travel > 1 else {
+            visibleFraction = 1
+            position = 0
+            return
+        }
+        visibleFraction = min(1, viewport / contentHeight)
+        position = min(1, max(0, (offset + topInset) / travel))
+    }
+
+    var isScrollable: Bool { visibleFraction < 1 }
+
+    func thumbHeight(in trackHeight: CGFloat) -> CGFloat {
+        min(trackHeight, max(18, trackHeight * visibleFraction))
+    }
+
+    func thumbOffset(in trackHeight: CGFloat) -> CGFloat {
+        (trackHeight - thumbHeight(in: trackHeight)) * position
+    }
+}
+
+private struct DossierScrollIndicator: ViewModifier {
+    @Environment(\.colorSchemeContrast) private var contrast
+    @State private var progress = DossierScrollProgress(contentHeight: 0, containerHeight: 0)
+    @State private var scrolling = false
+
+    func body(content: Content) -> some View {
+        content
+            .scrollIndicators(.hidden, axes: .vertical)
+            .onScrollGeometryChange(for: DossierScrollProgress.self) { geometry in
+                DossierScrollProgress(contentHeight: geometry.contentSize.height,
+                                      containerHeight: geometry.containerSize.height,
+                                      topInset: geometry.contentInsets.top,
+                                      bottomInset: geometry.contentInsets.bottom,
+                                      offset: geometry.contentOffset.y)
+            } action: { _, value in
+                progress = value
+            }
+            .onScrollPhaseChange { _, phase in
+                scrolling = phase.isScrolling
+            }
+            .overlay(alignment: .trailing) {
+                if progress.isScrollable {
+                    GeometryReader { geometry in
+                        let height = geometry.size.height
+                        if height > 0 {
+                            ZStack(alignment: .top) {
+                                Capsule().fill(DossierTheme.muted.opacity(contrast == .increased ? 0.26 : 0.14))
+                                Capsule()
+                                    .fill(DossierTheme.muted.opacity(scrolling || contrast == .increased ? 0.9 : 0.58))
+                                    .frame(height: progress.thumbHeight(in: height))
+                                    .offset(y: progress.thumbOffset(in: height))
+                            }
+                        }
+                    }
+                    .frame(width: contrast == .increased ? 3 : 2)
+                    .padding(.trailing, 4)
+                    .padding(.top, 6)
+                    .padding(.bottom, 6)
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+                }
+            }
+            #if DEBUG
+            .overlay(alignment: .topTrailing) {
+                if ProcessInfo.processInfo.arguments.contains("-uiTestScrollDiagnostics") {
+                    Text("Scroll progress")
+                        .font(.system(size: 1))
+                        .frame(width: 1, height: 1)
+                        .opacity(0.01)
+                        .accessibilityIdentifier("Scroll progress")
+                        .accessibilityLabel("Scroll progress")
+                        .accessibilityValue("\(Int((progress.position * 100).rounded()))")
+                        .allowsHitTesting(false)
+                }
+            }
+            #endif
+    }
+}
+
+extension View {
+    func clearsDossierDock() -> some View {
+        modifier(DossierDockClearance())
+    }
+}
+
+/// The directory is a small, bounded list. Measure every tile at its real
+/// column width so all two-column cards fill the same height without clipping
+/// wrapped text. Accessibility sizes keep one naturally sized tile per row.
+struct ActivityDirectoryLayout: Layout {
+    let columns: Int
+    let spacing: CGFloat
+
+    private func dimensions(width: CGFloat, subviews: Subviews) -> (cellWidth: CGFloat, rowHeights: [CGFloat]) {
+        let count = max(1, columns)
+        let cellWidth = max(0, (width - spacing * CGFloat(count - 1)) / CGFloat(count))
+        let heights = subviews.map { $0.sizeThatFits(ProposedViewSize(width: cellWidth, height: nil)).height }
+        if count == 1 { return (cellWidth, heights) }
+        let rowCount = (heights.count + count - 1) / count
+        return (cellWidth, Array(repeating: heights.max() ?? 0, count: rowCount))
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let count = max(1, columns)
+        let width = proposal.width.flatMap { $0.isFinite ? $0 : nil }
+            ?? ((subviews.map { $0.sizeThatFits(.unspecified).width }.max() ?? 0) * CGFloat(count)
+                + spacing * CGFloat(count - 1))
+        let rows = dimensions(width: width, subviews: subviews).rowHeights
+        return CGSize(width: width, height: rows.reduce(0, +) + spacing * CGFloat(max(0, rows.count - 1)))
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let count = max(1, columns)
+        let (cellWidth, rowHeights) = dimensions(width: bounds.width, subviews: subviews)
+        var y = bounds.minY
+        for (index, subview) in subviews.enumerated() {
+            let row = index / count
+            let column = index % count
+            let x = bounds.minX + CGFloat(column) * (cellWidth + spacing)
+            subview.place(at: CGPoint(x: x, y: y), anchor: .topLeading,
+                          proposal: ProposedViewSize(width: cellWidth, height: rowHeights[row]))
+            if column == count - 1 { y += rowHeights[row] + spacing }
+        }
+    }
+}
+
 struct DossierSurface: ViewModifier {
     var emphasized = false
     func body(content: Content) -> some View {
@@ -345,8 +607,8 @@ enum DossierOverview {
             let monthly = EconomyCalculator.forecast(state).detail.expectedNet / 12
             return [
                 .init(title: "Cash", value: MoneyText.compact(state.cash)),
-                .init(title: "Monthly net", value: "\(monthly > 0 ? "+" : "")\(MoneyText.compact(monthly))"),
-                .init(title: "Debt", value: MoneyText.compact(state.totalDebt))
+                .init(title: "Monthly net", value: "\(monthly > 0 ? "+" : "")\(MoneyText.exact(monthly))"),
+                .init(title: "Debt", value: MoneyText.exact(state.totalDebt))
             ]
         case .health:
             return [
@@ -397,30 +659,345 @@ enum DossierOverview {
     }
 }
 
+/// Presentation policy: show actionable pressures, not ordinary life stages or
+/// duplicate measurements. All scores are read from the domain's existing state.
+enum DossierConditions {
+    static func visible(for domain: Domain, state: LifeState, pressures: [DomainPressure]) -> [DomainPressure] {
+        var items = pressures.filter { pressure in
+            guard pressure.level != .low else { return false }
+            switch domain {
+            case .school:
+                return !["credential", "credits", "tuition"].contains(pressure.id)
+                    && !(state.job.tier == .retired && pressure.id == "focus")
+            case .cash:
+                return !["workload", "job"].contains(pressure.id)
+            case .love:
+                return pressure.id != "single"
+            case .health:
+                return pressure.id != "looks"
+            case .play:
+                return true
+            }
+        }
+        if domain == .school, !state.flags.attendsSchool, !state.education.college.isEnrolled,
+           !state.education.recovery.isActive, state.job.tier.isEmployed {
+            let load = max(state.career.workload, state.career.burnout)
+            if load >= 45 {
+                let burnout = state.career.burnout >= state.career.workload
+                items.append(.init(id: "career-strain", label: burnout ? "Burnout" : "Workload",
+                    symbol: burnout ? "flame" : "calendar.badge.clock", level: load >= 65 ? .high : .medium,
+                    detail: burnout ? "Work is wearing you down." : "Your job is taking a lot of your time."))
+            }
+        }
+        if domain == .school, !state.flags.attendsSchool, !state.education.college.isEnrolled,
+           !state.education.recovery.isActive, state.career.level == .unemployed, state.job.tier != .retired {
+            items.append(.init(id: "job-search", label: "Looking for work", symbol: "briefcase",
+                level: state.career.unemploymentDuration >= 2 ? .high : .medium,
+                detail: "Finding work can restore a steady income."))
+        }
+        if domain == .school, state.flags.attendsSchool, !state.education.college.isEnrolled {
+            let standing = state.education.academicStanding
+            if standing < 60 {
+                items.append(.init(id: "school-standing", label: "Academic standing", symbol: "book",
+                    level: standing < 45 ? .high : .medium,
+                    detail: "Your grades could limit future options."))
+            }
+        }
+        if domain == .school, state.flags.attendsSchool, !state.education.college.isEnrolled,
+           state.education.schoolBelonging < 45 {
+            items.append(.init(id: "school-belonging", label: "School belonging", symbol: "person.2",
+                level: state.education.schoolBelonging < 30 ? .high : .medium,
+                detail: "Finding your place at school is becoming difficult."))
+        }
+        if domain == .cash, state.finance.financialStress >= 35 {
+            items.append(.init(id: "debt-stress", label: "Financial pressure", symbol: "exclamationmark.circle",
+                level: state.finance.financialStress >= 65 ? .high : .medium,
+                detail: "Financial obligations are creating strain."))
+        }
+        if domain == .health {
+            for condition in state.health.conditions where condition.status == .active {
+                items.append(.init(id: "condition-\(condition.kind.rawValue)", label: condition.kind.title,
+                    symbol: "cross.case", level: condition.severity >= 65 ? .high : .medium,
+                    detail: "Active condition · severity \(condition.severity) · managed \(condition.management)"))
+            }
+        }
+        var seen = Set<String>()
+        return items.sorted { $0.level == $1.level ? $0.id < $1.id : $0.level > $1.level }
+            .filter { seen.insert($0.id).inserted }
+            .map { clarified($0, in: domain, state: state) }
+    }
+
+    /// Translate a pressure into a player-facing concern. Keep its stable ID,
+    /// severity, symbol, and response routing; this is presentation only.
+    private static func clarified(_ pressure: DomainPressure, in domain: Domain, state: LifeState) -> DomainPressure {
+        let copy: (String, String)
+        switch (domain, pressure.id) {
+        case (.school, "focus") where state.flags.attendsSchool:
+            copy = ("Academic pressure", "Smarts \(state.stats.school)%. Study and school support can help you improve.")
+        case (.school, "focus"):
+            copy = ("Skill gap", "Smarts \(state.stats.school)%. Training can improve your career prospects.")
+        case (.school, "energy"), (.play, "health"):
+            copy = ("Recovery needs", "Health \(state.stats.health)%. Rest and lower-effort activities can help recovery.")
+        case (.school, "standing"), (.school, "school-standing"):
+            copy = ("Academic standing risk", pressure.detail)
+        case (.school, "school-belonging"):
+            copy = ("Difficulty fitting in", pressure.detail)
+        case (.cash, "runway"):
+            copy = ("Limited cash reserves", pressure.detail)
+        case (.cash, "burn"):
+            copy = ("Living cost pressure", pressure.detail)
+        case (.love, "bond"):
+            copy = ("Relationship strain", pressure.detail)
+        case (.love, "tension"):
+            copy = ("Relationship tension", pressure.detail)
+        case (.love, "attention"):
+            copy = ("Need for time together", pressure.detail)
+        case (.love, "connection"):
+            copy = ("Need for connection", pressure.detail)
+        case (.love, "energy"):
+            copy = ("Social fatigue", "Fun \(state.stats.play)%. Low energy can make social plans harder.")
+        case (.play, "joy"):
+            copy = ("Need for recreation", "Fun \(state.stats.play)%. Leisure can help restore enjoyment.")
+        case (.play, "balance"):
+            copy = ("Life balance strain", pressure.detail)
+        case (.health, "mortality"):
+            copy = ("Health risk", pressure.detail)
+        case (.health, "body"):
+            copy = ("Health strain", "Health \(state.stats.health)%. Rest or care may help stabilize your health.")
+        case (.health, "cash"):
+            copy = ("Care affordability", pressure.detail)
+        default:
+            return pressure
+        }
+        return .init(id: pressure.id, label: copy.0, symbol: pressure.symbol,
+                     level: pressure.level, detail: copy.1)
+    }
+
+    /// Only actions genuinely related to the condition belong in its detail.
+    static func responseIDs(for pressure: DomainPressure, in domain: Domain) -> [ActionID] {
+        switch (domain, pressure.id) {
+        case (.school, "focus"), (.school, "school-standing"), (.school, "standing"): [.study, .attendClass, .focusGrades, .skillCourse]
+        case (.school, "energy"): [.balanceSportsAndSchool, .rest]
+        case (.school, "school-belonging"): [.findYourPeople, .joinClub, .commitActivity]
+        case (.school, "job-search"): [.jobSearch, .networkContacts, .applyForBetterWork]
+        case (.school, "career-strain"), (.cash, "workload"): [.protectBoundaries, .takeCareerLeave, .requestFlexibleSchedule]
+        case (.cash, "runway"), (.cash, "burn"), (.cash, "debt-stress"): [.budget, .negotiateDebt, .payDebt, .workShift]
+        case (.love, "bond"), (.love, "tension"), (.love, "attention"): [.repairConflict, .familyDinner, .planLowPressureNight]
+        case (.love, "connection"), (.love, "energy"): [.reachOut, .seeFriends]
+        case (.play, "joy"): [.pursueHobby, .readForPleasure, .quietNight]
+        case (.play, "balance"), (.play, "health"): [.quietNight, .rest, .goWalking]
+        case (.health, "cash"): [.budget]
+        case (.health, "mortality"), (.health, "body"): [.seekCare, .manageCondition, .rest]
+        case (.health, _) where pressure.id.hasPrefix("condition-"): [.manageCondition, .seekCare, .rest]
+        default: []
+        }
+    }
+
+    static func prioritized(_ suggestions: [ActionSuggestion], for pressures: [DomainPressure], domain: Domain) -> [ActionSuggestion] {
+        let matching = suggestions.filter { suggestion in pressures.contains { matches(suggestion, pressure: $0, domain: domain) } }
+        let keys = Set(matching.map(\.id))
+        return matching + suggestions.filter { !keys.contains($0.id) }
+    }
+
+    static func matches(_ suggestion: ActionSuggestion, pressure: DomainPressure, domain: Domain) -> Bool {
+        if case .registered(let id, _) = suggestion.request {
+            return responseIDs(for: pressure, in: domain).contains(id)
+        }
+        switch (domain, pressure.id, suggestion.request) {
+        case (.school, "focus", .contextual(.teacherHelp, _)),
+             (.school, "school-standing", .contextual(.teacherHelp, _)),
+             (.cash, "runway", .contextual(.hardshipExtension, _)),
+             (.cash, "debt-stress", .contextual(.hardshipExtension, _)),
+             (.cash, "burn", .contextual(.hardshipExtension, _)),
+             (.love, "bond", .contextual(.makeAmends, _)),
+             (.love, "tension", .contextual(.makeAmends, _)),
+             (.love, "attention", .contextual(.makeAmends, _)),
+             (.health, "body", .contextual(.adjustCarePlan, _)):
+            return true
+        case (.health, _, .contextual(.adjustCarePlan, _)):
+            return pressure.id.hasPrefix("condition-")
+        default: return false
+        }
+    }
+}
+
+/// A receipt-backed delta only appears for metrics actually present in the
+/// committed snapshot; never infer changes to career or education sub-stats.
+enum DossierMetricChange {
+    static func value(for title: String, receipt: CommittedActionFeedback?) -> Int {
+        guard let receipt else { return 0 }
+        switch title {
+        case "Smarts": return receipt.deltas.school
+        case "Cash": return receipt.deltas.cash
+        case "Connection": return receipt.deltas.love
+        case "Fun": return receipt.deltas.play
+        case "Happiness": return receipt.after.stats.happy - receipt.before.stats.happy
+        case "Health": return receipt.deltas.health
+        default: return 0
+        }
+    }
+}
+
+struct DossierConditionRows: View {
+    let pressures: [DomainPressure]
+    let onSelect: (DomainPressure) -> Void
+    @State private var expanded = false
+    @Environment(\.dynamicTypeSize) private var type
+
+    var body: some View {
+        if let first = pressures.first {
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Current conditions")
+                    .font(DossierTheme.heading)
+                    .accessibilityAddTraits(.isHeader)
+                if expanded && pressures.count > 1 {
+                    ForEach(pressures) { pressure in
+                        conditionRow(pressure, showsDetail: true)
+                    }
+                    expansionButton
+                } else {
+                    // One relevant condition, with additional conditions only
+                    // on request. Keep both targets large at accessibility sizes.
+                    let layout = type.isAccessibilitySize
+                        ? AnyLayout(VStackLayout(alignment: .leading, spacing: 2))
+                        : AnyLayout(HStackLayout(alignment: .center, spacing: 8))
+                    layout {
+                        conditionRow(first, showsDetail: false)
+                            .layoutPriority(1)
+                        if pressures.count > 1 { expansionButton }
+                    }
+                }
+            }
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("Pressures Row")
+            .onChange(of: pressures.count) { _, count in
+                if count <= 1 { expanded = false }
+            }
+        }
+    }
+
+    private var expansionButton: some View {
+        Button { expanded.toggle() } label: {
+            Label(expanded ? "Show fewer" : "All \(pressures.count)", systemImage: expanded ? "chevron.up" : "chevron.down")
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(DossierTheme.brandAccent)
+                .fixedSize(horizontal: true, vertical: false)
+                .frame(minWidth: DossierTheme.target, minHeight: DossierTheme.target)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("Condition expansion")
+        .accessibilityLabel(expanded ? "Show fewer conditions" : "See all \(pressures.count) conditions")
+        .accessibilityValue(expanded ? "Expanded" : "Collapsed")
+    }
+
+    private func conditionRow(_ pressure: DomainPressure, showsDetail: Bool) -> some View {
+        Button { onSelect(pressure) } label: {
+            HStack(alignment: .center, spacing: 8) {
+                Image(systemName: pressure.symbol)
+                    .foregroundStyle(pressure.level == .high ? DossierTheme.rust : DossierTheme.attention)
+                    .frame(width: 22)
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("\(pressure.label) · \(pressure.level.title)")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(pressure.level == .high ? DossierTheme.rust : DossierTheme.attention)
+                        .fixedSize(horizontal: false, vertical: true)
+                    if showsDetail {
+                        Text(pressure.detail).font(.caption).foregroundStyle(DossierTheme.muted)
+                    }
+                }
+                Spacer(minLength: 2)
+                Image(systemName: "chevron.right").font(.caption.weight(.semibold))
+                    .foregroundStyle(DossierTheme.muted).accessibilityHidden(true)
+            }
+            .frame(minHeight: DossierTheme.target)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("Pressure \(pressure.id)")
+        .accessibilityLabel("\(pressure.label) · \(pressure.level.title)")
+        .accessibilityHint("\(pressure.detail) Opens condition details and response options")
+    }
+}
+
 struct DossierOverviewStrip: View {
     let metrics: [DossierOverviewMetric]
+    var pressures: [DomainPressure] = []
+    var cashAmount: Int? = nil
+    var promotionOpportunity: (() -> Void)? = nil
+    var feedback: CommittedActionFeedback? = nil
+    var onCondition: (DomainPressure) -> Void = { _ in }
     @Environment(\.dynamicTypeSize) private var type
 
     var body: some View {
         let layout = type.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8)) : AnyLayout(HStackLayout(alignment: .top, spacing: 10))
         VStack(alignment: .leading, spacing: 8) {
             Text("At a glance").font(DossierTheme.heading).accessibilityAddTraits(.isHeader)
+            if cashAmount != nil, let cash = metrics.first(where: { $0.title == "Cash" }) {
+                metricView(cash)
+            }
             layout {
-                ForEach(metrics) { metric in
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(metric.title).font(.caption).foregroundStyle(DossierTheme.muted)
-                        Text(metric.value).font(.headline.monospacedDigit())
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .accessibilityElement(children: .combine)
-                    .accessibilityIdentifier("Overview \(metric.title)")
+                ForEach(metrics.filter { cashAmount == nil || $0.title != "Cash" }) { metric in
+                    metricView(metric)
                 }
+            }
+            if !pressures.isEmpty {
+                Divider()
+                DossierConditionRows(pressures: pressures, onSelect: onCondition)
+            }
+            if let promotionOpportunity {
+                Divider()
+                Button(action: promotionOpportunity) {
+                    HStack(spacing: 9) {
+                        Image(systemName: "arrow.up.right.circle").foregroundStyle(DossierTheme.teal)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Promotion opportunity").font(.subheadline.weight(.semibold)).foregroundStyle(DossierTheme.teal)
+                            Text("Your record meets the current requirements.").font(.caption).foregroundStyle(DossierTheme.muted)
+                        }
+                        Spacer(minLength: 4)
+                        Image(systemName: "chevron.right").font(.caption).foregroundStyle(DossierTheme.muted)
+                    }
+                    .frame(minHeight: DossierTheme.target)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("Promotion opportunity")
             }
         }
         .dossierSurface()
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("Domain overview")
     }
+
+    private func metricView(_ metric: DossierOverviewMetric) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(metric.title).font(.caption).foregroundStyle(DossierTheme.muted)
+            if metric.title == "Cash", let cashAmount {
+                CashCountingText(amount: cashAmount)
+                    .font(.title2.bold())
+                    .foregroundStyle(cashAmount < 0 ? DossierTheme.rust : DossierTheme.ink)
+                    .accessibilityIdentifier("Money cash balance")
+            } else {
+                Text(metric.value).font(.headline.monospacedDigit())
+                    .foregroundStyle(metric.title == "Monthly net" && metric.value.hasPrefix("-") ? DossierTheme.rust :
+                                     metric.title == "Monthly net" && metric.value.hasPrefix("+") ? DossierTheme.teal : DossierTheme.ink)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            let change = DossierMetricChange.value(for: metric.title, receipt: feedback)
+            if change != 0 {
+                Text(metric.title == "Cash" ? "\(change > 0 ? "+" : "")\(MoneyText.compact(change))" : "\(change > 0 ? "+" : "")\(change)")
+                    .font(.caption2.weight(.semibold).monospacedDigit())
+                    .foregroundStyle(change > 0 ? DossierTheme.teal : DossierTheme.rust)
+                    .accessibilityLabel("Recent change \(change)")
+                    .accessibilityIdentifier("Recent change \(metric.title)")
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: metric.title == "Cash" ? .contain : .combine)
+        .accessibilityIdentifier("Overview \(metric.title)")
+    }
+
 }
 
 /// Five destinations are real entry points. At large type sizes labels remain
@@ -431,6 +1008,7 @@ struct DossierDock: View {
     let home: () -> Void
     let choose: (Domain) -> Void
     var schoolTitle: String? = nil
+    var attentionDomains: Set<Domain> = []
     @Environment(\.dynamicTypeSize) private var type
     var body: some View {
         ViewThatFits(in: .horizontal) {
@@ -447,31 +1025,46 @@ struct DossierDock: View {
         .accessibilityElement(children: .contain)
     }
     @ViewBuilder private var tabs: some View {
+        // Life is the central destination; Money takes its previous slot.
+        domainTab(.cash)
+        domainTab(.school)
         tab("Life", symbol: "book.closed", active: selected == nil, id: "Domain Life", action: home)
-        ForEach(Domain.primaryTabs) { domain in
-            tab(domain == .school ? (schoolTitle ?? domain.displayTitle(attendsSchool: enrolled)) : domain.displayTitle(attendsSchool: enrolled),
-                symbol: DossierTheme.symbol(for: domain, enrolled: enrolled),
-                active: selected == domain, id: "Domain \(domain.title)") { choose(domain) }
-        }
+        domainTab(.love)
+        domainTab(.play)
     }
-    private func tab(_ label: String, symbol: String, active: Bool, id: String,
+
+    private func domainTab(_ domain: Domain) -> some View {
+        tab(domain == .school ? (schoolTitle ?? domain.displayTitle(attendsSchool: enrolled)) : domain.displayTitle(attendsSchool: enrolled),
+            symbol: DossierTheme.symbol(for: domain, enrolled: enrolled),
+            active: selected == domain, id: "Domain \(domain.title)", needsAttention: attentionDomains.contains(domain)) { choose(domain) }
+    }
+
+    private func tab(_ label: String, symbol: String, active: Bool, id: String, needsAttention: Bool = false,
                      action: @escaping () -> Void) -> some View {
         Button(action: action) {
             VStack(spacing: 3) {
-                Image(systemName: symbol).font(.body.weight(.semibold)).accessibilityHidden(true)
+                Image(systemName: symbol).font(.body.weight(.semibold))
+                    .overlay(alignment: .topTrailing) {
+                        if needsAttention {
+                            Circle().fill(DossierTheme.rust).frame(width: 5, height: 5)
+                                .offset(x: 4, y: -2)
+                        }
+                    }
+                    .accessibilityHidden(true)
                 Text(label).font(.caption.weight(.semibold)).fixedSize(horizontal: true, vertical: false)
             }
             .padding(.horizontal, 4)
             .frame(minWidth: DossierTheme.target, minHeight: DossierTheme.target)
             .frame(maxWidth: .infinity)
-            .foregroundStyle(active ? DossierTheme.teal : DossierTheme.ink)
-            .background(active ? DossierTheme.tealWash : .clear, in: RoundedRectangle(cornerRadius: 20))
+            .foregroundStyle(active ? DossierTheme.brandAccent : DossierTheme.ink)
+            .background(active ? DossierTheme.brandWash : .clear, in: RoundedRectangle(cornerRadius: 20))
             .overlay(RoundedRectangle(cornerRadius: 20)
-                .strokeBorder(active ? DossierTheme.teal : .clear, lineWidth: 1))
+                .strokeBorder(active ? DossierTheme.brandAccent : .clear, lineWidth: 1))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .accessibilityLabel(label)
+        .accessibilityValue(needsAttention ? "Needs attention" : "")
         .accessibilityIdentifier(id)
         .accessibilityAddTraits(active ? .isSelected : [])
     }
@@ -499,6 +1092,8 @@ struct DossierPersonVisual: Identifiable, Equatable {
     let bond: Int
     let status: String
     let tone: DossierRelationshipTone
+    var appearance: CharacterAppearance? = nil
+    var portraitAge = 14
 
     var id: PersonReference { reference }
     var key: String {
@@ -533,8 +1128,10 @@ struct DossierPersonVisual: Identifiable, Equatable {
         }
     }
 
-    init(contact: FamilyContact) {
-        reference = .family(contact.id); name = contact.name; role = contact.role.rawValue.capitalized
+    init(contact: FamilyContact, currentAge: Int = 14) {
+        appearance = contact.appearance
+        portraitAge = (contact.startingMember?.ageAtStart ?? 14) + max(0, currentAge - 14)
+        reference = .family(contact.id); name = contact.name; role = contact.relationshipTitle
         bond = contact.bond; status = contact.stance.rawValue.capitalized
         tone = switch contact.stance {
         case .warm: .positive
@@ -554,7 +1151,7 @@ struct DossierPersonVisual: Identifiable, Equatable {
         let people = state.npcs.all
         var result = state.partner.map { [Self(partner: $0)] } ?? []
         result.append(contentsOf: people.filter { $0.activity != .dormant }.map { Self(npc: $0) })
-        result.append(contentsOf: state.family.contacts.map { Self(contact: $0) })
+        result.append(contentsOf: state.family.contacts.map { Self(contact: $0, currentAge: state.character.age) })
         result.append(contentsOf: state.family.children.filter { !$0.dependent }.map { Self(child: $0) })
         result.append(contentsOf: people.filter { $0.activity == .dormant }.map { Self(npc: $0) })
         return result
@@ -570,9 +1167,14 @@ struct DossierBondPortrait: View {
         ZStack {
             Circle().fill(DossierTheme.tealWash)
                 .padding(6)
-            Image(systemName: "person.crop.circle.fill")
-                .font(.system(size: diameter * 0.62, weight: .regular))
-                .foregroundStyle(DossierTheme.ink.opacity(0.78))
+            if let appearance = person.appearance,
+               PortraitLayerLoader.isAvailable(appearance, age: person.portraitAge) {
+                PortraitPlaceholder(diameter: diameter - 12, appearance: appearance, age: person.portraitAge)
+            } else {
+                Image(systemName: "person.crop.circle.fill")
+                    .font(.system(size: diameter * 0.62, weight: .regular))
+                    .foregroundStyle(DossierTheme.ink.opacity(0.78))
+            }
             Circle().strokeBorder(DossierTheme.line, lineWidth: 4)
             Circle().trim(from: 0, to: CGFloat(min(100, max(0, person.bond))) / 100)
                 .stroke(person.tone.color, style: StrokeStyle(lineWidth: 4, lineCap: .round))
@@ -619,6 +1221,11 @@ struct DossierPersonFocusTile: View {
 }
 
 enum DossierActionVisual {
+    static func trailingSymbol(availability: Availability, preview: Bool) -> String {
+        if availability != .available { return "lock.fill" }
+        return preview ? "eye" : "arrow.right"
+    }
+
     static func symbol(for action: DomainAction, fallback: String) -> String {
         switch action.id {
         case .study, .focusGrades, .filmStudy: "book.fill"
@@ -656,9 +1263,11 @@ struct DossierActionRow: View {
     let detail: String
     let availability: Availability
     let preview: Bool
+    /// When several rows share one lock, the page states that reason once.
+    var showsReason = true
 
     private var locked: Bool { availability != .available }
-    private var tone: Color { locked ? DossierTheme.rust : DossierTheme.teal }
+    private var tone: Color { locked ? DossierTheme.muted : DossierTheme.teal }
 
     var body: some View {
         HStack(alignment: .top, spacing: 12) {
@@ -671,19 +1280,17 @@ struct DossierActionRow: View {
             VStack(alignment: .leading, spacing: 5) {
                 Text(title).font(.headline.weight(.semibold))
                     .fixedSize(horizontal: false, vertical: true)
-                if let reason = availability.reason {
-                    Label("Locked", systemImage: "lock.fill")
-                        .font(.caption.weight(.semibold)).foregroundStyle(DossierTheme.rust)
+                if let reason = availability.reason, showsReason {
                     Text(reason).font(DossierTheme.detail)
                         .foregroundStyle(DossierTheme.muted)
                         .fixedSize(horizontal: false, vertical: true)
-                } else {
+                } else if !locked {
                     Text(detail).font(DossierTheme.detail).foregroundStyle(DossierTheme.muted)
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
             Spacer(minLength: 0)
-            Image(systemName: locked ? "chevron.right" : preview ? "eye" : "arrow.right")
+            Image(systemName: DossierActionVisual.trailingSymbol(availability: availability, preview: preview))
                 .font(.caption.weight(.bold))
                 .foregroundStyle(tone)
                 .padding(.top, 5)
@@ -692,6 +1299,50 @@ struct DossierActionRow: View {
         .frame(minHeight: DossierTheme.target, alignment: .leading)
         .dossierSurface()
         .contentShape(Rectangle())
+    }
+}
+
+/// A read-only opening snapshot for a life with no recorded events. This is
+/// intentionally not a HistoryEntry: it cannot change sequence IDs, replay,
+/// authored event eligibility, or a player's biography.
+struct DossierOpeningChapter: Equatable {
+    let headline: String
+    let background: String
+    let identity: String
+    let friend: String?
+    let guidance: String?
+
+    static func resolve(for state: LifeState) -> Self? {
+        guard state.historySequence == 0, state.history.isEmpty, state.historyArchive.isEmpty,
+              state.timeline.isEmpty, state.lastYearSummary == nil,
+              state.pendingEvent == nil, state.recovery == nil,
+              !state.prison.isIncarcerated, !state.isGameOver else { return nil }
+
+        let isSchool = state.flags.attendsSchool && state.education.phase == .highSchool
+        let headline: String
+        if let scenario = state.startingScenario {
+            headline = scenario.headline
+        } else if isSchool {
+            headline = "Your story begins in high school"
+        } else if state.education.college.isEnrolled {
+            headline = "Your story opens on campus"
+        } else {
+            headline = "Here is where your story begins"
+        }
+        let background = (state.startingScenario.map { "\($0.title) · " } ?? "") + (state.world.birthplace.map { "\($0.summary) · " } ?? "") + "\(state.startingContext.title) background"
+            + (isSchool ? " · \(state.education.schoolEnvironment.title) school" : "")
+            + (state.family.startingHousehold.map { " · \($0.title)" } ?? "")
+        let identity = "Trait: \(state.personality.definingTrait.title)"
+            + (state.personality.talent.map { " · Talent: \($0.title)" } ?? "")
+        let guidance: String?
+        switch (state.flags.seenInstantHint, state.flags.seenAgeUpHint) {
+        case (false, false): guidance = "Tap an action or hold to preview. Age Up advances one year."
+        case (false, true): guidance = "Tap an action to do it now, or hold to preview."
+        case (true, false): guidance = "Age Up advances one year."
+        case (true, true): guidance = nil
+        }
+        return Self(headline: headline, background: background, identity: identity,
+                    friend: state.startingScenario == .newKid ? nil : state.npcs[.friend]?.name, guidance: guidance)
     }
 }
 

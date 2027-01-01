@@ -3,7 +3,315 @@ import Testing
 import UIKit
 @testable import OneLife
 
+@Suite struct AssetOwnershipEventTests {
+    @Test func deferredVehicleReturnsForReviewAndRoundTrips() throws {
+        let state = LifeState(name: "Review", seed: 71, startingAge: 30)
+        let world = WorldSystem.modifiers(for: state.world)
+        var assets = AssetState()
+        assets.movableAssets = [
+            OwnedAsset(id: 1, listingID: "test-car", category: .cars, name: "Car",
+                       purchaseAge: 25, purchasePrice: 20_000,
+                       vehicle: OwnedVehicleState(kind: .car, condition: 80, currentValue: 15_000, repairState: .needsRepair))
+        ]
+        AssetSystem.applyVehicleEventEffect(.init(vehicleID: 1, action: .deferRepair), assets: &assets, age: 30)
+        let saved = try JSONEncoder().encode(assets)
+        var restored = try JSONDecoder().decode(AssetState.self, from: saved)
+        #expect(restored.movableAssets[0].vehicle?.lastRepairDecisionAge == 30)
+        let early = AssetSystem.prepareYear(assets: &restored, world: world, age: 31)
+        #expect(early.event?.id != "vehicle-breakdown-reminder")
+        let later = AssetSystem.prepareYear(assets: &restored, world: world, age: 32)
+        #expect(later.event?.id == "vehicle-breakdown-reminder")
+        #expect(restored.movableAssets[0].vehicle!.condition < assets.movableAssets[0].vehicle!.condition)
+        AssetSystem.applyVehicleEventEffect(.init(vehicleID: 1, action: .repair), assets: &restored, age: 32)
+        #expect(restored.movableAssets[0].vehicle?.repairState == .healthy)
+        #expect(restored.movableAssets[0].vehicle?.lastRepairDecisionAge == nil)
+    }
+
+    @Test func deferredPropertyRepairReturnsAfterCooldown() throws {
+        let state = LifeState(name: "Review", seed: 72, startingAge: 30)
+        let world = WorldSystem.modifiers(for: state.world)
+        var assets = AssetState()
+        assets.properties = [OwnedProperty(id: 1, listingID: "test", name: "Home", purchaseAge: 20,
+                                           purchasePrice: 200_000, mortgageBalance: 0, annualCost: 5_000,
+                                           delinquentYears: 0, isPrimaryResidence: true, condition: 55)]
+        AssetSystem.applyPropertyEventEffect(.init(propertyID: 1, action: .deferRepair), assets: &assets, age: 30)
+        let data = try JSONEncoder().encode(assets)
+        var restored = try JSONDecoder().decode(AssetState.self, from: data)
+        let early = AssetSystem.prepareYear(assets: &restored, world: world, age: 31)
+        #expect(early.event?.id != "property-urgent-repair")
+        let later = AssetSystem.prepareYear(assets: &restored, world: world, age: 32)
+        #expect(later.event?.id == "property-urgent-repair")
+        AssetSystem.applyPropertyEventEffect(.init(propertyID: 1, action: .repairNow), assets: &restored, age: 32)
+        #expect(restored.properties[0].lastRepairDeferredAge == nil)
+    }
+}
+
+@Suite struct AssetPortfolioSummaryTests {
+    @Test func emptyPortfolioExcludesHouseholdRent() {
+        let state = LifeState(name: "Portfolio", seed: 50)
+        let summary = AssetSystem.portfolioSummary(assets: AssetState(), world: WorldSystem.modifiers(for: state.world))
+        #expect(summary.equity == 0)
+        #expect(summary.annualCommitments == 0)
+        #expect(summary.projectedGrossRent == 0)
+    }
+
+    @Test func propertySummarySeparatesDebtCostsAndOccupiedRent() {
+        let state = LifeState(name: "Portfolio", seed: 51)
+        let world = WorldSystem.modifiers(for: state.world)
+        var assets = AssetState()
+        var rental = OwnedProperty(id: 1, listingID: "test-rental", name: "Rental",
+                                   purchaseAge: 30, purchasePrice: 200_000, mortgageBalance: 120_000,
+                                   annualCost: 5_000, delinquentYears: 2, isPrimaryResidence: false)
+        rental.use = .rental
+        rental.rental = RentalPropertyState(
+            strategy: .market,
+            tenant: RentalTenantProfile(id: 1, name: "Tenant", householdType: .individual,
+                                        reliability: 82, care: 74, occupiedSinceAge: 30, leaseYearsRemaining: 2),
+            listedAge: 30
+        )
+        var vacant = rental
+        vacant.rental?.tenant = nil
+        assets.properties = [rental, vacant]
+        let original = assets
+        let summary = AssetSystem.portfolioSummary(assets: assets, world: world)
+        #expect(summary.equity == assets.totalValue)
+        #expect(summary.liquidationValue == assets.currentResaleValue)
+        #expect(summary.annualMortgagePayments == rental.mortgageMonthlyPayment * 24)
+        #expect(summary.annualPropertyCosts == EconomyPolicy.scaled(rental.totalAnnualCost, world.housingCostMultiplier) * 2)
+        #expect(summary.projectedGrossRent == rental.expectedMarketRent)
+        #expect(summary.vacantRentals == 1)
+        #expect(summary.delinquentProperties == 2)
+        #expect(assets == original)
+    }
+}
+
+@Suite struct AssetUpkeepTests {
+    private func fixture(cash: Int, price: Int) -> LifeState {
+        var state = LifeState(name: "Upkeep", seed: 61, startingAge: 30)
+        state.cash = cash
+        state.career.level = .unemployed
+        state.assets.movableAssets = [
+            OwnedAsset(id: 1, listingID: "test-car", category: .cars, name: "Car",
+                       purchaseAge: 30, purchasePrice: price, vehicle: OwnedVehicleState(kind: .car))
+        ]
+        return state
+    }
+
+    @Test func upkeepIsForecastAndSettledOnce() {
+        let state = fixture(cash: 100_000, price: 40_000)
+        let world = WorldSystem.modifiers(for: state.world)
+        let upkeep = AssetSystem.vehicleUpkeep(assets: state.assets, world: world)
+        let result = EconomyCalculator.calculate(state, world: world, earned: 0, rent: 0)
+        var withoutCar = state
+        withoutCar.assets.movableAssets = []
+        // Car ownership also changes the household transport allowance.
+        let baseline = EconomyCalculator.calculate(state, world: world, earned: 0, rent: 0)
+        #expect(upkeep == AssetSystem.vehicleUpkeep(purchasePrice: 40_000, kind: .car, world: world))
+        #expect(result.detail.vehicleUpkeepDue == upkeep)
+        #expect(result.detail.vehicleUpkeepPaid == upkeep)
+        #expect(result.detail == baseline.detail)
+        #expect(EconomyCalculator.calculate(withoutCar, world: world, earned: 0, rent: 0).detail.vehicleUpkeepDue == 0)
+        #expect(AssetSystem.portfolioSummary(assets: state.assets, world: world).annualVehicleUpkeep == upkeep)
+    }
+
+    @Test func unpaidUpkeepBecomesConsumerDebt() {
+        let state = fixture(cash: 0, price: 10_000_000)
+        let world = WorldSystem.modifiers(for: state.world)
+        let result = EconomyCalculator.calculate(state, world: world, earned: 0, rent: 0)
+        let due = result.detail.vehicleUpkeepDue ?? 0
+        let paid = result.detail.vehicleUpkeepPaid ?? 0
+        #expect(due > paid)
+        #expect(result.detail.unpaid >= due - paid)
+        #expect(result.finance.consumerDebt >= due - paid)
+    }
+
+    @Test func vacantPropertyHasCostsWithoutRent() {
+        let state = LifeState(name: "Vacancy", seed: 62)
+        let world = WorldSystem.modifiers(for: state.world)
+        let property = OwnedProperty(id: 1, listingID: "test", name: "Vacant",
+                                     purchaseAge: 30, purchasePrice: 200_000,
+                                     mortgageBalance: 120_000, annualCost: 5_000,
+                                     delinquentYears: 0, isPrimaryResidence: false)
+        let flow = AssetSystem.propertyCashFlow(property, world: world)
+        #expect(flow.grossRent == 0)
+        #expect(flow.netBeforeTax == -flow.mortgagePayments - flow.operatingCosts)
+    }
+
+    @Test func upkeepLedgerDecodesOlderSavesAndRoundTrips() throws {
+        var detail = EconomyAnnualDetail()
+        detail.vehicleUpkeepDue = 600
+        detail.vehicleUpkeepPaid = 400
+        let data = try JSONEncoder().encode(detail)
+        #expect(try JSONDecoder().decode(EconomyAnnualDetail.self, from: data) == detail)
+        var legacy = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        legacy.removeValue(forKey: "vehicleUpkeepDue")
+        legacy.removeValue(forKey: "vehicleUpkeepPaid")
+        let oldData = try JSONSerialization.data(withJSONObject: legacy)
+        let decoded = try JSONDecoder().decode(EconomyAnnualDetail.self, from: oldData)
+        #expect(decoded.vehicleUpkeepDue == nil)
+        #expect(decoded.vehicleUpkeepPaid == nil)
+    }
+}
+
+@Suite struct AssetPurchasePreviewTests {
+    @Test func cashPurchaseShowsRemainingCashWithoutMutatingState() throws {
+        var state = LifeState(name: "Preview", seed: 42)
+        state.cash = 10_000
+        let listing = try #require(AssetCatalog.listing(for: "jewelry-silver-chain"))
+        let preview = try #require(AssetSystem.purchasePreview(for: listing, state: state))
+        #expect(preview.cashDue == listing.terms.committedCash)
+        #expect(preview.cashAfter == 10_000 - preview.cashDue)
+        #expect(preview.mortgageBalance == 0)
+        #expect(preview.annualMortgagePayments == 0)
+        #expect(state.cash == 10_000)
+    }
+
+    @Test func propertyPreviewIncludesFinancingAndOperatingCosts() throws {
+        let state = LifeState(name: "Preview", seed: 43)
+        let listing = try #require(AssetCatalog.listing(for: "house-starter-condo"))
+        guard case .mortgage(let value, let down, _, _) = listing.terms else {
+            Issue.record("Expected mortgage terms")
+            return
+        }
+        let preview = try #require(AssetSystem.purchasePreview(for: listing, state: state))
+        #expect(preview.cashDue == down)
+        #expect(preview.mortgageBalance == value - down)
+        #expect(preview.annualMortgagePayments == EconomyPolicy.monthlyMortgage(value - down) * 12)
+        #expect(preview.estimatedAnnualPropertyCosts > 0)
+        #expect(preview.cashAfter == state.cash - down)
+    }
+
+    @Test func vehiclePreviewSeparatesDepreciationFromCash() throws {
+        let state = LifeState(name: "Preview", seed: 44)
+        let listing = try #require(AssetCatalog.listing(for: "car-work-pickup"))
+        let preview = try #require(AssetSystem.purchasePreview(for: listing, state: state))
+        #expect(preview.cashAfter == state.cash - listing.terms.committedCash)
+        #expect(preview.estimatedFirstYearDepreciation == listing.terms.committedCash * 12 / 100)
+    }
+}
+
 @Suite @MainActor struct DossierImmersionTests {
+    @Test func scrollProgressReflectsVisibleContentAndClampsOverscroll() {
+        let fitting = DossierScrollProgress(contentHeight: 400, containerHeight: 500, bottomInset: 100)
+        #expect(!fitting.isScrollable)
+        let empty = DossierScrollProgress(contentHeight: 0, containerHeight: 0)
+        #expect(!empty.isScrollable)
+
+        func progress(_ offset: CGFloat) -> DossierScrollProgress {
+            DossierScrollProgress(contentHeight: 800, containerHeight: 510,
+                                  topInset: 10, bottomInset: 100, offset: offset)
+        }
+        let top = progress(-10)
+        #expect(top.isScrollable)
+        #expect(top.visibleFraction == 0.5)
+        #expect(top.thumbHeight(in: 200) == 100)
+        #expect(top.thumbOffset(in: 200) == 0)
+        #expect(progress(190).thumbOffset(in: 200) == 50)
+        #expect(progress(390).thumbOffset(in: 200) == 100)
+        #expect(progress(-80).position == 0)
+        #expect(progress(500).position == 1)
+
+        let longContent = DossierScrollProgress(contentHeight: 100_000, containerHeight: 400, offset: 99_600)
+        #expect(longContent.thumbHeight(in: 200) == 18)
+        #expect(longContent.thumbOffset(in: 200) == 182)
+
+        // A dock laid out as a sibling leaves a 400-point scroll container.
+        // The final content offset must land exactly at the track's end.
+        let dockReserved = DossierScrollProgress(contentHeight: 560, containerHeight: 400, offset: 160)
+        #expect(dockReserved.position == 1)
+        #expect(dockReserved.thumbOffset(in: 200) + dockReserved.thumbHeight(in: 200) == 200)
+    }
+
+    @Test func activityCategorySymbolsExistOnIOS() {
+        for category in ActivityCategory.allCases {
+            #expect(UIImage(systemName: category.symbol) != nil, "Missing SF Symbol for \(category.title): \(category.symbol)")
+        }
+    }
+
+    @Test func lockedActionIndicatorTakesPriorityOverPreviewMode() {
+        #expect(DossierActionVisual.trailingSymbol(availability: .locked("Already committed"), preview: false) == "lock.fill")
+        #expect(DossierActionVisual.trailingSymbol(availability: .locked("Already committed"), preview: true) == "lock.fill")
+        #expect(DossierActionVisual.trailingSymbol(availability: .available, preview: true) == "eye")
+        #expect(DossierActionVisual.trailingSymbol(availability: .available, preview: false) == "arrow.right")
+    }
+
+    @Test func conditionLabelsDescribeConcernsWithoutChangingPressureLevels() {
+        var state = LifeState(name: "Condition labels", seed: 123, startingAge: 16)
+        state.flags.attendsSchool = true
+        state.stats.school = 40
+        state.stats.health = 60
+        state.stats.play = 40
+        let rawSchool = PressureResolver.pressures(for: .school, in: state)
+        let school = DossierConditions.visible(for: .school, state: state, pressures: rawSchool)
+        let focus = school.first { $0.id == "focus" }
+        let energy = school.first { $0.id == "energy" }
+        #expect(focus?.label == "Academic pressure")
+        #expect(energy?.label == "Recovery needs")
+        #expect(focus?.level == rawSchool.first { $0.id == "focus" }?.level)
+        #expect(energy?.level == rawSchool.first { $0.id == "energy" }?.level)
+        if let focus { #expect(DossierConditions.responseIDs(for: focus, in: .school).contains(.study)) }
+        let rawPlay = PressureResolver.pressures(for: .play, in: state)
+        let play = DossierConditions.visible(for: .play, state: state, pressures: rawPlay)
+        #expect(play.first { $0.id == "joy" }?.label == "Need for recreation")
+        #expect(play.first { $0.id == "health" }?.label == "Recovery needs")
+        #expect(play.first { $0.id == "joy" }?.level == rawPlay.first { $0.id == "joy" }?.level)
+    }
+
+    @Test func currentConditionsAreRelevantAndResolveWhenStateChanges() {
+        var state = LifeState(name: "Conditions", seed: 123, startingAge: 32)
+        state.flags.attendsSchool = false
+        state.job.tier = .skilled
+        state.stats.school = 90
+        state.stats.health = 90
+        state.career.burnout = 78
+        state.career.workload = 50
+        state.cash = 50_000
+        state.finance.financialStress = 0
+
+        func conditions(_ domain: Domain) -> [DomainPressure] {
+            DossierConditions.visible(for: domain, state: state,
+                pressures: PressureResolver.pressures(for: domain, in: state))
+        }
+        let career = conditions(.school)
+        #expect(career.first?.id == "career-strain")
+        #expect(career.first?.label == "Burnout")
+        #expect(career.first?.level == .high)
+        #expect(!conditions(.cash).contains { $0.id == "workload" })
+        #expect(!conditions(.love).contains { $0.id == "single" })
+        if let condition = career.first {
+            #expect(DossierConditions.responseIDs(for: condition, in: .school).contains(.protectBoundaries))
+            #expect(!DossierConditions.responseIDs(for: condition, in: .school).contains(.pursuePromotion))
+        }
+
+        state.career.burnout = 12
+        state.career.workload = 20
+        #expect(!conditions(.school).contains { $0.id == "career-strain" })
+        state.finance.financialStress = 80
+        #expect(conditions(.cash).first?.id == "debt-stress")
+        #expect(conditions(.cash).first?.level == .high)
+    }
+
+    @Test func recentMetricChangesUseActualCommittedSnapshots() {
+        var before = LifeState(name: "Delta", seed: 92)
+        before.stats.school = 45
+        before.stats.love = 40
+        before.stats.play = 50
+        var after = before
+        after.stats.school = 50
+        after.stats.love = 44
+        after.stats.play = 54
+        after.cash += 500
+        let receipt = CommittedActionFeedback(id: 1,
+            outcome: ActionOutcome(headline: "Test", narrative: "", deltas: DeltaSummary()),
+            before: ActionFeedbackSnapshot(state: before), after: ActionFeedbackSnapshot(state: after),
+            hasPendingDecision: false, requiresRecovery: false, isGameOver: false, milestone: false)
+        #expect(DossierMetricChange.value(for: "Cash", receipt: receipt) == 500)
+        #expect(DossierMetricChange.value(for: "Smarts", receipt: receipt) == 5)
+        #expect(DossierMetricChange.value(for: "Happiness", receipt: receipt) == 4)
+        #expect(DossierMetricChange.value(for: "Burnout", receipt: receipt) == 0)
+        #expect(DossierMetricChange.value(for: "Cash", receipt: nil) == 0)
+    }
+
     @Test func prioritiesKeepOrderAndOneItemPerDomain() {
         func item(_ id: String, _ domain: Domain) -> WhatMattersItem {
             WhatMattersItem(id: id, pressureLabel: id, actionName: "Review", reason: id,
@@ -1452,11 +1760,134 @@ struct DynamicActionSliceOneTests {
 
 @MainActor
 struct CareerOccupationCatalogTests {
-    @Test func passZeroCatalogCoversFourFamiliesWithFourOccupationsEach() {
-        #expect(CareerCatalog.definitions.count == 16)
+    @Test func catalogCoversEveryOccupationOnceAndKeepsAllFourFamilies() {
+        #expect(CareerCatalog.definitions.count == 18)
+        #expect(Set(CareerCatalog.definitions.map(\.occupation)) == Set(CareerOccupation.allCases))
         for track in [CareerTrack.office, .trades, .careService, .freelance] {
-            #expect(CareerCatalog.occupations(for: track).count == 4)
-            #expect(CareerCatalog.occupations(for: track).allSatisfy { $0.track == track })
+            let expected = track == .office || track == .freelance ? 5 : 4
+            #expect(CareerCatalog.occupations(for: track).count == expected)
+            #expect(CareerCatalog.occupations(for: track).allSatisfy { $0.occupation.track == track })
+        }
+    }
+
+    @Test func regionalMarketsCoverAllCitiesAndPreservePlayerChoices() throws {
+        #expect(Set(RegionalJobMarket.markets.keys) == Set(GeographyCatalog.cities))
+        var state = LifeState(name: "Search", seed: 87, startingAge: 22)
+        state.career.level = .unemployed
+        for city in GeographyCatalog.cities {
+            state.world.setResidence(city)
+            let policy = WorldSystem.modifiers(for: state.world)
+            let jobs = try #require(policy.hiringMarket?.jobs)
+            #expect(Set(jobs.related + [jobs.lead]).count == jobs.related.count + 1)
+            state.career.track = jobs.lead.track
+            state.career.occupation = nil
+            #expect(CareerSystem.jobSearch(state: state, world: policy).role == jobs.lead)
+            for role in CareerOccupation.allCases {
+                state.career.track = role.track
+                state.career.occupation = role
+                let search = CareerSystem.jobSearch(state: state, world: policy)
+                #expect(search.role == role)
+                #expect((20...90).contains(search.chance))
+                #expect((search.improvement > 0) == (jobs.demand(for: role) != nil))
+            }
+        }
+    }
+
+    @Test func actorSearchUsesOneRollWithTheSameOddsAsThePreview() throws {
+        var state = LifeState(name: "Search", seed: 92, startingAge: 23, birthplace: .losAngeles)
+        state.career.level = .unemployed
+        state.flags.hasJob = false
+        let simulator = LifeSimulator(state: state, store: ManualPersistence())
+        _ = try #require(simulator.execute(.chooseFreelance))
+        _ = try #require(simulator.execute(.chooseActor))
+        state = simulator.state
+        let saved = try JSONDecoder().decode(LifeState.self, from: JSONEncoder().encode(state))
+        #expect(saved.career.occupation == .actor)
+        #expect(saved.career.level == .unemployed)
+        let policy = WorldSystem.modifiers(for: state.world)
+        let search = CareerSystem.jobSearch(state: state, world: policy)
+        #expect(search.improvement == 14)
+        #expect(simulator.worldPreviewLines(for: DomainActionRegistry.action(for: .jobSearch)).first == search.summary)
+        let page = DomainPillCatalog.careerPage(in: state, selected: .normal)
+        #expect(page.entries.first(where: { $0.actionID == .jobSearch })?.detail == search.summary)
+        var away = saved
+        away.world.setResidence(.houston)
+        let other = WorldSystem.modifiers(for: away.world)
+        #expect(CareerSystem.jobSearchChance(state: away, world: other) == search.chance - 14)
+        #expect(CareerSystem.jobSearchChance(state: away, world: policy) == search.chance)
+        #expect(CareerSystem.layoffRisk(for: state.career, world: policy) + 2 == CareerSystem.layoffRisk(for: state.career, world: other))
+        var improved = 0
+        var missed = 0
+        for seed in 1...100 {
+            var local = saved
+            var distant = away
+            var rng = SeededRandom(seed: UInt64(seed))
+            local.randomStreams.career = rng
+            distant.randomStreams.career = rng
+            let roll = rng.next(in: 1...100)
+            _ = CareerSystem.resolve(.search, state: &local)
+            _ = CareerSystem.resolve(.search, state: &distant)
+            #expect(local.randomStreams.career == rng && distant.randomStreams.career == rng)
+            #expect(local.flags.hasJob == (roll <= search.chance))
+            #expect(local.career.occupation == .actor && distant.career.occupation == .actor)
+            if local.flags.hasJob && !distant.flags.hasJob { improved += 1 }
+            if !local.flags.hasJob { missed += 1 }
+        }
+        #expect(improved > 0 && missed > 0)
+    }
+
+    @Test func demandPreservesCyclesAndDoesNotChangeLegacySearch() throws {
+        var state = LifeState(name: "Engineering", seed: 15, startingAge: 25, birthplace: .houston)
+        state.career.level = .unemployed
+        _ = CareerSystem.resolve(.chooseOffice, state: &state)
+        _ = CareerSystem.resolve(.chooseEngineer, state: &state)
+        #expect(state.career.occupation == .engineer)
+        func chance(_ life: LifeState) -> Int {
+            CareerSystem.jobSearchChance(state: life, world: WorldSystem.modifiers(for: life.world))
+        }
+        let baseline = chance(state)
+        state.world.conditions.macro = .recession
+        #expect(chance(state) == baseline - 15)
+        state.world.conditions.macro = .expansion
+        #expect(chance(state) == 90)
+        for city in [CityID?.none, .harborPoint, .breakwater, .ironwood, .mapleJunction, .mesaGrove, .cedarFlats] {
+            state.world = WorldSystem.initialize(runSeed: 15, birthplace: city)
+            state.career.occupation = nil
+            let world = WorldSystem.modifiers(for: state.world)
+            #expect(world.hiringMarket == nil)
+            let search = CareerSystem.jobSearch(state: state, world: world)
+            #expect(search.role == .officeAdministrator && search.improvement == 0)
+        }
+    }
+
+    @Test func localOpportunitySupportsEarnedSpecialCareersAndPublicService() throws {
+        var state = LifeState(name: "Public service", seed: 34, startingAge: 25, birthplace: .washington)
+        state.career.level = .unemployed
+        _ = CareerSystem.resolve(.chooseOffice, state: &state)
+        for _ in 0..<10 where !state.career.level.isEmployed {
+            _ = CareerSystem.resolve(.search, state: &state)
+        }
+        #expect(state.career.workplace.employer == .government)
+        #expect(PoliticsSystem.entryIssue(in: state) != nil)
+        state.career.careerClass = .special
+        state.career.performance = 50
+        for (city, path) in [(CityID.nashville, SpecialCareerID.performance), (.sanFrancisco, .entrepreneurship)] {
+            state.world.setResidence(city)
+            let policy = WorldSystem.modifiers(for: state.world)
+            state.career.specialCareerID = path
+            #expect(CareerSystem.specialOpportunityChance(for: state.career, world: policy) == 60)
+            let seed = try #require((1...1000).first { i in
+                var rng = SeededRandom(seed: UInt64(i))
+                return (49...58).contains(rng.next(in: 1...100))
+            })
+            state.randomStreams.career = SeededRandom(seed: UInt64(seed))
+            var local = state
+            var away = state
+            away.world.setResidence(.houston)
+            _ = CareerSystem.resolveYear(state: &local)
+            _ = CareerSystem.resolveYear(state: &away)
+            #expect(local.career.specialMomentum == 8 && away.career.specialMomentum == 0)
+            #expect(local.randomStreams.career == away.randomStreams.career)
         }
     }
 
@@ -1928,6 +2359,7 @@ struct CriminalPathTests {
         #expect(CrimeSystem.startDrugEnterprise(state: &state))
         #expect(CrimeSystem.recruitDrugEnterpriseRole(.runner, state: &state))
         #expect(CrimeSystem.improveDrugFormula(state: &state))
+        #expect(!CrimeSystem.improveDrugFormula(state: &state))
         let outcome = CrimeSystem.manageDrugEnterprise(state: &state)
         #expect(outcome != nil)
         #expect(state.career.criminalPath?.drugEnterprise?.lastManagedAge == 30)
@@ -2366,6 +2798,14 @@ struct CriminalPathTests {
         #expect(CrimeSystem.negotiateWithRival(rivalID, state: &state))
         #expect(CrimeSystem.attackRival(rivalID, state: &state) != nil)
         #expect(state.career.criminalPath?.rivals.first?.hatred ?? 0 > 0)
+
+        // A second attempt in the same year changes nothing, random streams included.
+        let used = state
+        #expect(!CrimeSystem.negotiateWithRival(rivalID, state: &state))
+        #expect(CrimeSystem.attackRival(rivalID, state: &state) == nil)
+        #expect(state == used)
+        state.character.age += 1
+        #expect(CrimeSystem.negotiateWithRival(rivalID, state: &state))
     }
 
     @Test func individualDelegationTracksExperienceAndCanExposeTheCrew() {
@@ -2384,7 +2824,11 @@ struct CriminalPathTests {
         #expect(CrimeSystem.buildSpecialistRelationship("planner", state: &state))
         #expect(state.career.criminalPath?.specialists.first?.knownFacts.contains("competence") == true)
         #expect(state.career.criminalPath?.specialists.first?.knownFacts.contains("ambition-poaching") == false)
-        for _ in 0..<8 { _ = CrimeSystem.buildSpecialistRelationship("planner", state: &state) }
+        #expect(!CrimeSystem.buildSpecialistRelationship("planner", state: &state))
+        for _ in 0..<9 {
+            state.character.age += 1
+            #expect(CrimeSystem.buildSpecialistRelationship("planner", state: &state))
+        }
         #expect(state.career.criminalPath?.specialists.first?.knownFacts.contains("ambition-poaching") == true)
     }
 }
@@ -4961,9 +5405,9 @@ struct OneLifeTests {
     }
 
     @Test func assetCatalogIsStaticExhaustiveAndAgeGated() {
-        #expect(AssetCatalog.all.count == 44)
-        #expect(Set(AssetCatalog.all.map(\.id)).count == 44)
-        #expect(AssetCatalog.listings(in: .guns).count == 8)
+        #expect(AssetCatalog.all.count == 58)
+        #expect(Set(AssetCatalog.all.map(\.id)).count == 58)
+        #expect(AssetCatalog.listings(in: .guns).count == 22)
         #expect(AssetCatalog.listings(in: .cars).count == 26)
         #expect(AssetCatalog.listings(in: .houses).count == 6)
         #expect(AssetCatalog.listings(in: .jewelry).count == 4)
@@ -5314,12 +5758,33 @@ struct OneLifeTests {
         #expect(property.amenities[0].annualUpkeep == 0)
     }
 
+    @Test func placeholderListingsUseExistingFirearmCatalog() throws {
+        let placeholders = [
+            ("gun-veylan-v17", "Veylan V-17"), ("gun-veylan-v19", "Veylan V-19"),
+            ("gun-veylan-v43", "Veylan V-43"), ("gun-ashford-heritage", "Ashford Heritage"),
+            ("gun-ironvale-compact", "Ironvale Compact"), ("gun-ironvale-micro", "Ironvale Micro"),
+            ("gun-kestrel-k15", "Kestrel K-15"), ("gun-veylan-v47", "Veylan V-47"),
+            ("gun-kestrel-k9", "Kestrel K-9"), ("gun-calder-c38", "Calder C-38"),
+            ("gun-ashford-classic", "Ashford Classic"), ("gun-calder-field", "Calder Field"),
+            ("gun-ashford-frontier", "Ashford Frontier"), ("gun-calder-heritage-ii", "Calder Heritage II")
+        ]
+        for (id, name) in placeholders {
+            let listing = try #require(AssetCatalog.listing(for: id))
+            #expect(listing.name == name)
+            #expect(listing.category == .guns)
+            #expect(listing.firearm?.market == .legal)
+            #expect(listing.minimumAge == 21)
+            #expect(listing.terms.committedCash > 0)
+        }
+        #expect(Set(FirearmUpgradeCatalog.all.map(\.id)) == Set(FirearmUpgradeID.allCases))
+    }
+
     @Test func firearmMarketsRarityFelonyHeatAndUpgradesAreDeterministic() throws {
         let legalListing = try #require(AssetCatalog.listing(for: "gun-sporting-handgun"))
         let illicitListing = try #require(AssetCatalog.listing(for: "gun-unregistered-handgun"))
         #expect(legalListing.firearm?.market == .legal)
         #expect(illicitListing.firearm?.market == .illicit)
-        #expect(AssetCatalog.firearmListings(in: .legal).count == 4)
+        #expect(AssetCatalog.firearmListings(in: .legal).count == 18)
         #expect(AssetCatalog.firearmListings(in: .illicit).count == 4)
 
         var state = LifeState(name: "Market", seed: 71_100)
@@ -7385,6 +7850,500 @@ struct OneLifeTests {
         let data = try JSONEncoder().encode(source)
         let decoded = try JSONDecoder().decode(LifeState.self, from: data)
         #expect(decoded == source)
+    }
+
+    @Test func customLifeDraftKeepsSeedAndUsesExactGenerationRules() {
+        var draft = CustomLifeDraft(seed: 42_424)
+        #expect(!draft.canBegin)
+        draft.name = "   \n "
+        #expect(!draft.canBegin)
+        draft.name = "  Jordan  "
+        #expect(draft.canBegin)
+        let original = draft.preview
+        var staged = draft
+        staged.context = .precarious
+        staged.origin = .academic
+        staged.definingTrait = .reserved
+        staged.talent = .athletic
+        let edited = staged.preview
+
+        // A cancelled sheet leaves both the choices and generated preview intact.
+        #expect(draft.preview == original)
+        #expect(edited.seed == original.seed)
+        #expect(edited.state.character.name == "Jordan")
+        #expect(edited.state.cash != original.state.cash)
+        #expect(edited.state.personality.talent == .athletic)
+        #expect(edited.state.world.profile == original.state.world.profile)
+        #expect(edited.state.education.schoolEnvironment == original.state.education.schoolEnvironment)
+        #expect(edited == LifeGenerationSystem.customPreview(
+            name: "Jordan", seed: 42_424, origin: .academic, context: .precarious,
+            definingTrait: .reserved, talent: .athletic
+        ))
+
+        // Applying staged choices produces precisely the preview that was reviewed.
+        draft = staged
+        #expect(draft.preview == edited)
+        #expect(draft.seed == 42_424)
+        draft.talent = nil
+        #expect(draft.preview.state.personality.talent == nil)
+    }
+
+    @Test func generatedIdentityAndHouseholdAreDeterministicAndBounded() throws {
+        var names = Set<String>()
+        var households = Set<StartingHouseholdKind>()
+        for seed in 1...200 {
+            let first = LifeGenerationSystem.randomPreview(seed: UInt64(seed))
+            #expect(first == LifeGenerationSystem.randomPreview(seed: UInt64(seed)))
+            let state = first.state
+            names.insert(state.character.displayName)
+            #expect(state.character.surname != nil && state.character.gender != nil)
+            let kind = try #require(state.family.startingHousehold)
+            households.insert(kind)
+            let contacts = state.family.startingMembers
+            #expect((1...FamilyState.maximumContacts).contains(contacts.count))
+            #expect((0...6).contains(state.family.startingSiblingCount))
+            #expect(Set(contacts.map(\.id)).count == contacts.count)
+            #expect(Set(contacts.map(\.name)).count == contacts.count)
+            #expect(state.family.children.isEmpty)
+            let residentAdults = contacts.filter { $0.role != .sibling && $0.startingMember?.livedAtHome == true }
+            #expect(residentAdults.count == (kind == .twoParents || kind == .blendedFamily ? 2 : 1))
+            for contact in contacts {
+                let member = try #require(contact.startingMember)
+                #expect(member.ageAtStart > 0)
+                #expect((0...100).contains(contact.bond))
+                if contact.role == .parent {
+                    #expect(member.ageAtStart >= (member.relation == .stepParent ? 26 : 32))
+                }
+            }
+        }
+        #expect(names.count > 120)
+        #expect(households.count == StartingHouseholdKind.allCases.count)
+    }
+
+    @Test func curatedStartingScenariosAreDeterministicAndDistinct() throws {
+        let seed: UInt64 = 42_424
+        for scenario in StartingScenario.allCases {
+            let preview = StartingScenarioSystem.preview(scenario, seed: seed)
+            let state = preview.state
+            #expect(preview == StartingScenarioSystem.preview(scenario, seed: seed))
+            #expect(state.startingScenario == scenario)
+            #expect(state.character.age == 14 && state.flags.attendsSchool)
+            #expect(state.isValidSave)
+            #expect(state.family.startingHousehold != nil && state.family.children.isEmpty)
+            #expect(state.character.appearance != nil && state.world.birthplace != nil)
+            #expect(!StartingScenarioSystem.openingHighlights(for: state).isEmpty)
+            #expect(DossierOpeningChapter.resolve(for: state)?.headline == scenario.headline)
+            #expect(DossierOpeningChapter.resolve(for: state)?.background.contains(scenario.title) == true)
+            let decoded = try JSONDecoder().decode(LifeState.self, from: JSONEncoder().encode(state))
+            #expect(decoded == state)
+            switch scenario {
+            case .againstTheOdds:
+                #expect(state.cash == 100 && state.education.schoolEnvironment == .underfunded)
+                #expect(state.family.startingHousehold == .singleParent)
+                #expect(state.finance.financialStress > 15)
+            case .headStart:
+                #expect(state.cash == 1500 && state.education.schoolEnvironment == .competitive)
+                #expect(state.world.birthplace?.profile.costEnvironment == .expensive)
+            case .scholarshipChase:
+                #expect(state.education.academicStanding == 72)
+                #expect(state.education.schoolBelonging == 38 && state.education.teacherSupport == 60)
+            case .athleticProspect:
+                #expect(state.personality.talent == .athletic)
+                #expect(state.education.schoolEnvironment == .closeKnit)
+                #expect(state.education.activityStage == .none)
+            case .youngEntrepreneur:
+                #expect(state.personality.talent == .entrepreneurial && state.cash == 500)
+                #expect(state.career.level == .unemployed)
+            case .newKid:
+                #expect(state.education.schoolBelonging == 25 && state.npcs[.friend]?.bond == 8)
+                #expect(DossierOpeningChapter.resolve(for: state)?.friend == nil)
+            case .familyFirst:
+                #expect(state.family.caregivingLoad == 42)
+                #expect(state.family.startingHousehold == .relativeGuardian && state.family.dependentLoad == 0)
+                #expect(state.education.academicStanding == 42)
+            }
+            let styled = StartingScenarioSystem.preview(scenario, seed: seed, appearance: .init(hair: .coils)).state
+            #expect(styled.character.appearance?.style.hair == .coils)
+            #expect(styled.family == state.family && styled.education == state.education)
+            #expect(styled.randomStreams == state.randomStreams && styled.cash == state.cash)
+            let simulator = LifeSimulator(state: state, store: NoopTestPersistence())
+            simulator.ageUp()
+            #expect(simulator.state.startingScenario == scenario && simulator.state.isValidSave)
+        }
+        #expect(LifeGenerationSystem.randomPreview(seed: seed).state.startingScenario == nil)
+        #expect(CustomLifeDraft(name: "Jordan", seed: seed).preview.state.startingScenario == nil)
+    }
+
+    @Test func curatedScenariosKeepSeededIdentityAcrossSelectionAndVaryOnReroll() {
+        for scenario in StartingScenario.allCases {
+            let lives = (1...40).map { StartingScenarioSystem.preview(scenario, seed: UInt64($0)).state }
+            #expect(Set(lives.map { $0.character.displayName }).count > 25)
+            #expect(lives.allSatisfy { $0.startingScenario == scenario })
+            #expect(Set(lives.compactMap { $0.world.birthplace }).count > 1)
+            #expect(lives.allSatisfy { $0.world.birthplace?.definition.jurisdiction != nil && $0.world.residence == $0.world.birthplace })
+            let seed: UInt64 = 94_002
+            let selected = StartingScenarioSystem.preview(scenario, seed: seed).state
+            let alternate = StartingScenarioSystem.preview(.newKid, seed: seed).state
+            #expect(selected.character == alternate.character)
+        }
+    }
+
+    @Test func version70MigratesWithoutInventingScenario() throws {
+        var state = LifeGenerationSystem.randomPreview(seed: 42_424).state
+        state.saveVersion = 70
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("onelife-scenario-\(UUID().uuidString).json")
+        defer { try? FileManager.default.removeItem(at: url) }
+        try JSONEncoder().encode(state).write(to: url)
+        if case .loaded(let migrated) = LifePersistence(saveURL: url).load() {
+            #expect(migrated.saveVersion == LifeState.currentSaveVersion)
+            #expect(migrated.startingScenario == nil && migrated.character == state.character)
+            #expect(migrated.family == state.family && migrated.education == state.education)
+        } else { Issue.record("Version 70 must remain unlabelled") }
+    }
+
+    @Test func generatedAppearanceRespectsBiologicalLineageAndStableIdentity() throws {
+        var siblingVariants = 0
+        var stepCount = 0
+        var halfCount = 0
+        for value in 1...200 {
+            let seed = UInt64(value)
+            let first = AppearanceSystem.founder(seed: seed, identity: "parent-a")
+            let second = AppearanceSystem.founder(seed: seed, identity: "parent-b")
+            let step = AppearanceSystem.founder(seed: seed, identity: "step-parent")
+            let state = LifeGenerationSystem.customPreview(name: "Jordan", seed: seed, origin: .balanced,
+                context: .ordinary, definingTrait: .adaptable, talent: nil, household: .blendedFamily).state
+            let player = try #require(state.character.appearance)
+            #expect(player == AppearanceSystem.player(seed: seed))
+            #expect(player.dna == AppearanceSystem.inherited(seed: seed, identity: "player-0", first: first, second: second))
+            #expect([first.head, second.head].contains(player.dna.head))
+            #expect([first.irisColor, second.irisColor].contains(player.dna.irisColor))
+            let palette = PortraitSkin.allCases
+            let bounds = [palette.firstIndex(of: first.skin)!, palette.firstIndex(of: second.skin)!].sorted()
+            #expect((bounds[0]...bounds[1]).contains(palette.firstIndex(of: player.dna.skin)!))
+            for contact in state.family.startingMembers {
+                let member = try #require(contact.startingMember)
+                let appearance = try #require(contact.appearance)
+                switch member.relation {
+                case .mother, .father, .parent:
+                    #expect(appearance.dna == (member.key == "origin-parent-a" ? first : second))
+                case .stepParent:
+                    #expect(appearance.dna == step)
+                case .stepSibling:
+                    stepCount += 1
+                    #expect(appearance.dna == AppearanceSystem.inherited(seed: seed, identity: member.key, first: step,
+                        second: AppearanceSystem.founder(seed: seed, identity: "step-other-parent")))
+                case .halfSibling:
+                    halfCount += 1
+                    #expect(appearance.dna == AppearanceSystem.inherited(seed: seed, identity: member.key, first: first,
+                        second: AppearanceSystem.founder(seed: seed, identity: "half-other-parent")))
+                default:
+                    #expect(appearance.dna == AppearanceSystem.inherited(seed: seed, identity: member.key, first: first, second: second))
+                    if appearance.dna != player.dna { siblingVariants += 1 }
+                }
+                #expect(appearance.dna.naturalHairColor != .silver)
+            }
+        }
+        #expect(siblingVariants > 0 && stepCount > 0 && halfCount > 0)
+    }
+
+    @Test func characterStylingAndAgeDoNotChangeInheritanceOrOtherLifeState() throws {
+        var draft = CustomLifeDraft(name: "Jordan", household: .blendedFamily, seed: 42_424)
+        let initial = draft.preview.state
+        let appearance = try #require(initial.character.appearance)
+        draft.appearance = AppearanceSelection(hair: .coils, dye: .silver, glasses: .round)
+        let edited = draft.preview.state
+        let editedAppearance = try #require(edited.character.appearance)
+        #expect(editedAppearance.dna == appearance.dna)
+        #expect(editedAppearance.style.hair == .coils)
+        #expect(editedAppearance.composition(age: 14).hairColor == .silver)
+        #expect(edited.family == initial.family && edited.stats == initial.stats)
+        #expect(edited.world == initial.world && edited.randomStreams == initial.randomStreams)
+        #expect(edited.npcs == initial.npcs && edited.cash == initial.cash)
+        #expect(!appearance.composition(age: 14).ageMarks)
+        #expect(appearance.composition(age: 70).ageMarks)
+        #expect(appearance.composition(age: 70).hairColor == .silver)
+        let ids = editedAppearance.composition(age: 70).orderedSourceIDs
+        #expect(ids.contains("face-front-v1-frontHair-coils-silver"))
+        #expect(ids.last == "face-front-v1-glasses-round")
+        #expect(ids.allSatisfy { $0.hasPrefix("face-front-v1-") })
+        let decoded = try JSONDecoder().decode(LifeState.self, from: JSONEncoder().encode(edited))
+        #expect(decoded == edited)
+        draft.appearance.variant = 1
+        #expect(draft.preview.state.family == initial.family)
+        #expect(draft.preview.state.randomStreams == initial.randomStreams)
+        let simulator = LifeSimulator(state: edited, store: NoopTestPersistence())
+        simulator.ageUp()
+        #expect(simulator.state.character.appearance == editedAppearance)
+    }
+
+    @Test func version69AppearanceMigrationPreservesUnknownFaces() throws {
+        var state = LifeState(name: "Jordan", seed: 42_424, startingAge: 14)
+        state.family = FamilySystem.startingHousehold(seed: state.runSeed, character: state.character, choice: .singleParent)
+        state.saveVersion = 69
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("onelife-appearance-\(UUID().uuidString).json")
+        defer { try? FileManager.default.removeItem(at: url) }
+        try JSONEncoder().encode(state).write(to: url)
+        if case .loaded(let migrated) = LifePersistence(saveURL: url).load() {
+            #expect(migrated.saveVersion == LifeState.currentSaveVersion)
+            #expect(migrated.character.appearance == nil)
+            #expect(migrated.family == state.family)
+        } else { Issue.record("Version 69 should migrate without inventing an appearance") }
+    }
+
+    @Test func largeAndBlendedStartingHouseholdsKeepAllSiblings() throws {
+        var counts: [Int: Int] = [:]
+        var sawStep = false
+        var sawHalf = false
+        var largest: LifeState?
+        for seed in 1...1_000 {
+            let seed = UInt64(seed)
+            let character = Character(name: "Jordan", age: 14, surname: "Reed")
+            let regular = FamilySystem.startingHousehold(seed: seed, character: character, choice: .twoParents)
+            var blended = FamilySystem.startingHousehold(seed: seed, character: character, choice: .blendedFamily)
+            let count = regular.startingSiblingCount
+            counts[count, default: 0] += 1
+            #expect(blended.startingSiblingCount == count)
+            #expect(blended.contacts.filter { $0.startingMember?.relation == .stepParent }.count == 1)
+            #expect(blended.children.isEmpty && blended.dependentLoad == 0)
+            let stepSiblings = blended.contacts.filter { $0.startingMember?.relation == .stepSibling }
+            let halfSiblings = blended.contacts.filter { $0.startingMember?.relation == .halfSibling }
+            sawStep = sawStep || !stepSiblings.isEmpty
+            sawHalf = sawHalf || !halfSiblings.isEmpty
+            #expect(stepSiblings.allSatisfy { $0.role == .sibling })
+            #expect(halfSiblings.allSatisfy { $0.role == .sibling })
+            let before = blended.contacts
+            blended.clamp()
+            #expect(blended.contacts == before)
+            if blended.contacts.count == FamilyState.maximumContacts && largest == nil {
+                largest = LifeGenerationSystem.customPreview(name: "Jordan", seed: seed, origin: .balanced,
+                    context: .ordinary, definingTrait: .adaptable, talent: nil, household: .blendedFamily).state
+            }
+        }
+        #expect(Set(counts.keys) == Set(0...6))
+        #expect(counts[4, default: 0] > counts[5, default: 0])
+        #expect(counts[5, default: 0] > counts[6, default: 0])
+        #expect(counts[5, default: 0] + counts[6, default: 0] < 60)
+        #expect(sawStep && sawHalf)
+        var state = try #require(largest)
+        #expect(state.family.contacts.count == 9)
+        #expect(state.family.startingSiblingCount == 6)
+        let last = try #require(state.family.contacts.last)
+        #expect(DossierPersonVisual.focusOptions(in: state).contains { $0.reference == .family(last.id) })
+        FamilySystem.applyReactionBond(3, contactID: last.id, state: &state)
+        #expect(state.family.contacts.last?.bond == min(100, last.bond + 3))
+        let decoded = try JSONDecoder().decode(LifeState.self, from: JSONEncoder().encode(state))
+        #expect(decoded == state)
+        let simulator = LifeSimulator(state: state, store: NoopTestPersistence())
+        simulator.ageUp()
+        #expect(simulator.state.family.contacts.count == 9)
+    }
+
+    @Test func version68HouseholdMigratesWithoutAddingRelatives() throws {
+        var state = LifeState(name: "Jordan", seed: 42_424, startingAge: 14)
+        state.family = FamilySystem.startingHousehold(seed: state.runSeed, character: state.character, choice: .singleParent)
+        state.saveVersion = 68
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("onelife-household-\(UUID().uuidString).json")
+        defer { try? FileManager.default.removeItem(at: url) }
+        try JSONEncoder().encode(state).write(to: url)
+        if case .loaded(let migrated) = LifePersistence(saveURL: url).load() {
+            #expect(migrated.saveVersion == LifeState.currentSaveVersion)
+            #expect(migrated.family == state.family)
+        } else {
+            Issue.record("Version 68 household should migrate unchanged")
+        }
+    }
+
+    @Test func customHouseholdDoesNotRerollWorldOrGameplayStreams() throws {
+        let first = LifeGenerationSystem.customPreview(
+            name: "Jordan", seed: 42_424, origin: .balanced, context: .ordinary,
+            definingTrait: .adaptable, talent: nil, surname: "Reed", gender: .female, household: .singleParent
+        )
+        let second = LifeGenerationSystem.customPreview(
+            name: "Jordan", seed: 42_424, origin: .balanced, context: .ordinary,
+            definingTrait: .adaptable, talent: nil, surname: "Grant", gender: .nonbinary, household: .relativeGuardian
+        )
+        #expect(first.state.character.displayName == "Jordan Reed")
+        #expect(first.state.character.gender == .female)
+        #expect(second.state.character.displayName == "Jordan Grant")
+        #expect(first.state.family.startingHousehold == .singleParent)
+        #expect(second.state.family.startingHousehold == .relativeGuardian)
+        #expect(first.state.stats == second.state.stats)
+        #expect(first.state.randomStreams == second.state.randomStreams)
+        #expect(first.state.world == second.state.world)
+        #expect(first.state.education == second.state.education)
+        #expect(first.state.npcs == second.state.npcs)
+        #expect(first.state.cash == second.state.cash)
+
+        var state = first.state
+        let contact = try #require(state.family.contacts.first)
+        #expect(DossierPersonVisual.focusOptions(in: state).contains { $0.reference == .family(contact.id) })
+        FamilySystem.applyReactionBond(3, contactID: contact.id, state: &state)
+        #expect(state.family.contacts.first?.bond == min(100, contact.bond + 3))
+        #expect(state.family.contacts.first?.startingMember == contact.startingMember)
+        let decoded = try JSONDecoder().decode(LifeState.self, from: JSONEncoder().encode(state))
+        #expect(decoded == state)
+
+        let a = LifeSimulator(state: first.state, store: NoopTestPersistence())
+        let b = LifeSimulator(state: first.state, store: NoopTestPersistence())
+        a.ageUp()
+        b.ageUp()
+        #expect(a.state == b.state)
+    }
+
+    @Test func legacyIdentityAndContactDecodeWithoutInventingFamily() throws {
+        let legacyCharacter = try JSONDecoder().decode(Character.self, from: Data(
+            #"{"id":"00000000-0000-0000-0000-000000000001","name":"Existing Name","age":40}"#.utf8
+        ))
+        #expect(legacyCharacter.displayName == "Existing Name")
+        #expect(legacyCharacter.surname == nil && legacyCharacter.gender == nil)
+        let legacyContact = try JSONDecoder().decode(FamilyContact.self, from: Data(
+            #"{"name":"Lee","role":"sibling","bond":57,"lastResolvedAge":40}"#.utf8
+        ))
+        #expect(legacyContact.id == "sibling-Lee")
+        #expect(legacyContact.startingMember == nil)
+        var legacy = LifeState(name: "Existing Name", seed: 42_424, startingAge: 40)
+        legacy.saveVersion = 66
+        legacy.family.contacts = [legacyContact]
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("onelife-identity-\(UUID().uuidString).json")
+        defer { try? FileManager.default.removeItem(at: url) }
+        try JSONEncoder().encode(legacy).write(to: url)
+        if case .loaded(let migrated) = LifePersistence(saveURL: url).load() {
+            #expect(migrated.saveVersion == LifeState.currentSaveVersion)
+            #expect(migrated.character == legacy.character)
+            #expect(migrated.family == legacy.family)
+            #expect(migrated.randomStreams == legacy.randomStreams)
+        } else {
+            Issue.record("Version 66 save should migrate without inventing relatives")
+        }
+    }
+
+    @Test func geographyCatalogAndSearchCoverPlayableCities() throws {
+        let cities = GeographyCatalog.cities
+        #expect(cities.count == 30)
+        #expect(Set(cities.map(\.summary)).count == cities.count)
+        #expect(GeographyCatalog.matching("  tx ") == GeographyCatalog.matching("Texas"))
+        #expect(GeographyCatalog.matching("Fort Wo") == [.fortWorth])
+        #expect(GeographyCatalog.matching("California") == [.losAngeles, .sanDiego, .sanFrancisco])
+        #expect(GeographyCatalog.matching("DC") == [.washington])
+        #expect(GeographyCatalog.matching("Harbor Point").isEmpty)
+        for city in cities {
+            #expect(city.definition.weight > 0 && !city.definition.detail.isEmpty)
+            let draft = CustomLifeDraft(name: "Jordan", birthplace: city, seed: 42_424)
+            let world = draft.preview.state.world
+            #expect(world.birthplace == city && world.residence == city)
+            #expect(world.profile == city.profile)
+            let data = try JSONEncoder().encode(world)
+            #expect(try JSONDecoder().decode(WorldState.self, from: data) == world)
+        }
+    }
+
+    @Test func residenceCanChangeWithoutRewritingOrigin() throws {
+        var state = CustomLifeDraft(name: "Jordan", birthplace: .dallas, seed: 42_424).preview.state
+        let before = state
+        state.world.setResidence(.losAngeles)
+        #expect(state.world.birthplace == .dallas)
+        #expect(state.world.residence == .losAngeles)
+        #expect(state.world.profile == CityID.losAngeles.profile)
+        #expect(state.world.worldRandom == before.world.worldRandom)
+        #expect(state.world.conditions == before.world.conditions)
+        #expect(state.family == before.family && state.education == before.education)
+        #expect(DossierOpeningChapter.resolve(for: state)?.background.contains("Dallas, TX") == true)
+        let data = try JSONEncoder().encode(state)
+        #expect(try JSONDecoder().decode(LifeState.self, from: data) == state)
+    }
+
+    @Test func version71KeepsFictionalBirthplacesAndProfiles() throws {
+        for city in [CityID.harborPoint, .breakwater, .ironwood, .mapleJunction, .mesaGrove, .cedarFlats] {
+            var original = LifeState(name: "Jordan", seed: 42_424, birthplace: city)
+            original.saveVersion = 71
+            original.world.profile = .neutral
+            let data = try JSONEncoder().encode(original)
+            var json = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
+            var world = try #require(json["world"] as? [String: Any])
+            world.removeValue(forKey: "residence")
+            json["world"] = world
+            let url = FileManager.default.temporaryDirectory.appendingPathComponent("old-city-\(UUID()).json")
+            defer { try? FileManager.default.removeItem(at: url) }
+            try JSONSerialization.data(withJSONObject: json).write(to: url)
+            guard case .loaded(let loaded) = LifePersistence(saveURL: url).load() else {
+                Issue.record("Could not load \(city.rawValue) from v71")
+                continue
+            }
+            #expect(loaded.saveVersion == LifeState.currentSaveVersion)
+            #expect(loaded.world == original.world)
+            #expect(loaded.world.residence == city && loaded.world.birthplace == city)
+            #expect(!GeographyCatalog.cities.contains(city))
+        }
+    }
+
+    @Test func birthplaceGenerationIsStableAndUsesIndependentSchoolLane() throws {
+        var places = Set<CityID>()
+        var schools: [CityID: Set<SchoolEnvironment>] = [:]
+        for seed in 1...200 {
+            let seed = UInt64(seed)
+            let state = LifeGenerationSystem.randomPreview(seed: seed).state
+            let place = try #require(state.world.birthplace)
+            places.insert(place)
+            #expect(place == WorldSystem.generatedBirthplace(runSeed: seed))
+            #expect(state.world.profile == place.profile)
+            #expect(state.world.worldRandom == WorldSystem.initialize(runSeed: seed).worldRandom)
+            #expect(state.world.publicHealth == WorldSystem.initialize(runSeed: seed).publicHealth)
+            for place in GeographyCatalog.cities {
+                schools[place, default: []].insert(EducationSystem.schoolEnvironment(for: seed, birthplace: place))
+            }
+        }
+        for seed in 201...2_000 {
+            places.insert(WorldSystem.generatedBirthplace(runSeed: UInt64(seed)))
+        }
+        #expect(places == Set(GeographyCatalog.cities))
+        #expect(schools.values.allSatisfy { $0.count == SchoolEnvironment.allCases.count })
+    }
+
+    @Test func birthplaceChangesLocalPolicyWithoutRerollingTheLife() throws {
+        var draft = CustomLifeDraft(name: "Jordan", birthplace: .boston, seed: 42_424)
+        let metro = draft.preview.state
+        draft.birthplace = .beckley
+        let town = draft.preview.state
+        #expect(metro.character == town.character)
+        #expect(metro.family == town.family)
+        #expect(metro.npcs == town.npcs)
+        #expect(metro.stats == town.stats)
+        #expect(metro.randomStreams == town.randomStreams)
+        #expect(metro.world.worldRandom == town.world.worldRandom)
+        #expect(metro.world.publicHealth == town.world.publicHealth)
+        let metroPolicy = WorldSystem.modifiers(for: metro.world)
+        let townPolicy = WorldSystem.modifiers(for: town.world)
+        #expect(metroPolicy.livingCostMultiplier == 1.10)
+        #expect(townPolicy.livingCostMultiplier == 0.92)
+        #expect(metroPolicy.layoffRiskMultiplier == 0.80)
+        #expect(townPolicy.layoffRiskMultiplier == 1.25)
+        #expect(metroPolicy.hiringModifier == 6 && townPolicy.hiringModifier == -6)
+        #expect(metroPolicy.unemploymentSupport == 7_000 && townPolicy.unemploymentSupport == 3_500)
+        var adult = metro
+        adult.character.age = 30
+        #expect(EconomyCalculator.essentialCost(adult, world: metroPolicy) > EconomyCalculator.essentialCost(adult, world: townPolicy))
+        #expect(CareerSystem.jobSearchChance(state: adult, world: metroPolicy) > CareerSystem.jobSearchChance(state: adult, world: townPolicy))
+        let decoded = try JSONDecoder().decode(LifeState.self, from: JSONEncoder().encode(town))
+        #expect(decoded == town)
+        #expect(DossierOpeningChapter.resolve(for: town)?.background.contains("Beckley, WV") == true)
+        draft.birthplace = nil
+        #expect(draft.preview.state.world.birthplace == WorldSystem.generatedBirthplace(runSeed: draft.seed))
+    }
+
+    @Test func legacyWorldWithoutBirthplaceMigratesUnchanged() throws {
+        var legacy = LifeState(name: "Existing Name", seed: 42_424, startingAge: 40)
+        legacy.saveVersion = 67
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("onelife-geography-\(UUID().uuidString).json")
+        defer { try? FileManager.default.removeItem(at: url) }
+        try JSONEncoder().encode(legacy).write(to: url)
+        if case .loaded(let migrated) = LifePersistence(saveURL: url).load() {
+            #expect(migrated.saveVersion == LifeState.currentSaveVersion)
+            #expect(migrated.world == legacy.world)
+            #expect(migrated.education == legacy.education)
+            #expect(migrated.world.birthplace == nil && migrated.world.residence == nil)
+        } else {
+            Issue.record("Version 67 save should retain its original world")
+        }
     }
 
     @Test func seededLifeGenerationIsStableAndCreatesInitialPeople() {
@@ -9805,6 +10764,125 @@ struct EconomyTests {
         #expect(lossID == 25)
     }
 
+    @Test func regionalForecastMatchesAnnualSettlementInEveryCity() throws {
+        for city in GeographyCatalog.cities {
+            var state = neutral()
+            state.cash = 50_000
+            state.world.setResidence(city)
+            let before = state
+            let policy = WorldSystem.modifiers(for: state.world)
+            let region = try #require(policy.region)
+            let forecast = EconomyCalculator.forecast(state).detail
+            #expect(state == before)
+            #expect(forecast.earnings == 420 * region.office)
+            #expect(forecast.essentials == 108 * region.essentials)
+            #expect(forecast.primaryHousing == 144 * region.rent)
+            #expect(forecast.stateIncomeTax == region.incomeTax(on: forecast.earnings))
+            #expect(forecast.totalTaxes == EconomyPolicy.tax(forecast.earnings) + (forecast.stateIncomeTax ?? 0))
+            #expect(AssetSystem.financialSnapshot(assets: state.assets, world: policy).annualPropertyCosts == forecast.primaryHousing)
+            _ = FinanceSystem.settleEconomy(state: &state, world: policy)
+            #expect(state.finance.annualLedger.economy == forecast)
+            #expect(state.cash - before.cash == forecast.expectedNet)
+            let after = state
+            _ = FinanceSystem.settleEconomy(state: &state, world: policy)
+            #expect(state == after)
+        }
+    }
+
+    @Test func regionalPayAndCostsCreateRealTradeoffs() {
+        var state = neutral()
+        state.world.setResidence(.dallas)
+        let dallas = EconomyCalculator.forecast(state).detail
+        #expect(dallas.earnings == 42_000 && dallas.stateIncomeTax == 0)
+        state.world.setResidence(.losAngeles)
+        let la = EconomyCalculator.forecast(state).detail
+        #expect(la.earnings == 52_500 && la.stateIncomeTax == 2_190)
+        #expect(la.primaryHousing == 23_760 && la.essentials == 12_744)
+        #expect(la.expectedNet < dallas.expectedNet)
+        state.career.track = .trades
+        #expect(EconomyCalculator.projectedPay(state) == 52_800)
+        state.career.careerClass = .partTime
+        #expect(EconomyCalculator.projectedPay(state) == 23_760)
+        state.career.careerClass = .normal
+        state.career.track = .freelance
+        #expect(EconomyCalculator.projectedPay(state) == 38_000)
+        state.career.track = .office
+        state.career.careerClass = .special
+        #expect(EconomyCalculator.projectedPay(state) == EconomyPolicy.salary(state.career))
+        state.career.level = .retired
+        #expect(EconomyCalculator.forecast(state).detail.stateIncomeTax == 0)
+        #expect(EconomyCalculator.forecast(state).detail.pension == EconomyPolicy.pension)
+    }
+
+    @Test func regionalTaxUsesEachEarnersAllowanceAndReconcilesExtraWork() throws {
+        var state = neutral()
+        state.world.setResidence(.losAngeles)
+        state.partner = PartnerState(name: "Partner", startedAge: 20, compatibility: 80, bond: 90,
+                                     lastInteractionAge: 30, committed: true, stage: .married)
+        state.cash = 10_000
+        let policy = WorldSystem.modifiers(for: state.world)
+        let region = try #require(policy.region)
+        #expect(region.incomeTax(on: 16_000) == 0)
+        #expect(region.incomeTax(on: 17_000) == 60)
+        FinanceSystem.creditExtra(2_000, state: &state)
+        #expect(state.cash == 11_330)
+        let d = EconomyCalculator.forecast(state).detail
+        #expect(d.partnerEarnings == 29_280)
+        #expect(d.stateIncomeTax == 2_310 + 797)
+        #expect(d.taxReconciliation == d.totalTaxes - 670)
+        let rental = EconomyCalculator.calculate(state, world: policy, earned: d.earnings, rent: 5_000)
+        #expect(rental.detail.stateIncomeTax == 2_610 + 797)
+        _ = FinanceSystem.settleEconomy(state: &state, world: policy)
+        #expect(state.cash == 12_000 + d.earnings + d.partnerEarnings - d.totalTaxes - d.primaryHousing - d.essentials - d.discretionary)
+        #expect(state.finance.economy.extraWithholding == 0)
+        let saved = try JSONEncoder().encode(state)
+        #expect(try JSONDecoder().decode(LifeState.self, from: saved).finance.annualLedger.economy == d)
+    }
+
+    @Test func regionalMortgageQuoteMatchesPurchaseAndPreservesOwnedValue() throws {
+        var state = neutral()
+        state.world.setResidence(.losAngeles)
+        state.career.level = .senior
+        state.cash = 52_499
+        let listing = try #require(AssetCatalog.listing(for: "house-starter-condo"))
+        let preview = try #require(AssetSystem.purchasePreview(for: listing, state: state))
+        #expect(preview.cashDue == 52_500 && preview.mortgageBalance == 210_000)
+        #expect(AssetSystem.availability(for: listing, state: state) != .available)
+        #expect(AssetSystem.purchase(listingID: listing.id, state: &state) == nil)
+        state.cash += 1
+        let purchase = try #require(AssetSystem.purchase(listingID: listing.id, state: &state))
+        let property = try #require(state.assets.primaryProperty)
+        #expect(purchase.cashDelta == -preview.cashDue && state.cash == 0)
+        #expect(property.purchasePrice == 262_500 && property.mortgageBalance == preview.mortgageBalance)
+        #expect(property.totalAnnualCost == preview.estimatedAnnualPropertyCosts)
+        #expect(property.mortgageMonthlyPayment * 12 == preview.annualMortgagePayments)
+        state.world.setResidence(.beckley)
+        #expect(state.assets.primaryProperty == property)
+        #expect(AssetSystem.purchasePreview(for: listing, state: state)?.cashDue == 19_800)
+    }
+
+    @Test func regionalRatesComposeWithShocksAndLegacyLives() throws {
+        var state = neutral()
+        state.world.setResidence(.losAngeles)
+        state.world.conditions.macro = .expansion
+        state.world.conditions.price = .housingCrunch
+        let policy = WorldSystem.modifiers(for: state.world)
+        #expect(EconomyCalculator.annualRent(world: policy) == 27_324)
+        #expect(EconomyCalculator.annualRent(world: policy, temporary: true) == 16_394)
+        #expect(EconomyCalculator.earnings(state, world: policy) == 55_650)
+        #expect(EconomyCalculator.essentialCost(state, world: policy) == 13_126)
+        state.world = WorldSystem.initialize(runSeed: 551, birthplace: .harborPoint)
+        let legacy = EconomyCalculator.forecast(state).detail
+        #expect(legacy.earnings == 42_000 && legacy.primaryHousing == 14_400)
+        #expect(legacy.stateIncomeTax == nil && legacy.essentials == 11_880)
+        let data = try JSONEncoder().encode(legacy)
+        #expect(try JSONDecoder().decode(EconomyAnnualDetail.self, from: data) == legacy)
+        state.character.age = 14
+        state.world.setResidence(.newYorkCity)
+        #expect(EconomyCalculator.forecast(state).detail.totalTaxes == 0)
+        #expect(EconomyCalculator.forecast(state).detail.primaryHousing == 0)
+    }
+
     @Test func ordinaryWorkSupportsEarnedStability() {
         let s = neutral()
         let d = EconomyCalculator.calculate(s, world: WorldModifierSnapshot(), earned: 42_000, rent: 0).detail
@@ -11848,6 +12926,60 @@ private final class NoopTestPersistence: LifePersisting, @unchecked Sendable {
 
 
 @Suite @MainActor struct LifeFeedPhaseThreeTests {
+    @Test func openingReflectsGeneratedIdentityWithoutAddingHistory() throws {
+        var state = LifeGenerationSystem.customPreview(
+            name: "Opening", seed: 7185, origin: .academic, context: .precarious,
+            definingTrait: .reserved, talent: .publicLeadership
+        ).state
+        let before = try JSONEncoder().encode(state)
+        let opening = try #require(DossierOpeningChapter.resolve(for: state))
+        #expect(opening.headline == "Your story begins in high school")
+        #expect(opening.background.contains(state.startingContext.title))
+        #expect(opening.background.contains(state.education.schoolEnvironment.title))
+        #expect(opening.identity.contains(state.personality.definingTrait.title))
+        #expect(opening.identity.contains(try #require(state.personality.talent).title))
+        #expect(opening.friend == state.npcs[.friend]?.name)
+        #expect(opening.guidance?.contains("Age Up") == true)
+        #expect(state.history.isEmpty)
+        #expect(state.historySequence == 0)
+        let decoded = try JSONDecoder().decode(LifeState.self, from: before)
+        #expect(DossierOpeningChapter.resolve(for: decoded) == opening)
+        state.flags.seenInstantHint = true
+        #expect(DossierOpeningChapter.resolve(for: state)?.guidance == "Age Up advances one year.")
+        state.flags.seenAgeUpHint = true
+        state.personality.talent = nil
+        state.npcs[.friend] = nil
+        let revisited = try #require(DossierOpeningChapter.resolve(for: state))
+        #expect(revisited.guidance == nil)
+        #expect(!revisited.identity.contains("Talent:"))
+        #expect(revisited.friend == nil)
+    }
+
+    @Test func openingYieldsToRealRecordsAndYearlyChanges() throws {
+        let fresh = LifeGenerationSystem.customPreview(
+            name: "Opening", seed: 7186, origin: .balanced, context: .ordinary,
+            definingTrait: .reserved, talent: nil
+        ).state
+        #expect(DossierOpeningChapter.resolve(for: fresh) != nil)
+        var state = fresh
+        let entry = HistoryEntry(id: 1, age: 14, headline: "Time for a hobby",
+            detail: "Made progress.", deltas: DeltaSummary())
+        state.appendHistory(entry)
+        #expect(DossierOpeningChapter.resolve(for: state) == nil)
+        state = fresh
+        state.historyArchive = [entry]
+        #expect(DossierOpeningChapter.resolve(for: state) == nil)
+        state = fresh
+        state.lastYearSummary = YearSummary(bullets: ["Age 15"], stanceTitle: nil,
+            shapeTitle: nil, focusNote: nil, silenceNote: nil, wasQuiet: true,
+            age: 15, headline: "A quiet year")
+        #expect(DossierOpeningChapter.resolve(for: state) == nil)
+        let simulator = LifeSimulator(state: fresh, store: NoopTestPersistence())
+        simulator.ageUp()
+        #expect(simulator.state.character.age == 15)
+        #expect(DossierOpeningChapter.resolve(for: simulator.state) == nil)
+    }
+
     @Test func archiveRetainsEveryNewEntryAndRoundTrips() throws {
         var state = LifeState(name: "Archive", seed: 7090, startingAge: 30)
         for id in 1...65 {
@@ -12370,5 +13502,273 @@ private final class NoopTestPersistence: LifePersisting, @unchecked Sendable {
         #expect(CrimeSystem.executeSolo(operation: .mischief, state: &state) == nil)
         #expect(IncomeActivitySystem.lockReason(for: .sideHustle, in: state) != nil)
         #expect(state == recovering)
+    }
+}
+
+@Suite @MainActor struct ActivityOpportunityPhaseFiveTests {
+    @Test func hobbyPracticePersistsAndDoesNotChangeJob() throws {
+        var state = LifeState(name: "Hobbies", seed: 42, startingAge: 26)
+        state.cash = 500
+        let sim = LifeSimulator(state: state, store: ManualPersistence())
+        let level = sim.state.career.level
+        _ = try #require(sim.execute(.domain(.independentMusic)))
+        _ = try #require(sim.execute(.domain(.recreationalSport)))
+        #expect(sim.state.cash == 500)
+        #expect(sim.state.career.level == level)
+        #expect(sim.state.career.musicHobby?.activeYears == 1)
+        #expect(sim.state.athlete.recreationalRecord?.activeYears == 1)
+        let frozen = sim.state
+        #expect(sim.execute(.domain(.independentMusic)) == nil)
+        #expect(sim.execute(.domain(.recreationalSport)) == nil)
+        #expect(sim.state == frozen)
+        #expect(try JSONDecoder().decode(LifeState.self, from: JSONEncoder().encode(frozen)) == frozen)
+    }
+
+    @Test func discoveryIsBoundedAndAcceptanceDoesNotChangeCareer() throws {
+        var state = LifeState(name: "Music", seed: 45, startingAge: 26)
+        state.career.musicHobby = .init(skill: 35, activeYears: 3, lastAge: 25)
+        state.career.activityOpportunities = .init(missedChecks: ["music": 2])
+        state.career.level = .unemployed
+        _ = ActivityOpportunitySystem.resolveYear(state: &state)
+        let offer = try #require(state.career.activityOpportunities?.pending)
+        let initial = state
+        _ = ActivityOpportunitySystem.resolveYear(state: &state)
+        #expect(state == initial)
+        let sim = LifeSimulator(state: state, store: ManualPersistence())
+        _ = try #require(sim.execute(.domain(.activityOpportunity(offer.id, true))))
+        #expect(sim.state.career.level == .unemployed)
+        #expect(sim.state.career.careerClass == .normal)
+        #expect(sim.state.cash == initial.cash)
+        #expect(sim.availability(for: .registered(.pursuePerformanceCareer)) == .available)
+        let accepted = sim.state
+        #expect(sim.execute(.domain(.activityOpportunity(offer.id, true))) == nil)
+        #expect(sim.state == accepted)
+        _ = try #require(sim.execute(.pursuePerformanceCareer))
+        #expect(sim.state.career.specialCareerID == .performance)
+        #expect(sim.state.career.level == .entry)
+        #expect(!ActivityOpportunitySystem.hasAccess(.music, in: sim.state))
+    }
+
+    @Test func expiredAndDeclinedOffersCannotBeReplayed() throws {
+        var state = LifeState(name: "Business", seed: 46, startingAge: 30)
+        state.finance.economy.sideWork = .init(commitments: 4, yearsActive: 3, lastAge: 29, proficiency: 10)
+        state.career.activityOpportunities = .init(missedChecks: ["business": 2])
+        _ = ActivityOpportunitySystem.resolveYear(state: &state)
+        let offer = try #require(state.career.activityOpportunities?.pending)
+        var declined = state
+        #expect(ActivityOpportunitySystem.decide(id: offer.id, accept: false, state: &declined) != nil)
+        #expect(declined.career.activityOpportunities?.cooldownUntil["business"] == 33)
+        #expect(ActivityOpportunitySystem.decide(id: offer.id, accept: true, state: &declined) == nil)
+        state.character.age = offer.expiresAge
+        _ = ActivityOpportunitySystem.resolveYear(state: &state)
+        #expect(state.career.activityOpportunities?.pending == nil)
+        #expect(ActivityOpportunitySystem.decide(id: offer.id, accept: true, state: &state) == nil)
+    }
+}
+
+@Suite @MainActor struct ActivityContentPhaseSixTests {
+    @Test func categorySwitchingUsesSameCommitment() throws {
+        var state = LifeState(name: "Activities", seed: 602, startingAge: 26)
+        state.cash = 10_000
+        let sim = LifeSimulator(state: state, store: ManualPersistence())
+        _ = try #require(sim.execute(.exercise))
+        #expect(AdaptiveActivityCadence.priorUses(for: .goWalking, in: sim.state) == 1)
+        _ = try #require(sim.execute(.pursueHobby))
+        #expect(AdaptiveActivityCadence.priorUses(for: .writeForFun, in: sim.state) == 1)
+        _ = try #require(sim.execute(.visitMuseum))
+        #expect(sim.execute(.goToCinema) == nil)
+        _ = try #require(sim.execute(.personalCareRoutine))
+        #expect(sim.execute(.getHaircut) == nil)
+        _ = try #require(sim.execute(.playGroupGames))
+        #expect(sim.execute(.volunteerLocally) == nil)
+        let restored = try JSONDecoder().decode(LifeState.self, from: JSONEncoder().encode(sim.state))
+        #expect(restored == sim.state)
+        #expect(AdaptiveActivityCadence.status(for: .goToCinema, in: restored) == .enough)
+    }
+
+    @Test func paidAndRestrictedActivitiesRejectWithoutMutation() throws {
+        var state = LifeState(name: "Activities", seed: 603, startingAge: 26)
+        state.cash = 0
+        let sim = LifeSimulator(state: state, store: ManualPersistence())
+        let snapshot = sim.state
+        #expect(sim.execute(.takeWeekendBreak) == nil)
+        #expect(sim.state == snapshot)
+        _ = try #require(sim.execute(.personalCareRoutine))
+        state.prison.security = .low
+        state.prison.sentenceYearsRemaining = 2
+        let restricted = LifeSimulator(state: state, store: ManualPersistence())
+        let frozen = restricted.state
+        #expect(restricted.execute(.readForPleasure) == nil)
+        #expect(restricted.state == frozen)
+    }
+
+    @Test func oldCanonicalUsageIsPreservedAndNextAgeRefreshes() throws {
+        let sim = LifeSimulator(state: LifeState(name: "Existing", seed: 604, startingAge: 26), store: ManualPersistence())
+        _ = try #require(sim.execute(.exercise))
+        var old = sim.state
+        old.saveVersion = 65
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("content-v65-\(UUID().uuidString).json")
+        defer { try? FileManager.default.removeItem(at: url) }
+        try JSONEncoder().encode(old).write(to: url)
+        guard case .loaded(var migrated) = LifePersistence(saveURL: url).load() else {
+            Issue.record("Could not migrate v65")
+            return
+        }
+        #expect(migrated.activityCadence == old.activityCadence)
+        #expect(migrated.randomStreams == old.randomStreams)
+        #expect(AdaptiveActivityCadence.priorUses(for: .goWalking, in: migrated) == 1)
+        migrated.character.age += 1
+        migrated.clamp()
+        #expect(AdaptiveActivityCadence.status(for: .goWalking, in: migrated) == .fresh)
+    }
+}
+
+@MainActor
+struct RelocationTests {
+    private func fixture(city: CityID? = .dallas) -> LifeState {
+        var state = LifeState(name: "Jordan", seed: 12_003, startingAge: 30, birthplace: city)
+        state.cash = 20_000
+        state.career.track = .office
+        state.career.occupation = .accountant
+        state.flags.hasJob = true
+        state.flags.attendsSchool = false
+        return state
+    }
+
+    private func game(_ state: LifeState) -> LifeSimulator {
+        LifeSimulator(state: state, store: ManualPersistence())
+    }
+
+    @Test func comparisonIsPureAndCommitMatchesTheForecast() throws {
+        let simulator = game(fixture())
+        let before = simulator.state
+        #expect(simulator.moveQuote(to: .dallas) == nil)
+        #expect(simulator.moveQuote(to: .harborPoint) == nil)
+        for city in GeographyCatalog.cities where city != .dallas {
+            let plan = try #require(simulator.moveQuote(to: city))
+            #expect(plan.blocker == nil && plan.transport == (city.definition.jurisdiction == .tx ? 750 : 1_800))
+            #expect(plan.proposed.monthlyRent == 12 * (city.economy?.rent ?? 0))
+        }
+        let quote = try #require(simulator.moveQuote(to: .losAngeles, comparing: .actor))
+        #expect(quote.current.pay == 42_000 && quote.proposed.pay == 52_500)
+        #expect(quote.current.monthlyRent == 1_200 && quote.proposed.monthlyRent == 1_980)
+        #expect(quote.current.stateTax == 0 && quote.proposed.stateTax == 2_190)
+        #expect(quote.proposed.hiringChance > quote.current.hiringChance)
+        #expect(quote.cost == 2_790 && quote.remainingCash == 17_210)
+        #expect(simulator.state == before && simulator.lastOutcome == nil)
+        let result = try #require(simulator.relocate(quote))
+        let after = simulator.state
+        #expect(result.deltas.cash == -quote.cost && after.cash == quote.remainingCash)
+        #expect(after.world.birthplace == .dallas && after.world.residence == .losAngeles)
+        #expect(after.world.profile == CityID.losAngeles.profile)
+        #expect(after.world.conditions == before.world.conditions && after.world.worldRandom == before.world.worldRandom)
+        #expect(after.education == before.education && after.family == before.family)
+        #expect(after.career.occupation == .accountant && after.career.level == before.career.level)
+        #expect(after.career.workplace.managerRelationship == before.career.workplace.managerRelationship - 5)
+        #expect(after.timeline.last?.headline == result.headline)
+        #expect(after.historySequence == before.historySequence + 1)
+        #expect(simulator.relocate(quote) == nil && simulator.state == after)
+        let saved = try JSONDecoder().decode(LifeState.self, from: JSONEncoder().encode(after))
+        let reload = game(saved)
+        #expect(reload.state.world == after.world)
+        #expect(reload.moveQuote(to: .houston)?.blocker != nil)
+        #expect(EconomyCalculator.forecast(saved).detail.expectedNet == quote.proposed.annualNet)
+        var settled = saved
+        _ = FinanceSystem.settleEconomy(state: &settled, world: WorldSystem.modifiers(for: saved.world))
+        #expect(settled.cash == quote.remainingCash + quote.proposed.annualNet)
+    }
+
+    @Test func movingRespectsCashTimingAndLocalOffice() throws {
+        var state = fixture()
+        state.cash = 2_789
+        let short = game(state)
+        let blocked = try #require(short.moveQuote(to: .losAngeles))
+        let before = short.state
+        #expect(blocked.blocker != nil && short.relocate(blocked) == nil)
+        #expect(short.state == before)
+        state.cash = 2_790
+        let enough = game(state)
+        let exact = try #require(enough.moveQuote(to: .losAngeles))
+        state.cash += 1
+        let changed = game(state)
+        #expect(changed.relocate(exact) == nil && changed.state.cash == 2_791)
+        #expect(enough.relocate(exact) != nil)
+        #expect(enough.state.cash == 0 && enough.state.finance.consumerDebt == 0)
+        state.character.age = 17
+        #expect(game(state).moveQuote(to: .houston)?.blocker != nil)
+        state.character.age = 30
+        state.career.politics = PoliticsState(office: .mayor, yearsInTerm: 0)
+        #expect(game(state).moveQuote(to: .houston)?.blocker != nil)
+        state.career.politics?.office = .governor
+        #expect(game(state).moveQuote(to: .houston)?.blocker == nil)
+        #expect(game(state).moveQuote(to: .losAngeles)?.blocker != nil)
+        state.career.politics = nil
+        state.isGameOver = true
+        #expect(game(state).moveQuote(to: .houston)?.blocker != nil)
+    }
+
+    @Test func householdMovesTogetherAndDistanceAffectsOnlyActiveRapport() throws {
+        var state = fixture()
+        state.partner = PartnerState(name: "Taylor", startedAge: 22, compatibility: 70, lastInteractionAge: 30, committed: true, stage: .married)
+        state.family.children = [ChildState(name: "Jo", age: 7, temperament: .curious)]
+        state.npcs = NPCDirectory()
+        var friend = NPCState(memberID: "friend1", name: "Jamie", role: .friend, importance: .recurring,
+                              coreFlags: [.fair], rapport: 18, lastInteractionAge: 29)
+        state.npcs.insert(friend)
+        friend.memberID = "friend2"
+        friend.activity = .dormant
+        state.npcs.insert(friend)
+        let simulator = game(state)
+        let plan = try #require(simulator.moveQuote(to: .fortWorth))
+        #expect(plan.additionalPeople == 2 && plan.householdCost == 600)
+        #expect(plan.friendsAffected == 1 && plan.rapportLoss == 2)
+        _ = try #require(simulator.relocate(plan))
+        #expect(simulator.state.npcs.member(id: "friend1")?.rapport == 16)
+        #expect(simulator.state.npcs.member(id: "friend1")?.lastInteractionAge == 29)
+        #expect(simulator.state.npcs.member(id: "friend2") == friend)
+        #expect(simulator.state.partner == state.partner && simulator.state.family == state.family)
+    }
+
+    @Test func remoteHomesKeepTheirDebtAndLeasesUntilYouReturn() throws {
+        var state = fixture()
+        let condo = OwnedProperty(id: 1, listingID: "house-starter-condo", name: "Condo", purchaseAge: 23,
+                                  purchasePrice: 150_000, mortgageBalance: 90_000, annualCost: 3_750,
+                                  delinquentYears: 0, isPrimaryResidence: true)
+        let lease = RentalPropertyState(strategy: .market,
+            tenant: RentalTenantProfile(id: 1, name: "Renter", householdType: .individual, reliability: 80,
+                                        care: 72, occupiedSinceAge: 29, leaseYearsRemaining: 2), listedAge: 29)
+        let rental = OwnedProperty(id: 2, listingID: "house-townhouse", name: "Rental", purchaseAge: 27,
+                                   purchasePrice: 225_000, mortgageBalance: 120_000, annualCost: 5_625,
+                                   delinquentYears: 0, isPrimaryResidence: false, rental: lease)
+        state.assets.properties = [condo, rental]
+        let simulator = game(state)
+        let plan = try #require(simulator.moveQuote(to: .austin))
+        #expect(plan.current.monthlyRent == 0 && plan.proposed.monthlyRent > 0)
+        #expect(plan.proposed.annualPropertyCosts == plan.current.annualPropertyCosts)
+        _ = try #require(simulator.relocate(plan))
+        var moved = try JSONDecoder().decode(LifeState.self, from: JSONEncoder().encode(simulator.state))
+        moved.clamp()
+        #expect(moved.assets.primaryProperty == nil)
+        #expect(moved.assets.properties[0].remoteMarket?.city == .dallas)
+        #expect(moved.assets.properties[0].use == .vacant)
+        #expect(moved.assets.totalMortgageDebt == state.assets.totalMortgageDebt)
+        #expect(moved.assets.properties[1].rental == lease)
+        moved.character.age += 1
+        let back = game(moved)
+        let home = try #require(back.moveQuote(to: .dallas))
+        #expect(home.returningHome == "Condo" && home.setup == 0 && home.proposed.monthlyRent == 0)
+        _ = try #require(back.relocate(home))
+        #expect(back.state.assets.primaryProperty == condo)
+        #expect(back.state.assets.properties[1].rental == lease)
+    }
+
+    @Test func oldOriginsCanMoveWithoutInventingABirthplace() throws {
+        for origin in [CityID?.none, .harborPoint] {
+            let simulator = game(fixture(city: origin))
+            let quote = try #require(simulator.moveQuote(to: .odessa))
+            _ = try #require(simulator.relocate(quote))
+            let decoded = try JSONDecoder().decode(LifeState.self, from: JSONEncoder().encode(simulator.state))
+            #expect(decoded.world.birthplace == origin && decoded.world.residence == .odessa)
+        }
     }
 }

@@ -160,7 +160,8 @@ struct FeatureIntegrationAudit {
             let adultPages = ActivityCatalog.pages(in: adult)
             let adultIDs = adultPages.flatMap(\.routes).map(\.id)
             return childPages.contains { $0.category == .wellness && $0.routes.contains(.registered(.chooseSchoolSport)) }
-                && !childPages.contains { $0.category == .income || $0.category == .creative }
+                && !childPages.contains { $0.category == .income }
+                && childPages.contains { $0.category == .creative && $0.routes.contains(.registered(.drawAndPaint)) }
                 && adultPages.contains { $0.category == .income }
                 && adultPages.contains { $0.category == .crime && $0.routes == [.criminalDetail] }
                 && adultPages.allSatisfy { !$0.routes.isEmpty }
@@ -643,13 +644,195 @@ struct FeatureIntegrationAudit {
                 && CrimeSystem.soloAttemptsThisAge(state: migrated) == 3
         }
 
+        check("Activity opportunity discovery, no reroll, decisions and earned entry") {
+            for kind in ActivityOpportunityKind.allCases {
+                var start = LifeState(name: "Opportunity", seed: 98, startingAge: 30)
+                start.cash = 20_000
+                switch kind {
+                case .music: start.career.musicHobby = .init(skill: 30, activeYears: 3, lastAge: 29)
+                case .sport: start.athlete.recreationalRecord = .init(skill: 40, activeYears: 3, lastAge: 29)
+                case .business: start.finance.economy.sideWork = .init(commitments: 4, yearsActive: 3, lastAge: 29, proficiency: 10)
+                }
+                start.career.activityOpportunities = .init(missedChecks: [kind.rawValue: 2])
+                let rng = start.randomStreams
+                let result = ActivityOpportunitySystem.resolveYear(state: &start)
+                guard !result.bullets.isEmpty, let offer = start.career.activityOpportunities?.pending, offer.kind == kind,
+                      start.randomStreams == rng else { return false }
+                let frozen = start
+                _ = ActivityOpportunitySystem.resolveYear(state: &start)
+                guard start == frozen, let bytes = try? JSONEncoder().encode(start),
+                      let decoded = try? JSONDecoder().decode(LifeState.self, from: bytes), decoded == start else { return false }
+                var declined = start
+                guard ActivityOpportunitySystem.decide(id: offer.id, accept: false, state: &declined) != nil,
+                      declined.career.activityOpportunities?.pending == nil,
+                      declined.career.activityOpportunities?.cooldownUntil[kind.rawValue] == 33 else { return false }
+                var expired = start
+                expired.character.age = offer.expiresAge
+                _ = ActivityOpportunitySystem.resolveYear(state: &expired)
+                guard expired.career.activityOpportunities?.pending == nil,
+                      ActivityOpportunitySystem.decide(id: offer.id, accept: true, state: &expired) == nil else { return false }
+                let sim = LifeSimulator(state: start, store: AuditPersistence())
+                let careerClass = sim.state.career.careerClass
+                let level = sim.state.career.level
+                guard sim.execute(.domain(.activityOpportunity(offer.id, true))) != nil,
+                      sim.state.career.careerClass == careerClass, sim.state.career.level == level,
+                      sim.state.cash == start.cash else { return false }
+                let accepted = sim.state
+                guard sim.execute(.domain(.activityOpportunity(offer.id, true))) == nil, sim.state == accepted else { return false }
+                if kind == .music || kind == .business {
+                    let action: ActionID = kind == .music ? .pursuePerformanceCareer : .pursueSpecialCareer
+                    guard sim.execute(action) != nil,
+                          sim.state.career.specialCareerID == (kind == .music ? .performance : .entrepreneurship),
+                          !ActivityOpportunitySystem.hasAccess(kind, in: sim.state),
+                          sim.state.cash == start.cash - (kind == .business ? 10_000 : 0) else { return false }
+                }
+            }
+            return true
+        }
+
+        check("Activity opportunities emerge from ordinary multi-year hobby and side work") {
+            var discoveries = [0, 0, 0]
+            for (index, kind) in ActivityOpportunityKind.allCases.enumerated() {
+                for seed in 1...24 {
+                    let sim = LifeSimulator(state: LifeState(name: "Activity life", seed: UInt64(seed), startingAge: 18), store: AuditPersistence())
+                    var priorAge = 0
+                    for _ in 0..<60 where sim.state.character.age < 25 && !sim.state.isGameOver {
+                        if let event = sim.state.pendingEvent {
+                            guard let choice = event.choices.first(where: { sim.choiceAvailability($0, eventID: event.id) == .available }) else { break }
+                            sim.execute(choice.id); continue
+                        }
+                        if sim.state.career.activityOpportunities?.pending?.kind == kind {
+                            discoveries[index] += 1; break
+                        }
+                        if sim.state.recovery != nil {
+                            let action: ActionID = sim.state.recovery?.kind == .health ? .rest : .workShift
+                            if sim.availability(for: .registered(action)) == .available { _ = sim.execute(action) }
+                            else { sim.ageUp() }
+                            continue
+                        }
+                        if priorAge != sim.state.character.age {
+                            priorAge = sim.state.character.age
+                            let request: ActionRequest = kind == .music ? .domain(.independentMusic) : (kind == .sport ? .domain(.recreationalSport) : .registered(.sideHustle))
+                            if sim.availability(for: request) == .available { _ = sim.execute(request) }
+                            if kind == .business, sim.availability(for: request) == .available { _ = sim.execute(request) }
+                        }
+                        sim.ageUp()
+                    }
+                }
+            }
+            print("  Natural activity invitations (music/sport/business): \(discoveries)/24 each")
+            return discoveries.allSatisfy { $0 >= 12 }
+        }
+
+        check("Expanded activity catalog: 30 playable entries with correct costs and chapter gates") {
+            let entries = ActivityContentPack.entries
+            guard entries.count == 30, Set(entries.map(\.id)).count == 30 else { return false }
+            var adult = LifeState(name: "Expanded activities", seed: 606, startingAge: 26)
+            adult.cash = 10_000
+            let pages = ActivityCatalog.pages(in: adult)
+            for entry in entries {
+                let action = DomainActionRegistry.action(for: entry.id)
+                let request = ActionRequest.registered(entry.id)
+                let sim = LifeSimulator(state: adult, store: AuditPersistence())
+                guard pages.contains(where: { $0.category == entry.category && $0.routes.contains(.registered(entry.id)) }),
+                      sim.availability(for: request) == .available,
+                      sim.execute(request) != nil,
+                      action.effects.cash.contains(sim.state.cash - adult.cash),
+                      sim.state.totalDebt == adult.totalDebt,
+                      sim.state.career.level == adult.career.level,
+                      sim.state.career.careerClass == adult.career.careerClass,
+                      sim.state.actionUseCount(for: entry.id.rawValue) == 1 else {
+                    print("  Failed expanded route: \(entry.id)")
+                    return false
+                }
+            }
+            var teen = LifeState(name: "Teen", seed: 607, startingAge: 14)
+            teen.cash = 10_000
+            let teenRoutes = ActivityCatalog.pages(in: teen).flatMap(\.routes)
+            guard entries.allSatisfy({ teenRoutes.contains(.registered($0.id)) == !$0.adultOnly }) else { return false }
+            adult.cash = 0
+            let sim = LifeSimulator(state: adult, store: AuditPersistence())
+            let frozen = sim.state
+            return sim.execute(.takeWeekendBreak) == nil && sim.state == frozen
+                && sim.execute(.personalCareRoutine) != nil
+        }
+
+        check("Expanded activities share reward ceilings, repeat windows and saved commitments") {
+            let entries = ActivityContentPack.entries
+            var total = 0
+            for seed in 1...64 {
+                var state = LifeState(name: "Switching", seed: UInt64(seed), startingAge: 26)
+                state.cash = 10_000
+                let sim = LifeSimulator(state: state, store: AuditPersistence())
+                _ = sim.execute(.exercise)
+                _ = sim.execute(.pursueHobby)
+                for _ in 0..<5 {
+                    for entry in entries {
+                        let snapshot = sim.state
+                        if sim.availability(for: .registered(entry.id)) == .available {
+                            guard sim.execute(entry.id) != nil, sim.state.cash <= snapshot.cash else { return false }
+                            total += 1
+                        } else {
+                            guard sim.execute(entry.id) == nil, sim.state == snapshot else { return false }
+                        }
+                    }
+                }
+                guard let ledger = sim.state.activityCadence,
+                      AdaptiveActivityCadence.Bucket.allCases.allSatisfy({ (ledger.spent[$0.rawValue] ?? 0) <= $0.ceiling }),
+                      entries.allSatisfy({ entry in
+                          let limit = ledger.capacity[entry.family] ?? 1
+                          return (1...4).contains(limit) && AdaptiveActivityCadence.priorUses(for: entry.id, in: sim.state) <= limit
+                      }),
+                      let data = try? JSONEncoder().encode(sim.state),
+                      let restored = try? JSONDecoder().decode(LifeState.self, from: data),
+                      restored == sim.state else { return false }
+                let reload = LifeSimulator(state: restored, store: AuditPersistence())
+                for entry in entries {
+                    guard reload.availability(for: .registered(entry.id)) == sim.availability(for: .registered(entry.id)) else { return false }
+                }
+            }
+            print("  Expanded category-switching commits: \(total)/64 lives")
+            return total > 64
+        }
+
+        check("Expanded categories remain playable during ordinary aging") {
+            var observed: Set<ActivityCategory> = []
+            var completed = 0
+            for seed in 1...24 {
+                let sim = LifeSimulator(state: LifeState(name: "Everyday", seed: UInt64(seed), startingAge: 18), store: AuditPersistence())
+                var lastAge = -1
+                for _ in 0..<60 where !sim.state.isGameOver && sim.state.character.age < 23 {
+                    if let event = sim.state.pendingEvent {
+                        guard let choice = event.choices.first(where: { sim.choiceAvailability($0, eventID: event.id) == .available }) else { break }
+                        sim.execute(choice.id); continue
+                    }
+                    if lastAge != sim.state.character.age {
+                        lastAge = sim.state.character.age
+                        let categories = ActivityCategory.allCases
+                        let offset = (seed + lastAge) % categories.count
+                        let rotated = Array(categories[offset...]) + Array(categories[..<offset])
+                        // Take a few optional activities, varying preference by life and age.
+                        for category in rotated.prefix(4) {
+                            let candidates = ActivityContentPack.entries.filter { $0.category == category }
+                            if let entry = candidates.first(where: { sim.availability(for: .registered($0.id)) == .available }),
+                               sim.execute(entry.id) != nil { observed.insert(category) }
+                        }
+                    }
+                    sim.ageUp()
+                }
+                if sim.state.character.age >= 23 { completed += 1 }
+            }
+            print("  Expanded categories observed: \(observed.map(\.rawValue).sorted()), completed lives: \(completed)/24")
+            return observed.isSuperset(of: ActivityContentPack.entries.map(\.category)) && completed >= 18
+        }
+
         check("Activities creative-project gate starts, locks repeats and releases") {
             var state = LifeState(name: "Musician", seed: 806, startingAge: 26)
             state.career.careerClass = .special
             state.career.specialCareerID = .performance
             state.cash = 20_000
             let hub = LifeSimulator(state: state, store: AuditPersistence())
-            guard ActivityCatalog.pages(in: state).contains(where: { $0.category == .creative && $0.routes == [.creativeDetail] }),
+            guard ActivityCatalog.pages(in: state).contains(where: { $0.category == .creative && $0.routes.contains(.creativeDetail) }),
                   hub.availability(for: .registered(.releaseSongProject)) != .available,
                   hub.execute(.startSongProject) != nil,
                   hub.state.career.creativeProjects?.projects.count == 1,

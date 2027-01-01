@@ -7,6 +7,9 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		A10000B12F386F7600C04A6F /* CustomLifeCreation.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000B12F386F7600C04A6F /* CustomLifeCreation.swift */; };
+		A10000B22F386F7600C04A6F /* CharacterAppearance.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000B22F386F7600C04A6F /* CharacterAppearance.swift */; };
+		A10000B32F386F7600C04A6F /* StartingScenario.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000B32F386F7600C04A6F /* StartingScenario.swift */; };
 		A10000012F386F7600C04A6F /* ContentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000012F386F7600C04A6F /* ContentView.swift */; };
 		A10000A12F386F7600C04A6F /* VitalityBar.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000A12F386F7600C04A6F /* VitalityBar.swift */; };
 		A10000A22F386F7600C04A6F /* GameDesign.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000A22F386F7600C04A6F /* GameDesign.swift */; };
@@ -28,6 +31,7 @@
 		L10000012FA0000000C04A6F /* LifeSystems.swift in Sources */ = {isa = PBXBuildFile; fileRef = L20000012FA0000000C04A6F /* LifeSystems.swift */; };
 		EL1000012FC0000000C04A6F /* EssentialLifeDomains.swift in Sources */ = {isa = PBXBuildFile; fileRef = EL2000012FC0000000C04A6F /* EssentialLifeDomains.swift */; };
 		WS1000012FD0000000C04A6F /* WorldState.swift in Sources */ = {isa = PBXBuildFile; fileRef = WS2000012FD0000000C04A6F /* WorldState.swift */; };
+		A71000012FD0000000C04A6F /* GeographyCatalog.swift in Sources */ = {isa = PBXBuildFile; fileRef = A72000012FD0000000C04A6F /* GeographyCatalog.swift */; };
 		PT1000012FB0000000C04A6F /* PlaytestRecorder.swift in Sources */ = {isa = PBXBuildFile; fileRef = PT2000012FB0000000C04A6F /* PlaytestRecorder.swift */; };
 		AS1000012FE0000000C04A6F /* AssetState.swift in Sources */ = {isa = PBXBuildFile; fileRef = AS2000012FE0000000C04A6F /* AssetState.swift */; };
 		PS1000012AA0000000C04A6F /* PersonalitySystem.swift in Sources */ = {isa = PBXBuildFile; fileRef = PS2000012AA0000000C04A6F /* PersonalitySystem.swift */; };
@@ -68,6 +72,9 @@
 /* End PBXContainerItemProxy section */
 
 /* Begin PBXFileReference section */
+		A20000B12F386F7600C04A6F /* CustomLifeCreation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CustomLifeCreation.swift; sourceTree = "<group>"; };
+		A20000B22F386F7600C04A6F /* CharacterAppearance.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CharacterAppearance.swift; sourceTree = "<group>"; };
+		A20000B32F386F7600C04A6F /* StartingScenario.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StartingScenario.swift; sourceTree = "<group>"; };
 		0E8FF63B2F386F7300C04A6F /* OneLife.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = OneLife.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		0E8FF6482F386F7600C04A6F /* OneLifeTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = OneLifeTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		0E8FF6522F386F7600C04A6F /* OneLifeUITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = OneLifeUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -94,6 +101,7 @@
 		L20000012FA0000000C04A6F /* LifeSystems.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LifeSystems.swift; sourceTree = "<group>"; };
 		EL2000012FC0000000C04A6F /* EssentialLifeDomains.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EssentialLifeDomains.swift; sourceTree = "<group>"; };
 		WS2000012FD0000000C04A6F /* WorldState.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorldState.swift; sourceTree = "<group>"; };
+		A72000012FD0000000C04A6F /* GeographyCatalog.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GeographyCatalog.swift; sourceTree = "<group>"; };
 		PT2000012FB0000000C04A6F /* PlaytestRecorder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlaytestRecorder.swift; sourceTree = "<group>"; };
 		AS2000012FE0000000C04A6F /* AssetState.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AssetState.swift; sourceTree = "<group>"; };
 		PS2000012AA0000000C04A6F /* PersonalitySystem.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PersonalitySystem.swift; sourceTree = "<group>"; };
@@ -164,6 +172,9 @@
 			children = (
 				A200000B2F386F7600C04A6F /* Assets.xcassets */,
 				A20000012F386F7600C04A6F /* ContentView.swift */,
+				A20000B12F386F7600C04A6F /* CustomLifeCreation.swift */,
+				A20000B22F386F7600C04A6F /* CharacterAppearance.swift */,
+				A20000B32F386F7600C04A6F /* StartingScenario.swift */,
 				A20000A12F386F7600C04A6F /* VitalityBar.swift */,
 				A20000A22F386F7600C04A6F /* GameDesign.swift */,
 				A20000A32F386F7600C04A6F /* GamePresentation.swift */,
@@ -202,6 +213,9 @@
 			children = (
 				A200000B2F386F7600C04A6F /* Assets.xcassets */,
 				A20000012F386F7600C04A6F /* ContentView.swift */,
+				A20000B12F386F7600C04A6F /* CustomLifeCreation.swift */,
+				A20000B22F386F7600C04A6F /* CharacterAppearance.swift */,
+				A20000B32F386F7600C04A6F /* StartingScenario.swift */,
 				A20000A12F386F7600C04A6F /* VitalityBar.swift */,
 				A20000A22F386F7600C04A6F /* GameDesign.swift */,
 				A20000A32F386F7600C04A6F /* GamePresentation.swift */,
@@ -218,6 +232,7 @@
 				L20000012FA0000000C04A6F /* LifeSystems.swift */,
 				EL2000012FC0000000C04A6F /* EssentialLifeDomains.swift */,
 				WS2000012FD0000000C04A6F /* WorldState.swift */,
+				A72000012FD0000000C04A6F /* GeographyCatalog.swift */,
 				PT2000012FB0000000C04A6F /* PlaytestRecorder.swift */,
 				AS2000012FE0000000C04A6F /* AssetState.swift */,
 				PS2000012AA0000000C04A6F /* PersonalitySystem.swift */,
@@ -396,6 +411,9 @@
 			buildActionMask = 2147483647;
 			files = (
 				A10000012F386F7600C04A6F /* ContentView.swift in Sources */,
+				A10000B12F386F7600C04A6F /* CustomLifeCreation.swift in Sources */,
+				A10000B22F386F7600C04A6F /* CharacterAppearance.swift in Sources */,
+				A10000B32F386F7600C04A6F /* StartingScenario.swift in Sources */,
 				A10000A12F386F7600C04A6F /* VitalityBar.swift in Sources */,
 				A10000A22F386F7600C04A6F /* GameDesign.swift in Sources */,
 				A10000A32F386F7600C04A6F /* GamePresentation.swift in Sources */,
@@ -412,6 +430,7 @@
 				L10000012FA0000000C04A6F /* LifeSystems.swift in Sources */,
 				EL1000012FC0000000C04A6F /* EssentialLifeDomains.swift in Sources */,
 				WS1000012FD0000000C04A6F /* WorldState.swift in Sources */,
+				A71000012FD0000000C04A6F /* GeographyCatalog.swift in Sources */,
 				PT1000012FB0000000C04A6F /* PlaytestRecorder.swift in Sources */,
 				AS1000012FE0000000C04A6F /* AssetState.swift in Sources */,
 				PS1000012AA0000000C04A6F /* PersonalitySystem.swift in Sources */,

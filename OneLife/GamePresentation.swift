@@ -182,7 +182,7 @@ private struct CareerDecision: ViewModifier {
                             ? "Make your case for better pay. Negotiating builds leverage but adds stress. A raise isn’t guaranteed."
                             : action.shortDescription)).font(.subheadline).foregroundStyle(.secondary)
                         VStack(spacing: 10) {
-                            LabeledContent("Current salary", value: MoneyText.exact(career.annualIncome))
+                            LabeledContent("Current salary", value: MoneyText.exact(EconomyCalculator.projectedPay(simulator.state)))
                             Divider()
                             LabeledContent("Performance", value: "\(career.performance)%")
                             if action.id == .negotiateRaise {

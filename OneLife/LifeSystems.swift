@@ -299,7 +299,7 @@ extension FinanceSystem {
     static func burnoutContributions(state: LifeState, isActive: Bool) -> [BurnoutContribution] {
         guard isActive else { return [] }
         let shortfall = state.finance.annualLedger.net < -5_000 ? 2 : (state.finance.annualLedger.net < 0 ? 1 : 0)
-        let debtPressure = state.finance.totalDebt >= max(10_000, state.career.annualIncome * 2) ? 2 : (state.finance.totalDebt > 0 ? 1 : 0)
+        let debtPressure = state.finance.totalDebt >= max(10_000, EconomyCalculator.projectedPay(state) * 2) ? 2 : (state.finance.totalDebt > 0 ? 1 : 0)
         let stress = state.finance.financialStress >= 85 ? 4 : (state.finance.financialStress >= 70 ? 2 : 0)
         let stableMargin = state.finance.annualLedger.net >= 8_000 && state.finance.financialStress < 50 ? -2 : (state.finance.annualLedger.net >= 0 ? -1 : 0)
         let points = stress + shortfall + debtPressure + stableMargin
@@ -773,21 +773,22 @@ enum ActivityCadenceStatus: String {
     case enough = "Enough for this year"
 }
 
-/// The initial practice families have one route each. Experiences have their
-/// own once-per-age allowance, but consume the same generic reward buckets.
+/// Equivalent practice and experience choices share annual windows and
+/// accepted generic reward buckets across category routes.
 enum AdaptiveActivityCadence {
     enum Profile {
-        case practice(String), experience
+        case practice(String), experience, sharedExperience(String)
     }
 
     enum Bucket: String, CaseIterable {
-        case health, play, looks, love
+        case health, play, looks, love, school, rep
 
         var ceiling: Int {
             switch self {
             case .health, .play: 14
             case .looks: 5
-            case .love: 3
+            case .love, .rep: 3
+            case .school: 6
             }
         }
     }
@@ -797,8 +798,33 @@ enum AdaptiveActivityCadence {
         case .exercise: .practice("fitness")
         case .pursueHobby: .practice("recreation")
         case .rest, .quietNight: .experience
-        default: nil
+        default:
+            if let entry = ActivityContentPack.entry(for: id) {
+                switch entry.family {
+                case "fitness", "recreation", "learning": .practice(entry.family)
+                default: .sharedExperience(entry.family)
+                }
+            } else { nil }
         }
+    }
+
+    /// Existing age-keyed action uses remain authoritative; no additional
+    /// counters or new grant when a v65 save already used a canonical route.
+    static func priorUses(for id: ActionID, in state: LifeState) -> Int {
+        guard let profile = profile(for: id) else { return state.actionUseCount(for: id.rawValue) }
+        switch profile {
+        case .experience: return state.actionUseCount(for: id.rawValue)
+        case .practice(let family), .sharedExperience(let family):
+            let canonical: ActionID? = family == "fitness" ? .exercise : (family == "recreation" ? .pursueHobby : nil)
+            return (canonical.map { state.actionUseCount(for: $0.rawValue) } ?? 0)
+                + ActivityContentPack.members(of: family).reduce(0) { $0 + state.actionUseCount(for: $1.rawValue) }
+        }
+    }
+
+    private static func acceptedBuckets(for effects: EffectRange) -> [Bucket] {
+        [(Bucket.health, effects.health), (.play, effects.play), (.looks, effects.looks),
+         (.love, effects.love), (.school, effects.school), (.rep, effects.rep)]
+            .compactMap { $0.1.upperBound > 0 ? $0.0 : nil }
     }
 
     static func bypasses(_ id: ActionID, in state: LifeState) -> Bool {
@@ -820,14 +846,18 @@ enum AdaptiveActivityCadence {
         guard let profile = profile(for: id), !bypasses(id, in: state) else { return nil }
         let ledger = currentLedger(in: state)
         if ledger.legacyBlocked { return .enough }
-        let used = state.actionUseCount(for: id.rawValue)
+        let used = priorUses(for: id, in: state)
+        if ActivityContentPack.entry(for: id) != nil {
+            let benefits = acceptedBuckets(for: DomainActionRegistry.action(for: id).effects)
+            if !benefits.isEmpty && benefits.allSatisfy({ (ledger.spent[$0.rawValue] ?? 0) >= $0.ceiling }) { return .enough }
+        }
         switch profile {
-        case .experience:
+        case .experience, .sharedExperience:
             return used == 0 ? .fresh : .enough
         case .practice(let family):
             if used >= (ledger.capacity[family] ?? 1) { return .enough }
             let buckets: [Bucket] = [.health, .play, .looks]
-            if buckets.allSatisfy({ (ledger.spent[$0.rawValue] ?? 0) >= $0.ceiling }) { return .enough }
+            if ActivityContentPack.entry(for: id) == nil && buckets.allSatisfy({ (ledger.spent[$0.rawValue] ?? 0) >= $0.ceiling }) { return .enough }
             return used == 0 ? .fresh : (used == 1 ? .productive : .slowing)
         }
     }
@@ -846,6 +876,8 @@ enum AdaptiveActivityCadence {
             let readiness: Int
             if family == "fitness" {
                 readiness = state.health.overall + (state.personality.talent == .athletic ? 12 : 0) - state.career.burnout / 3
+            } else if family == "learning" {
+                readiness = (state.stats.school + state.health.overall) / 2 - state.career.burnout / 3
             } else {
                 readiness = (state.stats.play + state.health.overall) / 2 - state.career.burnout / 3
             }
@@ -879,8 +911,14 @@ enum AdaptiveActivityCadence {
         if AthleteSystem.isPractice(id) {
             return AthleteSystem.practiceEffects(effects, action: id, state: state)
         }
-        let used = state.actionUseCount(for: id.rawValue)
+        let used = priorUses(for: id, in: state)
         let scale = practiceScale(priorUses: used, random: &state.randomStreams.action)
+        return bounded(effects, for: id, scale: scale, state: state)
+    }
+
+    /// Also bounds any authored reaction reward for new content against the
+    /// remaining allowance, without consuming another cadence random draw.
+    static func bounded(_ effects: EffectRange, for id: ActionID, scale: Int = 100, state: LifeState) -> EffectRange {
         let ledger = currentLedger(in: state)
         func bounded(_ range: ClosedRange<Int>, _ bucket: Bucket) -> ClosedRange<Int> {
             let remaining = ledger.legacyBlocked ? 0 : max(0, bucket.ceiling - (ledger.spent[bucket.rawValue] ?? 0))
@@ -892,13 +930,18 @@ enum AdaptiveActivityCadence {
         result.play = bounded(effects.play, .play)
         result.looks = bounded(effects.looks, .looks)
         result.love = bounded(effects.love, .love)
+        if ActivityContentPack.entry(for: id) != nil {
+            result.school = bounded(effects.school, .school)
+            result.rep = bounded(effects.rep, .rep)
+        }
         return result
     }
 
     static func record(_ accepted: DeltaSummary, state: inout LifeState) {
         guard var ledger = state.activityCadence, ledger.age == state.character.age else { return }
         for (bucket, gain) in [(Bucket.health, accepted.health), (.play, accepted.play),
-                              (.looks, accepted.looks), (.love, accepted.love)] where gain > 0 {
+                              (.looks, accepted.looks), (.love, accepted.love),
+                              (.school, accepted.school), (.rep, accepted.rep)] where gain > 0 {
             ledger.spent[bucket.rawValue, default: 0] += gain
         }
         state.activityCadence = ledger
@@ -1110,6 +1153,18 @@ extension FinanceSystem {
 }
 
 extension SocialReactivitySystem {
+    /// Distance affects current rapport, not shared history or the date of last contact.
+    static func applyMovingDistance(_ points: Int, to contacts: inout NPCDirectory) -> Int {
+        var changed = 0
+        for var friend in contacts.members(for: .friend)
+            where friend.rapport > 0 && (friend.activity == .active || friend.activity == .pivotal) {
+            friend.rapport = max(0, friend.rapport - points)
+            contacts.update(friend)
+            changed += 1
+        }
+        return changed
+    }
+
     static func recordContextContact(memberID: String, rapport: Int, state: inout LifeState) {
         guard var member = state.npcs.member(id: memberID) else { return }
         member.rapport += rapport
@@ -1364,7 +1419,9 @@ enum YearlySimulationPhase: String, CaseIterable, Hashable {
 }
 
 /// A domain owns its mutations. Shared stat changes and cross-domain pressure
-/// are returned for the coordinator to settle once.
+/// are returned for the coordinator to settle once. A plugin's `owner` is
+/// descriptive only: the registry does not limit what `resolve` can change, so
+/// each plugin needs a test of its writes.
 struct YearlyDomainOutcome {
     var deltas = DeltaSummary()
     var bullets: [String] = []
@@ -1405,6 +1462,11 @@ struct YearlyDomainRegistry {
                 }
                 return YearlyDomainOutcome(bullets: ["Personality: \(change.flag.title)"])
             }
+        ),
+        YearlyDomainPlugin(
+            id: "activity-opportunities", owner: .career, after: .burnout, dependencies: [],
+            isActive: { ActivityOpportunitySystem.active($0) },
+            resolve: { state, _ in ActivityOpportunitySystem.resolveYear(state: &state) }
         )
     ]
 
@@ -1814,6 +1876,24 @@ enum EducationSystem {
         return SchoolEnvironment.allCases[Int(mixed % UInt64(SchoolEnvironment.allCases.count))]
     }
 
+    static func schoolEnvironment(for runSeed: UInt64, birthplace: CityID?) -> SchoolEnvironment {
+        guard let birthplace else { return schoolEnvironment(for: runSeed) }
+        var rng = SimulationRandomStreams.npcStream(runSeed: runSeed, identity: "birthplace-school")
+        let roll = rng.next(in: 1...100)
+        // All school types remain possible in every settlement.
+        let thresholds: (competitive: Int, affluent: Int, underfunded: Int, closeKnit: Int)
+        switch birthplace.settlement {
+        case .metro: thresholds = (40, 60, 80, 85)
+        case .regionalCity: thresholds = (20, 35, 55, 85)
+        case .smallTown: thresholds = (10, 20, 50, 90)
+        }
+        if roll <= thresholds.competitive { return .competitive }
+        if roll <= thresholds.affluent { return .affluent }
+        if roll <= thresholds.underfunded { return .underfunded }
+        if roll <= thresholds.closeKnit { return .closeKnit }
+        return .chaotic
+    }
+
     static func generatedActivity(for state: LifeState) -> SchoolActivity {
         if state.personality.talent == .athletic { return .athletics }
         if state.personality.talent == .publicLeadership { return .service }
@@ -1821,6 +1901,11 @@ enum EducationSystem {
         if state.personality.current.sociability >= 60 { return .arts }
         let choices: [SchoolActivity] = [.athletics, .arts, .service, .academicTeam]
         return choices[Int((state.runSeed ^ 0x5343484F4F4C) % UInt64(choices.count))]
+    }
+
+    static func configureStartingScenario(environment: SchoolEnvironment, effect: EducationChoiceEffect, state: inout LifeState) {
+        state.education.schoolEnvironment = environment
+        apply(effect, state: &state)
     }
 
     static func currentSchoolPressure(for state: LifeState) -> String {
@@ -2597,6 +2682,22 @@ struct AthleteYearOutcome: Equatable {
 }
 
 enum AthleteSystem {
+    static func recreationalAvailability(in state: LifeState) -> Availability {
+        guard ActivityOpportunitySystem.accessible(state), state.character.age >= 18 else { return .locked("Recreational sport opens after school") }
+        guard state.health.physicalWellbeing >= 35 else { return .locked("Recover before playing") }
+        guard state.athlete.recreationalRecord?.lastAge != state.character.age else { return .locked("Enough for this year — Age Up to refresh") }
+        return .available
+    }
+    static func playRecreationally(state: inout LifeState) -> DomainActionResolution? {
+        guard recreationalAvailability(in: state) == .available else { return nil }
+        var history = state.athlete.recreationalRecord ?? ActivityExperienceRecord(skill: state.athlete.phase == .graduated ? state.athlete.skill / 2 : 0)
+        let gain = state.randomStreams.action.next(in: 6...9) + (ActivityOpportunitySystem.hasAccess(.sport, in: state) ? 1 : 0)
+        history.practice(age: state.character.age, gain: gain)
+        state.athlete.recreationalRecord = history
+        let delta = EffectResolutionSystem.apply(DeltaSummary(health: -1), state: &state)
+        return DomainActionResolution(deltas: delta, headline: "You Played Outside Work", detail: "Recreational practice developed sporting experience. The physical effort took a little out of you.")
+    }
+
     private static let sportActions: [AthleteActionEffect] = [
         .extraPractice, .filmStudy, .strengthWork
     ]

@@ -1411,6 +1411,7 @@ enum InstantActionCoordinator {
     static func resolve(action: DomainAction, target: PersonReference? = nil, state: inout LifeState) -> InstantActionTransaction {
         if let reason = AthleteSystem.practiceLockReason(for: action.id, in: state) { return .rejected(reason) }
         if let reason = IncomeActivitySystem.lockReason(for: action.id, in: state) { return .rejected(reason) }
+        if let reason = ActivityContentPack.lockReason(for: action, in: state) { return .rejected(reason) }
         if AdaptiveActivityCadence.status(for: action.id, in: state) == .enough {
             return .rejected("Enough for this year — Age Up to refresh")
         }
@@ -1427,7 +1428,9 @@ enum InstantActionCoordinator {
     ) -> InstantActionTransaction {
         let before = state
         let adaptive = AdaptiveActivityCadence.adjusts(action.id, in: state)
-        let firstMeaningfulUse = (!adaptive && !IncomeActivitySystem.includes(action.id)) || !state.usedActionThisAge(action.id)
+        let firstMeaningfulUse = adaptive && !AthleteSystem.isPractice(action.id)
+            ? AdaptiveActivityCadence.priorUses(for: action.id, in: state) == 0
+            : !state.usedActionThisAge(action.id)
         AdaptiveActivityCadence.prepare(action.id, state: &state)
         let activeSystems = SystemRegistry.activeInstantSystems(for: action, in: state)
         var social = SocialReactivitySystem()
@@ -1452,7 +1455,12 @@ enum InstantActionCoordinator {
         }
         var npcEffect = socialResolution.npcEffect
         applyNPCFinance(&npcEffect, action: action, state: &state)
-        _ = EffectResolutionSystem.apply(npcEffect, state: &state)
+        if ActivityContentPack.entry(for: action.id) != nil {
+            npcEffect = AdaptiveActivityCadence.bounded(npcEffect, for: action.id, state: state)
+            AdaptiveActivityCadence.record(EffectResolutionSystem.apply(npcEffect, state: &state), state: &state)
+        } else {
+            _ = EffectResolutionSystem.apply(npcEffect, state: &state)
+        }
         if firstMeaningfulUse {
             if activeSystems.contains(.influence) { InfluenceSystem.record(action: action, state: &state) }
             PersonalitySystem.record(PersonalitySystem.developmentImpulse(action.resolvedPersonalityImpulse, for: state.personality), profile: &state.personality)
@@ -1928,6 +1936,8 @@ enum YearlyTickCoordinator {
         LifeThreadSystem.open(career.consequences, state: &state)
         let careerDeltas = EffectResolutionSystem.apply(career.deltas, state: &state)
         plugins.run(.career, registry: registry, state: &state, world: world.modifiers)
+        // Enterprise and prison settle stats directly, so the year total measures them.
+        let beforeEnterprise = (cash: state.cash, love: state.stats.love, health: state.stats.health)
         let ventureYear: VentureYearOutcome? = {
             guard plan.runs(.enterprise) else { return nil }
             let outcome = VentureSystem.advanceIfActive(in: &state, policy: world.modifiers)
@@ -1958,6 +1968,11 @@ enum YearlyTickCoordinator {
                 _ = FinanceSystem.transact(.init(amount: founderYear.cash, purpose: founderYear.cash > 0 ? .workEarnings : .optionalPurchase, incomeSource: founderYear.cash > 0 ? .enterprise : nil), state: &state)
             }
         }
+        var directDeltas = DeltaSummary(
+            cash: state.cash - beforeEnterprise.cash,
+            love: state.stats.love - beforeEnterprise.love,
+            health: state.stats.health - beforeEnterprise.health
+        )
         plugins.run(.enterprise, registry: registry, state: &state, world: world.modifiers)
         let criminalLegalYear = CriminalLegalSystem.resolveYear(state: &state)
         CrimeSystem.applyLegalImpact(criminalLegalYear.enterpriseImpact, state: &state)
@@ -2023,6 +2038,7 @@ enum YearlyTickCoordinator {
         let prisonYear: PrisonYearOutcome
         if plan.runs(.prison) {
             let servedYear = state.prison.isIncarcerated
+            let beforePrison = (cash: state.cash, love: state.stats.love, health: state.stats.health)
             prisonYear = PrisonSystem.resolveYear(state: &state)
             if servedYear { state.aggregates.prisonYearsServed += 1 }
             LifeThreadSystem.open(prisonYear.consequences, state: &state)
@@ -2034,6 +2050,11 @@ enum YearlyTickCoordinator {
                 DeltaSummary(cash: prisonYear.cashDelta, health: prisonYear.healthDelta),
                 state: &state,
                 financialPurpose: .household
+            )
+            directDeltas = directDeltas + DeltaSummary(
+                cash: state.cash - beforePrison.cash,
+                love: state.stats.love - beforePrison.love,
+                health: state.stats.health - beforePrison.health
             )
         } else {
             prisonYear = PrisonYearOutcome()
@@ -2064,7 +2085,7 @@ enum YearlyTickCoordinator {
         state.aggregates.observe(netWorth: state.netWorth, age: state.character.age)
         state.clamp()
 
-        let baseDeltas = finance.deltas + health.deltas + conditions.deltas + educationDeltas + athleteDeltas + schoolTransitionDeltas + progressionDeltas + careerDeltas + familyDeltas + plugins.deltas
+        let baseDeltas = finance.deltas + health.deltas + conditions.deltas + educationDeltas + athleteDeltas + schoolTransitionDeltas + progressionDeltas + careerDeltas + familyDeltas + plugins.deltas + directDeltas
         var bullets = ["Age \(state.character.age)", "Stage \(state.lifeStage.title)"]
             + education.bullets + athleteYear.bullets + finance.bullets + combinedAssetYear.bullets + legalYear.bullets + criminalLegalYear.bullets + prisonYear.bullets + health.bullets + progression.bullets + career.bullets + family.bullets + conditions.bullets + threads.bullets
         bullets += reactionMaturityBullets + plugins.bullets

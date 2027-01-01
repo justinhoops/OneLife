@@ -103,14 +103,12 @@ struct WorkplaceState: Codable, Equatable {
     }
 }
 
-/// A specific occupation within a broad career family. Pass 0 keeps the
-/// existing family/level simulation authoritative; occupations are metadata
-/// and save-compatible identity until later career passes add progression.
+/// Occupations set titles, promotion requirements and local demand. Tracks set base pay.
 enum CareerOccupation: String, Codable, CaseIterable, Identifiable {
     case officeAdministrator, accountant, humanResourcesSpecialist, salesRepresentative
     case electrician, plumber, mechanic, constructionWorker
     case teacher, nurse, caregiver, restaurantManager
-    case designer, developer, consultant, independentContractor
+    case designer, developer, consultant, independentContractor, actor, engineer
 
     var id: String { rawValue }
 
@@ -132,15 +130,17 @@ enum CareerOccupation: String, Codable, CaseIterable, Identifiable {
         case .developer: "Freelance Developer"
         case .consultant: "Independent Consultant"
         case .independentContractor: "Independent Contractor"
+        case .actor: "Actor"
+        case .engineer: "Engineer"
         }
     }
 
     var track: CareerTrack {
         switch self {
-        case .officeAdministrator, .accountant, .humanResourcesSpecialist, .salesRepresentative: .office
+        case .officeAdministrator, .accountant, .humanResourcesSpecialist, .salesRepresentative, .engineer: .office
         case .electrician, .plumber, .mechanic, .constructionWorker: .trades
         case .teacher, .nurse, .caregiver, .restaurantManager: .careService
-        case .designer, .developer, .consultant, .independentContractor: .freelance
+        case .designer, .developer, .consultant, .independentContractor, .actor: .freelance
         }
     }
 
@@ -158,6 +158,8 @@ enum CareerOccupation: String, Codable, CaseIterable, Identifiable {
         case .nurse: ["Staff Nurse", "Charge Nurse", "Nurse Manager", "Retired Nurse"]
         case .caregiver: ["Care Assistant", "Senior Caregiver", "Care Coordinator", "Retired Caregiver"]
         case .restaurantManager: ["Shift Supervisor", "Restaurant Manager", "Area Manager", "Retired Manager"]
+        case .actor: ["Background Actor", "Supporting Actor", "Lead Actor", "Retired Actor"]
+        case .engineer: ["Junior Engineer", "Project Engineer", "Principal Engineer", "Retired Engineer"]
         case .designer: ["Contract Designer", "Independent Designer", "Creative Lead", "Retired Designer"]
         case .developer: ["Contract Developer", "Independent Developer", "Technical Lead", "Retired Developer"]
         case .consultant: ["Associate Consultant", "Independent Consultant", "Principal Consultant", "Retired Consultant"]
@@ -210,6 +212,8 @@ enum CareerCatalog {
         .init(occupation: .designer, track: .freelance, startingSalary: 36_000, establishedSalary: 62_000, seniorSalary: 96_000, startingSecurity: 28, burnoutPressure: 3, physicalPressure: 1, socialPressure: 3),
         .init(occupation: .developer, track: .freelance, startingSalary: 52_000, establishedSalary: 82_000, seniorSalary: 130_000, startingSecurity: 34, burnoutPressure: 4, physicalPressure: 1, socialPressure: 2),
         .init(occupation: .consultant, track: .freelance, startingSalary: 48_000, establishedSalary: 78_000, seniorSalary: 125_000, startingSecurity: 30, burnoutPressure: 5, physicalPressure: 1, socialPressure: 5),
+        .init(occupation: .actor, track: .freelance, startingSalary: 38_000, establishedSalary: 60_000, seniorSalary: 90_000, startingSecurity: 28, burnoutPressure: 5, physicalPressure: 2, socialPressure: 6),
+        .init(occupation: .engineer, track: .office, startingSalary: 42_000, establishedSalary: 62_000, seniorSalary: 92_000, startingSecurity: 50, burnoutPressure: 4, physicalPressure: 1, socialPressure: 2),
         .init(occupation: .independentContractor, track: .freelance, startingSalary: 40_000, establishedSalary: 68_000, seniorSalary: 105_000, startingSecurity: 24, burnoutPressure: 3, physicalPressure: 3, socialPressure: 2)
     ]
 
@@ -230,7 +234,7 @@ enum CareerCatalog {
 
     static func promotionRequirements(for occupation: CareerOccupation, advancingFrom level: CareerLevel) -> CareerPromotionRequirements {
         let seniorCredentialRequirement: Int = switch occupation {
-        case .accountant, .humanResourcesSpecialist, .electrician, .plumber, .teacher, .nurse: 35
+        case .accountant, .humanResourcesSpecialist, .electrician, .plumber, .teacher, .nurse, .engineer: 35
         default: 0
         }
         return switch level {
@@ -395,7 +399,7 @@ enum DiamondFounderSystem {
               state.career.skill >= 60,
               let occupation = state.career.occupation else { return false }
         switch occupation {
-        case .developer, .designer, .electrician, .mechanic:
+        case .developer, .designer, .electrician, .mechanic, .engineer:
             return true
         case .consultant, .independentContractor:
             return state.career.focus == .technicalDepth && state.career.focusProgress >= 50
@@ -768,6 +772,20 @@ struct CreativeProjectState: Codable, Equatable {
 }
 
 enum CreativeProjectSystem {
+    static func hobbyAvailability(in state: LifeState) -> Availability {
+        guard ActivityOpportunitySystem.accessible(state), state.character.age >= 18,
+              state.career.specialCareerID != .performance else { return .locked("Independent music is unavailable in this chapter") }
+        guard state.career.musicHobby?.lastAge != state.character.age else { return .locked("Enough for this year — Age Up to refresh") }
+        return .available
+    }
+    static func practiceHobby(state: inout LifeState) -> DomainActionResolution? {
+        guard hobbyAvailability(in: state) == .available else { return nil }
+        var history = state.career.musicHobby ?? ActivityExperienceRecord()
+        history.practice(age: state.character.age, gain: state.randomStreams.action.next(in: 6...9))
+        state.career.musicHobby = history
+        return DomainActionResolution(headline: "You Shared Your Own Music", detail: "You made and shared a home recording. Your experience grew; no income or label deal is guaranteed.")
+    }
+
     struct Evaluation: Equatable {
         var capital: Int
         var developmentYears: Int
@@ -1424,6 +1442,8 @@ struct CareerState: Codable, Equatable {
     var founder: FounderState?
     var consumerElectronics: ConsumerElectronicsState?
     var creativeProjects: CreativeProjectState?
+    var musicHobby: ActivityExperienceRecord?
+    var activityOpportunities: ActivityOpportunityState?
     /// Political office progression is Career-owned; PoliticsSystem owns its resolution.
     var politics: PoliticsState?
 
@@ -1476,7 +1496,7 @@ extension CareerState {
     enum CodingKeys: String, CodingKey {
         case careerClass, track, occupation, level, performance, skill, credentialProgress, promotionProgress, negotiationLeverage, workload, focus, focusProgress, benefits, paidLeaveDays, mentorship, retirementReadiness, careerReputation, referenceStrength, workplace, security, burnout, tenure, unemploymentDuration, specialMomentum, legacyLeverage, specialCareerID, diamondCareerID
         case diamondSector, diamondUndercapitalized, diamondUnprovenCapital, diamondAcquired, diamondYears, diamondRunway, diamondHeat, diamondTraction, lastTransition
-        case activeSituation, resolvedSituations, criminalPath, lawEnforcement, venture, founder, consumerElectronics, creativeProjects, politics
+        case activeSituation, resolvedSituations, criminalPath, lawEnforcement, venture, founder, consumerElectronics, creativeProjects, politics, musicHobby, activityOpportunities
     }
 
     // Encode the optional occupation explicitly so an unassigned track survives reload.
@@ -1526,6 +1546,8 @@ extension CareerState {
         try c.encodeIfPresent(founder, forKey: .founder)
         try c.encodeIfPresent(consumerElectronics, forKey: .consumerElectronics)
         try c.encodeIfPresent(creativeProjects, forKey: .creativeProjects)
+        try c.encodeIfPresent(musicHobby, forKey: .musicHobby)
+        try c.encodeIfPresent(activityOpportunities, forKey: .activityOpportunities)
         try c.encodeIfPresent(politics, forKey: .politics)
     }
 
@@ -1579,6 +1601,8 @@ extension CareerState {
         founder = try c.decodeIfPresent(FounderState.self, forKey: .founder)
         consumerElectronics = try c.decodeIfPresent(ConsumerElectronicsState.self, forKey: .consumerElectronics)
         creativeProjects = try c.decodeIfPresent(CreativeProjectState.self, forKey: .creativeProjects)
+        musicHobby = try c.decodeIfPresent(ActivityExperienceRecord.self, forKey: .musicHobby)
+        activityOpportunities = try c.decodeIfPresent(ActivityOpportunityState.self, forKey: .activityOpportunities)
         politics = try c.decodeIfPresent(PoliticsState.self, forKey: .politics)
         FounderSystem.seedIfNeeded(&self)
         clamp()
@@ -1695,7 +1719,7 @@ enum FamilyIntention: String, Codable, CaseIterable, Identifiable {
     case childfree, openToChildren, buildingFamily
     var id: String { rawValue }
     var title: String {
-        switch self { case .childfree: "Childfree"; case .openToChildren: "Open to Children"; case .buildingFamily: "Building a Family" }
+        switch self { case .childfree: "Childfree"; case .openToChildren: "Open to children"; case .buildingFamily: "Building a family" }
     }
 }
 enum ChildTemperament: String, Codable, CaseIterable { case calm, intense, curious, social }
@@ -1713,11 +1737,58 @@ struct ChildState: Codable, Equatable, Identifiable {
     var adultOutcome: AdultChildOutcome?
 }
 
+enum StartingHouseholdKind: String, Codable, CaseIterable, Identifiable {
+    case twoParents, singleParent, blendedFamily, relativeGuardian
+    var id: String { rawValue }
+    var title: String {
+        switch self {
+        case .twoParents: "Two parents"
+        case .singleParent: "One parent"
+        case .blendedFamily: "Blended family"
+        case .relativeGuardian: "Relative guardian"
+        }
+    }
+    var detail: String {
+        switch self {
+        case .twoParents: "Two parents raising you at home."
+        case .singleParent: "One parent raising you; another may live elsewhere."
+        case .blendedFamily: "A parent and stepparent raising you; siblings may be step or half siblings."
+        case .relativeGuardian: "Raised by a relative rather than a resident parent."
+        }
+    }
+}
+
+enum StartingFamilyRelation: String, Codable {
+    case mother, father, parent, guardian, stepParent, olderSibling, youngerSibling, sibling, twin, stepSibling, halfSibling
+    var title: String {
+        switch self {
+        case .olderSibling: "Older sibling"
+        case .youngerSibling: "Younger sibling"
+        case .stepParent: "Stepparent"
+        case .stepSibling: "Stepsibling"
+        case .halfSibling: "Half sibling"
+        default: rawValue.capitalized
+        }
+    }
+}
+
+/// Historical origin, not a second current family simulation. Age and residence
+/// describe the opening year only; existing contact systems own ongoing bonds.
+struct StartingFamilyMember: Codable, Equatable {
+    let key: String
+    let relation: StartingFamilyRelation
+    let ageAtStart: Int
+    let livedAtHome: Bool
+}
+
 struct FamilyContact: Codable, Equatable, Identifiable {
     enum Role: String, Codable { case parent, sibling, relative }
-    var id: String { "\(role.rawValue)-\(name)" }
+    var id: String { startingMember?.key ?? "\(role.rawValue)-\(name)" }
     var name: String
     var role: Role
+    var startingMember: StartingFamilyMember?
+    var appearance: CharacterAppearance?
+    var relationshipTitle: String { startingMember?.relation.title ?? role.rawValue.capitalized }
     var bond = 45
     var lastResolvedAge: Int
     /// Family is not a second set of buttons. Contacts form opinions from the
@@ -1740,10 +1811,13 @@ struct FamilyContact: Codable, Equatable, Identifiable {
         stance: FamilyContactStance = .neutral,
         lastJudgementAge: Int = 0,
         lastJudgementReason: String? = nil,
-        lastSituationAge: Int = 0
+        lastSituationAge: Int = 0,
+        startingMember: StartingFamilyMember? = nil, appearance: CharacterAppearance? = nil
     ) {
         self.name = name
         self.role = role
+        self.startingMember = startingMember
+        self.appearance = appearance
         self.bond = bond
         self.lastResolvedAge = lastResolvedAge
         self.personality = personality
@@ -1754,13 +1828,15 @@ struct FamilyContact: Codable, Equatable, Identifiable {
     }
 
     enum CodingKeys: String, CodingKey {
-        case name, role, bond, lastResolvedAge, personality, stance, lastJudgementAge, lastJudgementReason, lastSituationAge
+        case name, role, bond, lastResolvedAge, personality, stance, lastJudgementAge, lastJudgementReason, lastSituationAge, startingMember, appearance
     }
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         name = try c.decode(String.self, forKey: .name)
         role = try c.decode(Role.self, forKey: .role)
+        startingMember = try c.decodeIfPresent(StartingFamilyMember.self, forKey: .startingMember)
+        appearance = try c.decodeIfPresent(CharacterAppearance.self, forKey: .appearance)
         bond = try c.decodeIfPresent(Int.self, forKey: .bond) ?? 45
         lastResolvedAge = try c.decodeIfPresent(Int.self, forKey: .lastResolvedAge) ?? 0
         personality = try c.decodeIfPresent(PersonalityProfile.self, forKey: .personality) ?? .neutral
@@ -1779,6 +1855,14 @@ struct FamilyState: Codable, Equatable {
     var intention: FamilyIntention = .openToChildren
     var children: [ChildState] = []
     var contacts: [FamilyContact] = []
+    var startingHousehold: StartingHouseholdKind?
+    var startingMembers: [FamilyContact] { contacts.filter { $0.startingMember != nil } }
+    var startingSiblingCount: Int { startingMembers.filter { $0.role == .sibling }.count }
+    var startingSiblingSummary: String {
+        "\(startingSiblingCount) sibling" + (startingSiblingCount == 1 ? "" : "s")
+    }
+    // Three adult contacts (including an outside parent) and up to six siblings.
+    static let maximumContacts = 9
     var caregivingLoad = 0
     var dependentLoad: Int { children.filter(\.dependent).count }
     mutating func clamp() {
@@ -1789,7 +1873,7 @@ struct FamilyState: Codable, Equatable {
             contacts[index].personality.clamp()
         }
         children = Array(children.prefix(6))
-        contacts = Array(contacts.prefix(6))
+        if contacts.count > Self.maximumContacts { contacts = Array(contacts.prefix(Self.maximumContacts)) }
     }
 }
 
@@ -1977,8 +2061,8 @@ final class LegacyArchiveStore {
     func recordCompleted(_ state: LifeState) {
         guard state.isGameOver, state.endReason != nil, let url else { return }
         var archive = load()
-        guard !archive.echoes.contains(where: { $0.name == state.character.name && $0.endingAge == state.character.age && $0.headline == state.lifeSummary }) else { return }
-        archive.add(LegacyEcho(name: state.character.name, endingAge: state.character.age, headline: LifeReviewModel.build(from: state).legacyHeadline, completedAt: Date()))
+        guard !archive.echoes.contains(where: { $0.name == state.character.displayName && $0.endingAge == state.character.age && $0.headline == state.lifeSummary }) else { return }
+        archive.add(LegacyEcho(name: state.character.displayName, endingAge: state.character.age, headline: LifeReviewModel.build(from: state).legacyHeadline, completedAt: Date()))
         do {
             try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
             try JSONEncoder().encode(archive).write(to: url, options: .atomic)
@@ -1996,7 +2080,7 @@ enum CareerActionEffect: String, Codable {
     case chooseOfficeAdministrator, chooseAccountant, chooseHumanResourcesSpecialist, chooseSalesRepresentative
     case chooseElectrician, choosePlumber, chooseMechanic, chooseConstructionWorker
     case chooseTeacher, chooseNurse, chooseCaregiver, chooseRestaurantManager
-    case chooseDesigner, chooseDeveloper, chooseConsultant, chooseIndependentContractor
+    case chooseDesigner, chooseDeveloper, chooseConsultant, chooseIndependentContractor, chooseActor, chooseEngineer
     case partTime, enterSpecial, enterPerformance, enterPolitics, enterDiamond, enterVideoGameHouse, enterElectronicsHouse, enterCarMaker, enterSportsTeam, enterProductionCompany, acquireDiamondCompany, delegateOneThing, takeSickDay, askPartnerForHelp
     case founderCloseMajorDeal, founderAggressiveExpansion, founderKeyHire, founderCultureReset, founderMediaSpotlight, founderPivotBusiness, founderRecoverCompany, founderExitCompany
     case launchPhoneProduct, launchComputerProduct, launchTabletProduct, launchConsoleProduct, launchWatchProduct, launchHeadsetProduct, launchAudioProduct
@@ -2044,8 +2128,175 @@ struct DomainActionResolution: Equatable {
     var rejectionReason: String?
 }
 
+/// Sparse owner records, independent of workplace skill and salary.
+struct ActivityExperienceRecord: Codable, Equatable {
+    var skill = 0
+    var activeYears = 0
+    var lastAge: Int?
+    mutating func practice(age: Int, gain: Int) {
+        guard lastAge != age else { return }
+        skill = min(100, max(0, skill) + max(0, gain))
+        activeYears += 1
+        lastAge = age
+    }
+    var level: String { skill >= 60 ? "Established" : skill >= 25 ? "Developing" : "Starting out" }
+}
+
+enum ActivityOpportunityKind: String, Codable, CaseIterable, Hashable {
+    case music, sport, business
+    var title: String {
+        switch self {
+        case .music: "Label development invitation"
+        case .sport: "Amateur club tryout"
+        case .business: "Business incubator invitation"
+        }
+    }
+    var detail: String {
+        switch self {
+        case .music: "Accept to earn access to performance work. Signing on as a career is a separate choice."
+        case .sport: "Attend a competitive amateur tryout. Selection is not guaranteed; your job stays intact."
+        case .business: "Accept to open a founder pathway. Starting a company still requires $10,000 and a separate decision."
+        }
+    }
+}
+struct ActivityOpportunityOffer: Codable, Equatable, Identifiable {
+    let kind: ActivityOpportunityKind
+    let offeredAge: Int
+    let expiresAge: Int
+    var id: String { "\(kind.rawValue)-\(offeredAge)" }
+}
+struct ActivityOpportunityState: Codable, Equatable {
+    var pending: ActivityOpportunityOffer?
+    var lastCheckedAge: Int?
+    var cooldownUntil: [String: Int] = [:]
+    var missedChecks: [String: Int] = [:]
+    var accepted: [String: Int] = [:]
+    var redeemed: [String: Int] = [:]
+}
+
+/// Discovery owns offers only. Each hobby and the existing career owner
+/// owns its progression; accepting an opening never changes employment.
+enum ActivityOpportunitySystem {
+    static func accessible(_ state: LifeState) -> Bool {
+        !state.isGameOver && state.recovery == nil && !state.prison.isIncarcerated
+            && state.pendingEvent == nil
+    }
+    static func hasAccess(_ kind: ActivityOpportunityKind, in state: LifeState) -> Bool {
+        state.career.activityOpportunities?.accepted[kind.rawValue] != nil
+            && state.career.activityOpportunities?.redeemed[kind.rawValue] == nil
+    }
+    static func redeem(_ kind: ActivityOpportunityKind, state: inout LifeState) {
+        guard hasAccess(kind, in: state) else { return }
+        state.career.activityOpportunities?.redeemed[kind.rawValue] = state.character.age
+    }
+    static func active(_ state: LifeState) -> Bool {
+        if state.career.activityOpportunities?.pending != nil { return true }
+        let age = state.character.age
+        let accepted = state.career.activityOpportunities?.accepted ?? [:]
+        return (accepted["music"] == nil && (state.career.musicHobby?.lastAge ?? 0) >= age - 2)
+            || (accepted["sport"] == nil && (state.athlete.recreationalRecord?.lastAge ?? 0) >= age - 2)
+            || (accepted["business"] == nil && (state.finance.economy.sideWork?.lastAge ?? 0) >= age - 2)
+    }
+    static func eligible(_ kind: ActivityOpportunityKind, in state: LifeState) -> Bool {
+        guard state.character.age >= 18, accessible(state) else { return false }
+        let age = state.character.age
+        switch kind {
+        case .music:
+            guard state.career.careerClass == .normal || state.career.careerClass == .partTime,
+                  let history = state.career.musicHobby else { return false }
+            return history.activeYears >= 2 && history.skill >= 12 && (history.lastAge ?? 0) >= age - 2
+        case .sport:
+            guard let history = state.athlete.recreationalRecord else { return false }
+            return history.activeYears >= 2 && history.skill >= 12 && (history.lastAge ?? 0) >= age - 2
+        case .business:
+            guard state.career.careerClass == .normal || state.career.careerClass == .partTime,
+                  let history = state.finance.economy.sideWork else { return false }
+            return history.yearsActive >= 2 && history.commitments >= 3 && (history.lastAge ?? 0) >= age - 2
+        }
+    }
+    static func resolveYear(state: inout LifeState) -> YearlyDomainOutcome {
+        var ledger = state.career.activityOpportunities ?? ActivityOpportunityState()
+        let age = state.character.age
+        guard ledger.lastCheckedAge != age else { return .init() }
+        ledger.lastCheckedAge = age
+        var bullets: [String] = []
+        if let offer = ledger.pending, age >= offer.expiresAge {
+            ledger.pending = nil
+            ledger.cooldownUntil[offer.kind.rawValue] = age + 3
+            bullets.append("An activity opportunity expired")
+        }
+        if ledger.pending == nil {
+            let candidates = ActivityOpportunityKind.allCases.filter {
+                eligible($0, in: state) && ledger.accepted[$0.rawValue] == nil
+                    && age >= (ledger.cooldownUntil[$0.rawValue] ?? 0)
+            }
+            if !candidates.isEmpty {
+                // Dedicated deterministic roll: unrelated career and event RNG remain unchanged.
+                var random = SeededRandom(seed: state.runSeed ^ (UInt64(age) &* 0xD1B54A32D192ED03))
+                let largestMisses = candidates.map { ledger.missedChecks[$0.rawValue, default: 0] }.max() ?? 0
+                let priority = candidates.filter { ledger.missedChecks[$0.rawValue, default: 0] == largestMisses }
+                let kind = priority[random.next(in: 0...(priority.count - 1))]
+                let misses = ledger.missedChecks[kind.rawValue, default: 0]
+                if misses >= 2 || random.next(in: 1...100) <= 45 {
+                    ledger.pending = ActivityOpportunityOffer(kind: kind, offeredAge: age, expiresAge: age + 2)
+                    ledger.missedChecks[kind.rawValue] = 0
+                    bullets.append("New opportunity: \(kind.title)")
+                } else {
+                    ledger.missedChecks[kind.rawValue] = misses + 1
+                }
+            }
+        }
+        state.career.activityOpportunities = ledger
+        return YearlyDomainOutcome(bullets: bullets)
+    }
+
+    static func decisionAvailability(id: String, accept: Bool, state: LifeState) -> Availability {
+        guard accessible(state) else { return .locked("Finish the current moment first") }
+        guard let offer = state.career.activityOpportunities?.pending, offer.id == id,
+              state.character.age < offer.expiresAge else { return .locked("This offer is no longer open") }
+        if accept {
+            if offer.kind != .sport && state.career.careerClass != .normal && state.career.careerClass != .partTime {
+                return .locked("Requires a normal or part-time career")
+            }
+            if offer.kind == .sport && state.health.physicalWellbeing < 35 {
+                return .locked("Recover before attending the tryout")
+            }
+        }
+        return .available
+    }
+    static func decide(id: String, accept: Bool, state: inout LifeState) -> DomainActionResolution? {
+        guard decisionAvailability(id: id, accept: accept, state: state) == .available,
+              var ledger = state.career.activityOpportunities, let offer = ledger.pending else { return nil }
+        ledger.pending = nil
+        let key = offer.kind.rawValue
+        let age = state.character.age
+        if !accept {
+            ledger.cooldownUntil[key] = age + 3
+            state.career.activityOpportunities = ledger
+            return DomainActionResolution(headline: "You Passed On The Opportunity", detail: "Your current work and activity history remain intact.")
+        }
+        if offer.kind == .sport {
+            var rng = SeededRandom(seed: state.runSeed ^ (UInt64(offer.offeredAge) &* 0xA24BAED4963EE407))
+            let chance = min(85, 40 + (state.athlete.recreationalRecord?.skill ?? 0) / 2)
+            if rng.next(in: 1...100) > chance {
+                ledger.cooldownUntil[key] = age + 3
+                state.career.activityOpportunities = ledger
+                return DomainActionResolution(headline: "The Club Passed This Time", detail: "The tryout did not earn a place. Your sporting experience remains, and your occupation is unchanged.")
+            }
+        }
+        ledger.accepted[key] = age
+        state.career.activityOpportunities = ledger
+        return DomainActionResolution(headline: "An Earned Door Opened", detail: offer.kind == .sport ? "You earned an amateur club place. Your occupation is unchanged." : "You accepted the invitation. Your occupation is unchanged; enter the new career only when you choose.")
+    }
+}
+
 enum CareerOpportunitySystem {
     static func specialEligibilityIssue(in state: LifeState) -> String? {
+        if ActivityOpportunitySystem.hasAccess(.business, in: state) {
+            guard ActivityOpportunitySystem.accessible(state), state.character.age >= 18,
+                  state.career.careerClass == .normal || state.career.careerClass == .partTime else { return "Requires an available normal or part-time career" }
+            return state.cash >= 10_000 ? nil : "Entrepreneurship requires $10,000 in founder capital"
+        }
         guard state.career.careerClass == .normal else { return "Requires a normal career foundation" }
         guard state.career.level == .established || state.career.level == .senior else { return "Requires an established career" }
         guard state.career.performance >= CareerPolicy.specialMinimumPerformance else { return "Requires performance \(CareerPolicy.specialMinimumPerformance)" }
@@ -2058,6 +2309,11 @@ enum CareerOpportunitySystem {
     }
 
     static func performanceEligibilityIssue(in state: LifeState) -> String? {
+        if ActivityOpportunitySystem.hasAccess(.music, in: state) {
+            return ActivityOpportunitySystem.accessible(state) && state.character.age >= 18
+                && (state.career.careerClass == .normal || state.career.careerClass == .partTime)
+                ? nil : "Requires an available normal or part-time career"
+        }
         if let issue = rankedRecordIssue(in: state) { return issue }
         guard state.education.activity == .arts else { return "Requires an arts record" }
         return nil
@@ -2157,29 +2413,39 @@ enum CareerSystem {
         case .chooseCaregiver: choose(.caregiver, state: &state, result: &result)
         case .chooseRestaurantManager: choose(.restaurantManager, state: &state, result: &result)
         case .chooseDesigner: choose(.designer, state: &state, result: &result)
+        case .chooseActor: choose(.actor, state: &state, result: &result)
+        case .chooseEngineer: choose(.engineer, state: &state, result: &result)
         case .chooseDeveloper: choose(.developer, state: &state, result: &result)
         case .chooseConsultant: choose(.consultant, state: &state, result: &result)
         case .chooseIndependentContractor: choose(.independentContractor, state: &state, result: &result)
         case .search:
             let policy = world ?? WorldSystem.modifiers(for: state.world)
-            let chance = jobSearchChance(state: state, world: policy)
-            if state.randomStreams.career.next(in: 1...100) <= chance {
+            let search = jobSearch(state: state, world: policy)
+            if state.randomStreams.career.next(in: 1...100) <= search.chance {
                 state.career.level = .entry; state.career.security = 40; state.career.unemploymentDuration = 0; state.career.lastTransition = .hired
-                if state.career.occupation == nil {
-                    state.career.occupation = CareerCatalog.defaultOccupation(for: state.career.track)
-                }
+                state.career.occupation = search.role
+                if search.governmentOffice { state.career.workplace.employer = .government }
                 LifeThreadSystem.stabilize(kind: .layoff, source: .career, amount: 4, state: &state)
-                result.headline = "Work Found A Foothold"; result.detail = "You found ordinary work and a little room to build."
+                result.headline = "Work Found A Foothold"
+                if let city = policy.hiringMarket?.city, let role = search.role {
+                    let workplace = search.governmentOffice ? " in government" : ""
+                    result.detail = "You landed a \(role.rankTitle(for: .entry)) role\(workplace) in \(city.title)."
+                } else {
+                    result.detail = "You found ordinary work and a little room to build."
+                }
             } else {
                 state.career.security -= 2
                 result.headline = "The Search Did Not Land"
-                result.detail = "You did the work of looking. The market still closed the door this time."
+                result.detail = search.demand == nil
+                    ? "You did the work of looking. The market still closed the door this time."
+                    : "Local demand helped, but the offer fell through. Your hiring chance was \(search.chance)%."
             }
         case .pivot:
             state.career.careerClass = .normal
             state.career.specialMomentum = 0
             state.career.legacyLeverage = 0
             state.career.track = .undecided
+            state.career.occupation = nil
             state.career.level = .unemployed
             state.career.performance = 35
             state.career.unemploymentDuration = 0
@@ -2230,7 +2496,7 @@ enum CareerSystem {
             result.headline = "You Put A Number On Your Work"
             result.detail = "The conversation did not guarantee a raise, but it made your leverage visible."
         case .overtime:
-            let gross = EconomyPolicy.rate(state.career.annualIncome, 500)
+            let gross = EconomyPolicy.rate(EconomyCalculator.projectedPay(state), 500)
             FinanceSystem.creditExtra(ActionCadenceSystem.adjustedIncome(gross, for: .acceptOvertime, state: &state), state: &state)
             state.career.performance += 4
             state.career.promotionProgress += 8
@@ -2422,6 +2688,10 @@ enum CareerSystem {
             result.detail = "The pay narrowed with the hours. The rest of your life gained room."
         case .enterSpecial:
             guard CareerOpportunitySystem.specialEligibilityIssue(in: state) == nil else { break }
+            if ActivityOpportunitySystem.hasAccess(.business, in: state) {
+                ActivityOpportunitySystem.redeem(.business, state: &state)
+                if !state.career.level.isEmployed { state.career.level = .entry }
+            }
             state.career.careerClass = .special
             state.career.specialCareerID = .entrepreneurship
             _ = FinanceSystem.transact(.init(amount: -10_000, purpose: .optionalPurchase), state: &state)
@@ -2435,6 +2705,10 @@ enum CareerSystem {
             result.detail = "Talent and record earned entry. Results still decide whether the opening lasts."
         case .enterPerformance:
             guard CareerOpportunitySystem.performanceEligibilityIssue(in: state) == nil else { break }
+            if ActivityOpportunitySystem.hasAccess(.music, in: state) {
+                ActivityOpportunitySystem.redeem(.music, state: &state)
+                if !state.career.level.isEmployed { state.career.level = .entry }
+            }
             beginLivedSpecial(.performance, state: &state)
             result.headline = "The Work Moved Onstage"
             result.detail = "The arts record opened a performance career. A studio still has to be earned."
@@ -2503,13 +2777,57 @@ enum CareerSystem {
         state.career.burnout += 8
     }
 
-    static func jobSearchChance(state: LifeState, world: WorldModifierSnapshot) -> Int {
+    struct JobSearch {
+        let role: CareerOccupation?
+        let demand: RegionalJobMarket.Demand?
+        let chance: Int
+        let improvement: Int
+        let governmentOffice: Bool
+
+        var summary: String {
+            let title = governmentOffice ? "Government administration" : role?.title ?? "Work"
+            let lift = improvement > 0 ? " (+\(improvement) points from local demand)" : ""
+            return "\(title) · \(chance)% hiring chance\(lift)"
+        }
+    }
+
+    static func jobSearch(state: LifeState, world: WorldModifierSnapshot) -> JobSearch {
+        let track = state.career.track
+        let market = world.hiringMarket
+        let jobs = market?.jobs
+        let role = state.career.occupation ?? jobs?.preferredRole(for: track) ?? CareerCatalog.defaultOccupation(for: track)
+        let demand = role.flatMap { jobs?.demand(for: $0) }
         let school = EducationSystem.legacyModifiers(for: state)
         let credential = EducationSystem.credentialModifiers(for: state)
         let educationPressure = YearContext(state: state, world: world).pressure(on: .career, from: .education)
-        return min(90, max(20, 65 + state.career.performance / 10 + world.hiringModifier
-            + school.jobSearchChanceDelta + school.opportunityAccess + credential.jobSearchDelta(for: state.career.track)
-            + TalentSystem.careerChanceBonus(state: state) - min(8, educationPressure)))
+        let base = 65 + state.career.performance / 10 + world.hiringModifier
+            + school.jobSearchChanceDelta + school.opportunityAccess + credential.jobSearchDelta(for: track)
+            + TalentSystem.careerChanceBonus(state: state) - min(8, educationPressure)
+        let adjustment = demand.map { $0.hiringPoints - (market?.generalPoints ?? 0) } ?? 0
+        let chance = min(90, max(20, base + adjustment))
+        return JobSearch(role: role, demand: demand, chance: chance,
+                         improvement: chance - min(90, max(20, base)),
+                         governmentOffice: market?.city == .washington && role == .officeAdministrator)
+    }
+
+    static func jobSearchChance(state: LifeState, world: WorldModifierSnapshot) -> Int {
+        jobSearch(state: state, world: world).chance
+    }
+
+    static func layoffRisk(for career: CareerState, world: WorldModifierSnapshot) -> Int {
+        let base = max(0, 6 - career.security / 20) + max(0, 5 - career.workplace.stability / 20)
+            + (career.track == .freelance ? 4 : 0)
+        let risk = min(35, max(0, Int((Double(base) * world.layoffRiskMultiplier).rounded())))
+        guard career.careerClass == .normal || career.careerClass == .partTime,
+              let role = career.occupation, let demand = world.hiringMarket?.jobs?.demand(for: role)
+        else { return risk }
+        return min(risk, max(1, risk - demand.layoffRelief))
+    }
+
+    static func specialOpportunityChance(for career: CareerState, world: WorldModifierSnapshot) -> Int {
+        let base = max(25, career.performance)
+        guard let path = career.specialCareerID, world.hiringMarket?.jobs?.special == path else { return base }
+        return min(100, base + 10)
     }
 
     static func resolveYear(
@@ -2575,11 +2893,19 @@ enum CareerSystem {
                 result.bullets.append("Part-time work left room outside the job")
             case .special:
                 if state.career.lawEnforcement != nil || state.career.politics?.active == true { break }
-                let landed = state.randomStreams.career.next(in: 1...100) <= max(25, state.career.performance)
+                let chance = specialOpportunityChance(for: state.career, world: policy)
+                let landed = state.randomStreams.career.next(in: 1...100) <= chance
                 state.career.specialMomentum += landed ? 8 : -6
                 state.career.security += landed ? 1 : -4
                 result.deltas.rep += landed ? 2 : -1
-                result.bullets.append(landed ? "Special career momentum grew" : "Special career momentum slipped")
+                if landed, let city = policy.hiringMarket?.city, let path = state.career.specialCareerID,
+                   city.jobMarket?.special == path {
+                    result.bullets.append(path == .performance
+                        ? "You booked a show in \(city.title)"
+                        : "You landed a startup opportunity in \(city.title)")
+                } else {
+                    result.bullets.append(landed ? "Special career momentum grew" : "Special career momentum slipped")
+                }
             case .diamond:
                 if state.career.politics != nil { break }
                 if state.career.diamondSector != nil, state.career.diamondYears == 0 {
@@ -2625,10 +2951,7 @@ enum CareerSystem {
                 result.deltas.play -= 1
                 result.deltas.rep += state.stats.rep >= 70 ? 0 : 1
             }
-            let baseRisk = max(0, 6 - state.career.security / 20)
-                + max(0, 5 - state.career.workplace.stability / 20)
-                + (state.career.track == .freelance ? 4 : 0)
-            let layoffRisk = min(35, max(0, Int((Double(baseRisk) * policy.layoffRiskMultiplier).rounded())))
+            let layoffRisk = layoffRisk(for: state.career, world: policy)
             if state.career.lawEnforcement == nil, state.career.politics?.active != true, state.character.age >= 30, state.career.tenure >= 3, state.randomStreams.career.next(in: 1...100) <= layoffRisk {
                 state.career.level = .unemployed; state.career.lastTransition = .laidOff; state.career.unemploymentDuration = 1
                 result.consequences.append(DomainConsequence(
@@ -2753,7 +3076,7 @@ enum HouseholdFinanceSystem {
             result.headline = "One Payment Got Breathing Room"
             result.detail = "The lender extended the payment. The balance gained a $200 fee, and the pressure eased for now."
         case .creditExtraWork:
-            let gross = EconomyPolicy.rate(EconomyPolicy.salary(state.career), 500)
+            let gross = EconomyPolicy.rate(EconomyCalculator.projectedPay(state), 500)
             FinanceSystem.creditExtra(ActionCadenceSystem.adjustedIncome(gross, for: .workShift, state: &state), state: &state)
         case .creditSideHustle:
             var record = state.finance.economy.sideWork ?? SideWorkRecord()
@@ -2793,6 +3116,110 @@ enum HouseholdFinanceSystem {
 }
 
 enum FamilySystem {
+    /// A dedicated seed lane prevents setup edits from consuming yearly or
+    /// personality RNG. The socioeconomic context does not determine family warmth.
+    static func startingHousehold(seed: UInt64, character: Character,
+                                  choice: StartingHouseholdKind? = nil) -> FamilyState {
+        var random = SimulationRandomStreams.npcStream(runSeed: seed, identity: "starting-household")
+        let structureRoll = random.next(in: 1...100)
+        let generatedKind: StartingHouseholdKind
+        switch structureRoll {
+        case 1...47: generatedKind = .twoParents
+        case 48...72: generatedKind = .singleParent
+        case 73...90: generatedKind = .blendedFamily
+        default: generatedKind = .relativeGuardian
+        }
+        let kind = choice ?? generatedKind
+        var family = FamilyState()
+        family.startingHousehold = kind
+        var usedNames = Set([character.name])
+        let surname = character.surname ?? CharacterIdentitySystem.surname(seed: seed)
+        let stepSurname = CharacterIdentitySystem.surname(seed: seed ^ 0x5354455050415245)
+
+        func contact(key: String, relation: StartingFamilyRelation, role: FamilyContact.Role,
+                     age: Int, atHome: Bool, familyName: String? = nil) -> FamilyContact {
+            var personRandom = SimulationRandomStreams.npcStream(runSeed: seed, identity: "starting-family-" + key)
+            let given = CharacterIdentitySystem.givenName(random: &personRandom, excluding: usedNames)
+            usedNames.insert(given)
+            let bond = personRandom.next(in: atHome ? 42...85 : 28...70)
+            let stance: FamilyContactStance = bond >= 70 ? .warm : (bond < 45 ? .strained : .neutral)
+            let personality = PersonalitySystem.generated(random: &personRandom)
+            return FamilyContact(name: given + " " + (familyName ?? surname), role: role, bond: bond,
+                                 lastResolvedAge: character.age, personality: personality,
+                                 stance: stance, lastJudgementAge: character.age,
+                                 lastSituationAge: character.age,
+                                 startingMember: StartingFamilyMember(key: "origin-" + key, relation: relation,
+                                                                      ageAtStart: age, livedAtHome: atHome))
+        }
+
+        let firstParentAge = character.age + random.next(in: 20...38)
+        let secondParentAge = max(character.age + 18, firstParentAge + random.next(in: -5...5))
+        var stepParentAge: Int?
+        switch kind {
+        case .twoParents:
+            family.contacts.append(contact(key: "parent-a", relation: .mother, role: .parent, age: firstParentAge, atHome: true))
+            family.contacts.append(contact(key: "parent-b", relation: .father, role: .parent, age: secondParentAge, atHome: true))
+        case .singleParent:
+            let motherAtHome = random.next(in: 0...1) == 0
+            family.contacts.append(contact(key: "parent-a", relation: motherAtHome ? .mother : .father,
+                                           role: .parent, age: firstParentAge, atHome: true))
+            if random.next(in: 1...100) <= 65 {
+                family.contacts.append(contact(key: "parent-b", relation: motherAtHome ? .father : .mother,
+                                               role: .parent, age: secondParentAge, atHome: false))
+            }
+        case .blendedFamily:
+            let motherAtHome = random.next(in: 0...1) == 0
+            let age = max(character.age + 12, firstParentAge + random.next(in: -5...8))
+            stepParentAge = age
+            family.contacts.append(contact(key: "parent-a", relation: motherAtHome ? .mother : .father,
+                                           role: .parent, age: firstParentAge, atHome: true))
+            family.contacts.append(contact(key: "step-parent", relation: .stepParent, role: .parent,
+                                           age: age, atHome: true, familyName: stepSurname))
+            if random.next(in: 1...100) <= 65 {
+                family.contacts.append(contact(key: "parent-b", relation: motherAtHome ? .father : .mother,
+                                               role: .parent, age: secondParentAge, atHome: false))
+            }
+        case .relativeGuardian:
+            family.contacts.append(contact(key: "guardian", relation: .guardian, role: .relative,
+                                           age: character.age + random.next(in: 22...49), atHome: true))
+        }
+
+        // The count includes all biological, half and stepsiblings. Keep
+        // the count independent of household and identity choices.
+        var siblings = SimulationRandomStreams.npcStream(runSeed: seed, identity: "starting-siblings")
+        let count: Int
+        switch siblings.next(in: 1...100) {
+        case 1...22: count = 0
+        case 23...55: count = 1
+        case 56...78: count = 2
+        case 79...91: count = 3
+        case 92...97: count = 4
+        case 98...99: count = 5
+        default: count = 6
+        }
+        for index in 0..<count {
+            // Separate lanes keep age/residence rolls independent of the count.
+            var details = SimulationRandomStreams.npcStream(runSeed: seed, identity: "starting-sibling-details-\(index)")
+            let relationRoll = details.next(in: 1...100)
+            let isStep = kind == .blendedFamily && relationRoll <= 35
+            let isHalf = kind == .blendedFamily ? (36...55).contains(relationRoll)
+                : kind == .singleParent && relationRoll <= 15
+            let parentAge = isStep ? (stepParentAge ?? firstParentAge) : min(firstParentAge, secondParentAge)
+            let age = details.next(in: 1...max(1, min(23, parentAge - 18)))
+            let relation: StartingFamilyRelation
+            if isStep { relation = .stepSibling }
+            else if isHalf { relation = .halfSibling }
+            else if age == character.age { relation = .sibling }
+            else { relation = age < character.age ? .youngerSibling : .olderSibling }
+            let residenceRoll = details.next(in: 1...100)
+            let atHome = age >= 18 ? residenceRoll <= 45
+                : (isStep ? residenceRoll <= 70 : (isHalf || kind == .relativeGuardian ? residenceRoll <= 80 : true))
+            family.contacts.append(contact(key: "sibling-\(index)", relation: relation, role: .sibling,
+                                           age: age, atHome: atHome, familyName: isStep ? stepSurname : nil))
+        }
+        return family
+    }
+
     static func applyStoryCareLoad(_ delta: Int, state: inout LifeState) {
         state.family.caregivingLoad += delta
         state.family.clamp()
@@ -2904,12 +3331,18 @@ enum FamilySystem {
         if householdPressure > 0 {
             result.deltas.love -= min(3, max(1, householdPressure / 3))
             state.partner?.resentment += min(3, max(1, householdPressure / 4))
-            result.notes.append("Money pressure followed the household into its relationships.")
+            let money = YearContext(state: state).pressure(on: .relationships, from: .finance) > 0
+            result.notes.append(money
+                ? "Money pressure followed the household into its relationships."
+                : "Outside pressure followed the household into its relationships.")
         }
         if illnessPressure > 0 {
             state.family.caregivingLoad += min(3, max(1, illnessPressure / 2))
             result.deltas.play -= min(2, max(1, illnessPressure / 3))
-            result.notes.append("Illness shifted more care into the household.")
+            let illness = YearContext(state: state).pressure(on: .family, from: .health) > 0
+            result.notes.append(illness
+                ? "Illness shifted more care into the household."
+                : "Strain at home added to the care load.")
         }
         for index in state.family.children.indices {
             let wasDependent = state.family.children[index].dependent

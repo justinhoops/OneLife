@@ -1,3 +1,16 @@
+# Roadmap orientation — 2027-01-01
+
+Use [current state](CURRENT_STATE.md) for implemented versus unverified work. The dated plan below retains historical decisions and may contain superseded deferrals.
+
+1. Recheck integration and regression evidence for the current working tree, including politics entry, save replay and activity routes.
+2. Complete activity and school UI runtime review and expanded sandbox balance playtests. Preserve existing action IDs and cadence.
+3. Close human-life, accessibility and physical-device release gates.
+4. Evaluate later-life depth, mobility and lifelong education in existing domain owners. Scope additional careers against current implementations and the [career framework](DIAMOND_AND_SPECIAL_CAREER_FRAMEWORK.md).
+
+Priorities above summarize the existing roadmap and working notes. Product approval and evidence determine sequencing.
+
+---
+
 # OneLife active implementation plan
 
 
@@ -8,7 +21,9 @@
 
 ## Activities expansion — December 30, 2026
 
-See [Activities expansion plan](Working/ACTIVITIES_EXPANSION_PLAN.md) for the category-first sandbox expansion and earmarked career backlog. [Phase 1 discovery](Working/ACTIVITIES_PHASE_1_DISCOVERY.md), [Phase 2 adaptive cadence pilot](Working/ACTIVITIES_PHASE_2_CADENCE.md), [Phase 3 durable practice pilot](Working/ACTIVITIES_PHASE_3_SKILL.md), and [Phase 4 consequential activities](Working/ACTIVITIES_PHASE_4_CONSEQUENCES.md) are implemented. Next: bounded career opportunities. Retain the release and verification gates below.
+See [Activities expansion plan](Working/ACTIVITIES_EXPANSION_PLAN.md) for the category-first sandbox expansion and earmarked career backlog. [Phase 1 discovery](Working/ACTIVITIES_PHASE_1_DISCOVERY.md), [Phase 2 adaptive cadence pilot](Working/ACTIVITIES_PHASE_2_CADENCE.md), [Phase 3 durable practice pilot](Working/ACTIVITIES_PHASE_3_SKILL.md), [Phase 4 consequential activities](Working/ACTIVITIES_PHASE_4_CONSEQUENCES.md), [Phase 5 organic opportunities](Working/ACTIVITIES_PHASE_5_OPPORTUNITIES.md), and [Phase 6 content scale-out](Working/ACTIVITIES_PHASE_6_CONTENT.md) are implemented. Next: playtest and balance the expanded sandbox, then resume the earmarked career backlog. Retain the release and verification gates below.
+
+[Activities and school UI refinement](Working/ACTIVITIES_UI_REFINEMENT.md): simplify crime activity navigation, centralize Life, compact the directory, and surface active school commitments before detailed reports.
 
 ## High-level implementation sequence
 

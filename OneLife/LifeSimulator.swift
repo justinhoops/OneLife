@@ -770,6 +770,10 @@ final class LifeSimulator: ObservableObject {
             guard !state.isGameOver, state.pendingEvent == nil else { return .locked("Finish the current moment first") }
             guard state.recovery == nil else { return .locked("Stabilize your recovery first") }
             switch command {
+            case .independentMusic: return CreativeProjectSystem.hobbyAvailability(in: state)
+            case .recreationalSport: return AthleteSystem.recreationalAvailability(in: state)
+            case .activityOpportunity(let id, let accept):
+                return ActivityOpportunitySystem.decisionAvailability(id: id, accept: accept, state: state)
             case .purchaseAsset(let id):
                 guard let listing = AssetCatalog.all.first(where: { $0.id == id }) else { return .locked("Item unavailable") }
                 return assetAvailability(for: listing)
@@ -862,8 +866,13 @@ final class LifeSimulator: ObservableObject {
             return .locked("Available after high school")
         }
         if let reason = action.requirements.unmetReason(in: state) { return .locked(reason) }
+        if action.id == .buyHome, let condo = AssetCatalog.listing(for: "house-starter-condo"),
+           case .locked(let reason) = AssetSystem.availability(for: condo, state: state) {
+            return .locked(reason)
+        }
         if let reason = AthleteSystem.practiceLockReason(for: action.id, in: state) { return .locked(reason) }
         if let reason = IncomeActivitySystem.lockReason(for: action.id, in: state) { return .locked(reason) }
+        if let reason = ActivityContentPack.lockReason(for: action, in: state) { return .locked(reason) }
         if let status = AdaptiveActivityCadence.status(for: action.id, in: state) {
             if status == .enough { return .locked("Enough for this year — Age Up to refresh") }
         } else {
@@ -946,6 +955,10 @@ final class LifeSimulator: ObservableObject {
     }
 
     func worldPreviewLines(for action: DomainAction) -> [String] {
+        if ActivityContentPack.entry(for: action.id) != nil {
+            let price = ActivityContentPack.priceLabel(for: action).map { "Activity cost: \($0)" } ?? "No cash cost"
+            return [price, "Shares a yearly benefit window with similar activities"]
+        }
         if IncomeActivitySystem.includes(action.id) {
             let base = action.id == .sideHustle
                 ? "Side earnings vary with experience and available time"
@@ -963,17 +976,85 @@ final class LifeSimulator: ObservableObject {
             )
         }
         if action.id == .jobSearch {
-            let chance = CareerSystem.jobSearchChance(state: state, world: policy)
-            return ["Hiring chance \(chance)% under the current \(state.world.conditions.macro.rawValue) economy."]
+            let search = CareerSystem.jobSearch(state: state, world: policy)
+            if let city = policy.hiringMarket?.city {
+                return [search.summary, "\(city.summary) · \(state.world.conditions.macro.rawValue.capitalized) economy"]
+            }
+            return ["Hiring chance \(search.chance)% under the current \(state.world.conditions.macro.rawValue) economy."]
         }
         guard action.category == .money || action.category == .housing || action.category == .career else {
             return []
         }
+        if action.id == .buyHome, let condo = AssetCatalog.listing(for: "house-starter-condo"),
+           let quote = AssetSystem.purchasePreview(for: condo, state: state) {
+            return ["Down payment $\(quote.cashDue)", "Mortgage $\(quote.annualMortgagePayments) per year",
+                    "Estimated operating costs $\(quote.estimatedAnnualPropertyCosts) per year"]
+        }
         let projection = FinanceSystem.projection(state: state, world: policy)
         return [
             "Projected yearly income $\(projection.income)",
-            "Projected living and housing costs $\(projection.costs)"
+            "Projected annual outflows $\(projection.costs)"
         ]
+    }
+
+    // A preview runs the same domain operations as confirmation on a disposable copy.
+    private func prepareMove(to city: CityID, comparing comparison: CareerOccupation?)
+        -> (quote: RelocationQuote, candidate: LifeState)? {
+        let origin = state.world.residence
+        guard city != origin, let market = city.jobMarket else { return nil }
+        let role = comparison ?? state.career.occupation ?? market.preferredRole(for: state.career.track) ?? market.lead
+        let local = origin?.definition.jurisdiction == city.definition.jurisdiction
+        let transport = local ? 750 : 1_800
+        let partner = state.partner?.stage == .committed || state.partner?.stage == .married
+        let others = state.family.children.filter(\.livesAtHome).count + (partner ? 1 : 0)
+        var next = state
+        next.world.recordMove(to: city, age: state.character.age)
+        AssetSystem.relocateHousehold(from: origin, to: city, assets: &next.assets)
+        let policy = WorldSystem.modifiers(for: next.world)
+        let setup = next.assets.primaryProperty == nil ? EconomyCalculator.annualRent(world: policy) / 24 : 0
+        let cost = transport + setup + others * RelocationSystem.perPerson
+        let paid = FinanceSystem.payMovingCosts(cost, state: &next)
+        let distance = local ? 2 : 5
+        let friends = SocialReactivitySystem.applyMovingDistance(distance, to: &next.npcs)
+        let adjustsWork = state.career.level.isEmployed && state.career.track != .freelance
+            && (state.career.careerClass == .normal || state.career.careerClass == .partTime)
+        if adjustsWork {
+            CareerSystem.applyReaction(managerDelta: -distance, coworkerDelta: -distance, state: &next)
+        }
+        let blocker = RelocationSystem.restriction(in: state, to: city)
+            ?? (paid ? nil : "Save another \(MoneyText.exact(cost - state.cash)) to move.")
+        let quote = RelocationQuote(
+            seed: state.runSeed, sequence: state.historySequence, age: state.character.age,
+            origin: origin, destination: city, role: role,
+            current: .init(state, comparing: role), proposed: .init(next, comparing: role),
+            transport: transport, setup: setup, additionalPeople: others, cash: state.cash,
+            formerHome: state.assets.primaryProperty?.name, returningHome: next.assets.primaryProperty?.name,
+            friendsAffected: friends, rapportLoss: distance, workAdjustment: adjustsWork ? distance : 0,
+            blocker: blocker
+        )
+        return (quote, next)
+    }
+
+    func moveQuote(to city: CityID, comparing role: CareerOccupation? = nil) -> RelocationQuote? {
+        prepareMove(to: city, comparing: role)?.quote
+    }
+
+    @discardableResult
+    func relocate(_ quote: RelocationQuote) -> ActionOutcome? {
+        guard quote.blocker == nil,
+              let move = prepareMove(to: quote.destination, comparing: quote.role),
+              move.quote == quote else { return nil }
+        playtestSource = .assetTransaction("relocate:\(quote.destination.rawValue)")
+        defer { playtestSource = nil }
+        state = move.candidate
+        let origin = quote.origin.map { " from \($0.summary)" } ?? ""
+        let housing = quote.returningHome.map { "You moved into \($0)." }
+            ?? "Rent is \(MoneyText.exact(quote.proposed.monthlyRent)) a month."
+        record(headline: "You Moved To \(quote.destination.title)",
+               detail: "The move\(origin) cost \(MoneyText.exact(quote.cost)). \(housing)",
+               deltas: DeltaSummary(cash: -quote.cost), actionKey: "world.relocate")
+        commit()
+        return lastOutcome
     }
 
     func assetAvailability(for listing: AssetListing) -> Availability {
@@ -1407,6 +1488,8 @@ final class LifeSimulator: ObservableObject {
 
     private func executeDomainCommand(_ command: DomainCommandRequest) -> ActionOutcome? {
         switch command {
+        case .independentMusic, .recreationalSport, .activityOpportunity:
+            return executeActivityOpportunityCommand(command)
         case .purchaseAsset(let id): return purchaseAsset(listingID: id)
         case .sellAsset(let id): return sellAsset(ownershipID: id)
         case .giftAsset(let id, let recipient): return giftAsset(ownershipID: id, recipient: recipient)
@@ -1491,6 +1574,29 @@ final class LifeSimulator: ObservableObject {
         }
     }
 
+    private func executeActivityOpportunityCommand(_ command: DomainCommandRequest) -> ActionOutcome? {
+        let request = ActionRequest.domain(command)
+        guard availability(for: request) == .available else { return nil }
+        let before = state
+        var candidate = state
+        let result: DomainActionResolution?
+        switch command {
+        case .independentMusic: result = CreativeProjectSystem.practiceHobby(state: &candidate)
+        case .recreationalSport: result = AthleteSystem.playRecreationally(state: &candidate)
+        case .activityOpportunity(let id, let accept): result = ActivityOpportunitySystem.decide(id: id, accept: accept, state: &candidate)
+        default: return nil
+        }
+        guard let result else { return nil }
+        state = candidate
+        state.clamp()
+        var deltas = result.deltas
+        deltas.cash = state.cash - before.cash
+        deltas.health = state.stats.health - before.stats.health
+        record(headline: result.headline ?? "Activity completed", detail: result.detail ?? "", deltas: deltas, actionKey: request.key)
+        commit()
+        return lastOutcome
+    }
+
     private func executeLawEnforcement(_ command: LawEnforcementCommand) -> ActionOutcome? {
         let uses = state.actionUseCount(for: command.actionID.rawValue)
         let needsRoll: Bool
@@ -1498,8 +1604,11 @@ final class LifeSimulator: ObservableObject {
         case .join, .switchStreetCase, .lookTheOtherWay, .openDrugCase, .openIntelligenceCase, .openTacticalCase: needsRoll = false
         default: needsRoll = true
         }
-        let roll = needsRoll ? state.randomStreams.career.next(in: 1...100) : 1
-        guard let result = LawEnforcementSystem.perform(command, state: &state, usesThisYear: uses, roll: roll) else { return nil }
+        // Work on a copy so a refused command leaves the random stream untouched.
+        var candidate = state
+        let roll = needsRoll ? candidate.randomStreams.career.next(in: 1...100) : 1
+        guard let result = LawEnforcementSystem.perform(command, state: &candidate, usesThisYear: uses, roll: roll) else { return nil }
+        state = candidate
         state.markActionUsed(command.actionID)
         state.stats.clamp()
         record(
@@ -1561,7 +1670,7 @@ final class LifeSimulator: ObservableObject {
         playtestSource = .action(actionID)
         defer { playtestSource = nil }
         let burnoutBefore = state.career.burnout
-        let annualIncomeBefore = state.career.annualIncome
+        let annualIncomeBefore = EconomyCalculator.projectedPay(state)
         let careerLevelBefore = state.career.level
         let resolution: InstantActionResolution
         switch InstantActionCoordinator.resolve(action: action, target: target, state: &state) {
@@ -1590,7 +1699,7 @@ final class LifeSimulator: ObservableObject {
         }
         let effort = burnoutEffort == 0 ? action.decisionEffort : .init(domain: burnoutDomain, points: burnoutEffort)
         if let effort { BurnoutSystem.recordDecision(effort.points, domain: effort.domain, label: actionID.rawValue, state: &state) }
-        if state.career.annualIncome > annualIncomeBefore || state.career.level != careerLevelBefore {
+        if EconomyCalculator.projectedPay(state) > annualIncomeBefore || state.career.level != careerLevelBefore {
             state.burnout.recognitionAge = state.character.age
         }
         if let note = resolution.recoveryNote {

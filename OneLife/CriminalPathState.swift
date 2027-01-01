@@ -1033,10 +1033,18 @@ enum CrimeSystem {
         return true
     }
 
+    /// Organization upkeep is limited to one use per action and target each year.
+    /// Uses the existing age-keyed ledger, so saves need no new field.
+    static func organizationActionUsed(_ key: String, state: LifeState) -> Bool {
+        state.career.criminalPath?.lastSoloCrimeAge["organization.\(key)"] == state.character.age
+    }
+
     static func improveDrugFormula(state: inout LifeState) -> Bool {
-        guard var path = state.career.criminalPath, path.canManageDrugEnterprise,
+        guard !organizationActionUsed("formula", state: state),
+              var path = state.career.criminalPath, path.canManageDrugEnterprise,
               var enterprise = path.drugEnterprise, enterprise.active,
               enterprise.productQuality < 100 else { return false }
+        path.lastSoloCrimeAge["organization.formula"] = state.character.age
         enterprise.productQuality += 8
         enterprise.demand += 3
         enterprise.networkCoverage += 2
@@ -1082,7 +1090,7 @@ enum CrimeSystem {
             DomainConsequence(source: .career, target: .relationships, kind: .burnout, magnitude: .minor, openedAge: state.character.age, yearsRemaining: 2, headline: "The enterprise followed you home", detail: "The people around you noticed the secrecy, pressure, and missing time.")
         ]
         if !succeeded {
-            consequences.append(DomainConsequence(source: .career, target: .legal, kind: .legalTrouble, magnitude: .major, openedAge: state.character.age, yearsRemaining: 3, headline: "The enterprise became harder to hide", detail: "A failed operation increased the chance that the organization and its network will be investigated."))
+            consequences.append(DomainConsequence(source: .career, target: .legal, kind: .legalTrouble, magnitude: .major, openedAge: state.character.age, yearsRemaining: 3, headline: "The enterprise became harder to hide", detail: "A failed operation left the organization and its network more exposed."))
         }
         return DrugEnterpriseOutcome(
             headline: succeeded ? "The Drug Enterprise Expanded" : "The Drug Enterprise Faltered",
@@ -1270,8 +1278,10 @@ enum CrimeSystem {
     }
 
     static func buildSpecialistRelationship(_ specialistID: String, state: inout LifeState) -> Bool {
-        guard var path = state.career.criminalPath,
+        guard !organizationActionUsed("relationship.\(specialistID)", state: state),
+              var path = state.career.criminalPath,
               let index = path.specialists.firstIndex(where: { $0.id == specialistID }) else { return false }
+        path.lastSoloCrimeAge["organization.relationship.\(specialistID)"] = state.character.age
         var specialist = path.specialists[index]
         specialist.relationship = min(100, specialist.relationship + 8)
         specialist.loyalty = min(100, specialist.loyalty + (specialist.relationship >= 40 ? 2 : 1))
@@ -1285,8 +1295,10 @@ enum CrimeSystem {
     }
 
     static func rewardSpecialist(_ specialistID: String, state: inout LifeState) -> Bool {
-        guard var path = state.career.criminalPath,
+        guard !organizationActionUsed("reward.\(specialistID)", state: state),
+              var path = state.career.criminalPath,
               let index = path.specialists.firstIndex(where: { $0.id == specialistID && $0.isAvailable }) else { return false }
+        path.lastSoloCrimeAge["organization.reward.\(specialistID)"] = state.character.age
         path.specialists[index].loyalty = min(100, path.specialists[index].loyalty + 6)
         path.specialists[index].relationship = min(100, path.specialists[index].relationship + 4)
         path.organizationMorale = min(100, path.organizationMorale + 2)
@@ -1295,8 +1307,10 @@ enum CrimeSystem {
     }
 
     static func negotiateWithRival(_ rivalID: String, state: inout LifeState) -> Bool {
-        guard var path = state.career.criminalPath, path.isOrganization,
+        guard !organizationActionUsed("negotiate.\(rivalID)", state: state),
+              var path = state.career.criminalPath, path.isOrganization,
               let index = path.rivals.firstIndex(where: { $0.id == rivalID }) else { return false }
+        path.lastSoloCrimeAge["organization.negotiate.\(rivalID)"] = state.character.age
         path.rivals[index].relationship = min(100, path.rivals[index].relationship + 12)
         path.rivals[index].hatred = max(0, path.rivals[index].hatred - 8)
         path.rivals[index].retaliation = max(0, path.rivals[index].retaliation - 10)
@@ -1306,8 +1320,10 @@ enum CrimeSystem {
     }
 
     static func attackRival(_ rivalID: String, state: inout LifeState) -> CrimeOperationResult? {
-        guard var path = state.career.criminalPath, path.isOrganization,
+        guard !organizationActionUsed("attack.\(rivalID)", state: state),
+              var path = state.career.criminalPath, path.isOrganization,
               let index = path.rivals.firstIndex(where: { $0.id == rivalID }) else { return nil }
+        path.lastSoloCrimeAge["organization.attack.\(rivalID)"] = state.character.age
         let rival = path.rivals[index]
         let available = path.specialists.filter(\.isAvailable)
         let competence = available.isEmpty ? 20 : available.map(\.competence).reduce(0, +) / available.count

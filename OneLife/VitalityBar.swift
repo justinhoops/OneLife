@@ -10,7 +10,7 @@ struct VitalityBar: View {
     var feedback: CommittedActionFeedback? = nil
 
     private var healthColor: Color {
-        if state.mortalityPressure == .critical || state.stats.health < 30 { return .red }
+        if state.recovery?.kind == .health || state.mortalityPressure == .critical || state.stats.health < 30 { return .red }
         if state.mortalityPressure == .vulnerable || state.stats.health < 50 { return .orange }
         return .primary
     }
@@ -27,7 +27,7 @@ struct VitalityBar: View {
             metric("Health", "\(state.stats.health)%", "heart", healthColor, openHealth)
                 .modifier(VitalityPulse(trigger: feedback?.deltas.health == 0 ? nil : feedback?.id,
                                         beneficial: (feedback?.deltas.health ?? 0) > 0))
-                .accessibilityValue("\(state.stats.health) percent, \(state.mortalityPressure.title)")
+                .accessibilityValue("\(state.stats.health) percent, \(state.recovery?.kind == .health ? "Recovery required" : state.mortalityPressure.title)")
                 .accessibilityHint("Opens health actions")
                 .accessibilityIdentifier("Health actions")
             metric("Age", "\(state.character.age)", "calendar", .primary, openJournal)
