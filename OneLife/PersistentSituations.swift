@@ -2103,7 +2103,12 @@ enum YearlyTickCoordinator {
     }
 
     static func resolveCareer(state: inout LifeState, world: WorldModifierSnapshot, isActive: Bool) -> SystemYearDeltas {
-        guard isActive else { return SystemYearDeltas() }
+        guard isActive else {
+            guard let record = state.career.politics, !record.active, record.legalDrainRemaining > 0 else {
+                return SystemYearDeltas()
+            }
+            return PoliticsSystem.resolveYear(state: &state)
+        }
         var result = CareerSystem.resolveYear(state: &state, world: world)
         let politics = PoliticsSystem.resolveYear(state: &state)
         result.deltas = result.deltas + politics.deltas

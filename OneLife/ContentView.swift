@@ -1833,8 +1833,43 @@ private struct LifeDashboardView: View {
         return DossierGlanceSelection.priorities(simulator.whatMatters(limit: .max))
     }
 
+    @ViewBuilder
+    private var politicalOpportunitiesCard: some View {
+        let opportunities = simulator.politicalOpportunityIDs()
+        if !opportunities.isEmpty {
+            VStack(alignment: .leading, spacing: 8) {
+                Text("Political opportunities").font(.headline)
+                ForEach(opportunities, id: \.self) { id in
+                    let action = DomainActionRegistry.action(for: id)
+                    Button {
+                        sheet = .work
+                    } label: {
+                        HStack {
+                            VStack(alignment: .leading, spacing: 3) {
+                                Text(action.name).font(.subheadline.bold())
+                                if case .locked(let reason) = simulator.availability(for: .registered(id)) {
+                                    Text(reason).font(.caption).foregroundStyle(.secondary)
+                                } else {
+                                    Text(action.shortDescription).font(.caption).foregroundStyle(.secondary)
+                                }
+                            }
+                            Spacer()
+                            Image(systemName: "chevron.right")
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .padding(12)
+            .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 14))
+            .accessibilityIdentifier("Political Opportunities")
+        }
+    }
+
     private var statusRow: some View {
         VStack(alignment: .leading, spacing: 10) {
+            politicalOpportunitiesCard
             if simulator.state.recovery == nil && (!dossierEnabled || !simulator.state.prison.isIncarcerated) {
                 WhatMattersCard(items: attentionItems) { item in
                     if let id = item.suggestedAction {
@@ -3614,14 +3649,14 @@ private struct WorkDetailView: View {
                         if let actionID = entry.actionID {
                             VStack(alignment: .leading, spacing: 2) {
                                 Button(entry.title) { _ = simulator.execute(actionID) }
-                                    .disabled(!entry.isAvailable)
+                                    .disabled(!entry.isAvailable || simulator.availability(for: .registered(actionID)) != .available)
                                 Text(entry.detail).font(.caption).foregroundStyle(.secondary)
                             }
                         }
                     }
                 }
             }
-            if state.career.careerClass == .special {
+            if state.career.careerClass == .special || state.career.politics != nil {
                 Section("Special career") {
                     LabeledContent("Path", value: state.career.specialCareerID?.title ?? "Active track")
                     LabeledContent("Career progress", value: "\(state.career.specialMomentum)")
@@ -4028,6 +4063,10 @@ private struct WorkDetailView: View {
                 LabeledContent(politics.office == .governor ? "Legislature" : "Coalition", value: "\(politics.coalitionSupport)")
                 LabeledContent("National profile", value: "\(politics.nationalProfile)")
                 LabeledContent("Highest office", value: politics.highestOffice.title)
+                LabeledContent("Policy legacy", value: "\(politics.policyLegacy)")
+                if let bills = politics.pendingLegalBills {
+                    LabeledContent("Legal bills", value: bills)
+                }
                 LabeledContent("Ethics", value: "\(politics.ethics)")
                 LabeledContent("Burnout", value: "\(politics.burnout)")
                 if politics.syndicateBacking {
@@ -4066,11 +4105,31 @@ private struct WorkDetailView: View {
         VStack(alignment: .leading, spacing: 2) {
             Button(action.name) { _ = simulator.execute(actionID) }
                 .disabled(simulator.availability(for: .registered(actionID)) != .available)
-            if showsDetail {
-                Text(action.shortDescription)
+            if let detail = politicsActionDetail(action, showsDetail: showsDetail) {
+                Text(detail)
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
+        }
+    }
+
+    private func politicsActionDetail(_ action: DomainAction, showsDetail: Bool) -> String? {
+        guard let politics = state.career.politics else { return nil }
+        let postOffice: Set<ActionID> = [.presidentialBookAndSpeaking, .launchPresidentialFoundation, .writeTellAllMemoir, .politicalConsulting]
+        if postOffice.contains(action.id), case .locked(let reason) = simulator.availability(for: .registered(action.id)) {
+            return reason
+        }
+        switch action.id {
+        case .writeTellAllMemoir:
+            return "\(MoneyText.exact(PoliticsSystem.presidentialMemoirPayout)) advance. Lose up to 8 reputation. Legal bills: \(MoneyText.exact(politics.annualLegalBill)) a year for \(PoliticsSystem.presidentialMemoirDrainYears) years."
+        case .presidentialBookAndSpeaking:
+            return "One-time advance of \(MoneyText.exact(PoliticsSystem.presidentialBookPayout))."
+        case .launchPresidentialFoundation:
+            return "Gain up to 12 reputation and 6 presidential legacy."
+        case .politicalConsulting:
+            return "Consulting fee: \(MoneyText.exact(PoliticsSystem.consultingPayout(for: politics)))"
+        default:
+            return showsDetail ? action.shortDescription : nil
         }
     }
 
