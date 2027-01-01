@@ -19,6 +19,7 @@ SOURCES=(
   "$ROOT/OneLife/LegalState.swift"
   "$ROOT/OneLife/LawEnforcementState.swift"
   "$ROOT/OneLife/PoliticsCareerSystem.swift"
+  "$ROOT/OneLife/PerformanceCareerSystem.swift"
   "$ROOT/OneLife/LifePersistence.swift"
   "$ROOT/OneLife/LifeSimulator.swift"
   "$ROOT/OneLife/LifeState.swift"

@@ -13927,3 +13927,87 @@ struct RelocationTests {
         }
     }
 }
+
+@Suite struct PerformerCareerTests {
+    private func musician(seed: UInt64 = 11, age: Int = 28) -> LifeState {
+        var state = LifeState(name: "Player", seed: seed, startingAge: age)
+        state.career.careerClass = .special
+        state.career.specialCareerID = .performance
+        state.career.track = .office
+        state.career.level = .established
+        PerformerSystem.begin(career: &state.career)
+        return state
+    }
+
+    @Test func enteringPerformancePaysFromMusicNotTheOldJob() throws {
+        var state = LifeState(name: "Player", seed: 3, startingAge: 28)
+        state.career.careerClass = .normal
+        state.career.track = .office
+        state.career.level = .established
+        state.career.performance = 90
+        state.stats.rep = 90
+        state.education.activity = .arts
+        _ = CareerSystem.resolve(.enterPerformance, state: &state)
+        let performer = try #require(state.career.performer)
+        #expect(performer.stage == .unknown)
+        #expect(state.career.annualIncome == PerformerStage.unknown.basePay)
+    }
+
+    @Test func stagesClimbFadeAndComeBack() {
+        var performer = PerformerState()
+        performer.audience = 80
+        performer.updateStage()
+        #expect(performer.stage == .star && performer.peak == .star)
+        performer.audience = 30
+        performer.updateStage()
+        #expect(performer.stage == .fading && performer.peak == .star)
+        performer.audience = 50
+        performer.updateStage()
+        #expect(performer.stage == .known)
+    }
+
+    @Test func aGoodYearPaysMoreThanABadOne() {
+        var good = PerformerState()
+        var bad = PerformerState()
+        good.audience = 30; bad.audience = 30
+        good.updateStage(); bad.updateStage()
+        _ = PerformerSystem.resolveYear(&good, landed: true, swing: 5, age: 30)
+        _ = PerformerSystem.resolveYear(&bad, landed: false, swing: 5, age: 30)
+        #expect(good.audience > bad.audience)
+        #expect(good.annualPay > bad.annualPay)
+    }
+
+    @Test func careerYearsAreRepeatableFromTheSameSeed() {
+        var first = musician()
+        var second = musician()
+        for _ in 0..<12 {
+            _ = CareerSystem.resolveYear(state: &first)
+            _ = CareerSystem.resolveYear(state: &second)
+            first.character.age += 1
+            second.character.age += 1
+        }
+        #expect(first.career.performer == second.career.performer)
+        #expect(first.career.performer?.yearsActive == 12)
+        #expect(first.career.level == .established)
+    }
+
+    @Test func olderPerformanceSavesKeepTheirPayAndGainARecord() throws {
+        var state = musician()
+        state.career.performer = nil
+        state.career.specialMomentum = 60
+        let payBefore = state.career.annualIncome
+        let restored = try JSONDecoder().decode(LifeState.self, from: JSONEncoder().encode(state))
+        let performer = try #require(restored.career.performer)
+        #expect(performer.stage == .working)
+        #expect(restored.career.annualIncome == payBefore)
+    }
+
+    @Test func leavingMusicKeepsTheRecordButStopsThePay() {
+        var state = musician()
+        state.career.careerClass = .partTime
+        state.career.specialCareerID = nil
+        #expect(state.career.activePerformer == nil)
+        #expect(state.career.performer != nil)
+        #expect(state.career.annualIncome != PerformerStage.unknown.basePay)
+    }
+}

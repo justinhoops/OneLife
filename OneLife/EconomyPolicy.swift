@@ -38,6 +38,7 @@ enum EconomyPolicy {
     static func salary(_ career: CareerState) -> Int {
         if let politics = career.politics, politics.active { return politics.office.annualSalary }
         guard career.level.isEmployed else { return career.level == .retired ? career.pension : 0 }
+        if let performer = career.activePerformer { return performer.annualPay }
         let trackValues: [Int] = switch career.track {
         case .undecided: [30_000, 42_000, 60_000]
         case .office: [42_000, 62_000, 92_000]
@@ -501,7 +502,9 @@ extension FinanceSystem {
         // with pathway-driven upside. Attribute 70% of the normal-class
         // benchmark to salary and the remaining realized pay to the pathway.
         let ordinarySalaryShare = state.career.careerClass == .special || state.career.careerClass == .diamond ? 70 : 100
-        let ordinarySalary = ordinarySalaryShare == 100 ? d.earnings
+        // A musician's pay is all from the music; no occupation salary sits under it.
+        let ordinarySalary = state.career.activePerformer != nil ? 0
+            : ordinarySalaryShare == 100 ? d.earnings
             : min(d.earnings, EconomyPolicy.checkedMultiply(EconomyPolicy.salary(baseCareer), ordinarySalaryShare) / 100)
         state.aggregates.recordIncome(afterAllocatedTax(ordinarySalary), source: .salary)
         let careerPremiumSource: IncomeSource? = switch state.career.careerClass {

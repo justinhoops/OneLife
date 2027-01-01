@@ -888,6 +888,10 @@ enum CreativeProjectSystem {
         } else {
             _ = FinanceSystem.transact(.init(amount: gross, purpose: .workEarnings, incomeSource: .special), state: &state)
         }
+        if var performer = state.career.activePerformer {
+            PerformerSystem.release(&performer, kind: kind, landed: landed)
+            state.career.performer = performer
+        }
         portfolio.projects[index].releasedAge = state.character.age
         portfolio.projects[index].lastOutcome = landed ? "Breakout" : "Modest return"
         portfolio.totalReleases += 1
@@ -1446,6 +1450,7 @@ struct CareerState: Codable, Equatable {
     var consumerElectronics: ConsumerElectronicsState?
     var creativeProjects: CreativeProjectState?
     var musicHobby: ActivityExperienceRecord?
+    var performer: PerformerState?
     var activityOpportunities: ActivityOpportunityState?
     /// Political office progression is Career-owned; PoliticsSystem owns its resolution.
     var politics: PoliticsState?
@@ -1497,6 +1502,7 @@ struct CareerState: Codable, Equatable {
         founder?.clamp()
         lawEnforcement?.clamp()
         politics?.clamp()
+        performer?.clamp()
         resolvedSituations = Array(resolvedSituations.prefix(4))
     }
 }
@@ -1505,7 +1511,7 @@ extension CareerState {
     enum CodingKeys: String, CodingKey {
         case careerClass, track, occupation, level, performance, skill, credentialProgress, promotionProgress, negotiationLeverage, workload, focus, focusProgress, benefits, paidLeaveDays, mentorship, retirementReadiness, pensionClaimAge, careerReputation, referenceStrength, workplace, security, burnout, tenure, unemploymentDuration, specialMomentum, legacyLeverage, specialCareerID, diamondCareerID
         case diamondSector, diamondUndercapitalized, diamondUnprovenCapital, diamondAcquired, diamondYears, diamondRunway, diamondHeat, diamondTraction, lastTransition
-        case activeSituation, resolvedSituations, criminalPath, lawEnforcement, venture, founder, consumerElectronics, creativeProjects, politics, musicHobby, activityOpportunities
+        case activeSituation, resolvedSituations, criminalPath, lawEnforcement, venture, founder, consumerElectronics, creativeProjects, politics, musicHobby, activityOpportunities, performer
     }
 
     // Encode the optional occupation explicitly so an unassigned track survives reload.
@@ -1557,6 +1563,7 @@ extension CareerState {
         try c.encodeIfPresent(consumerElectronics, forKey: .consumerElectronics)
         try c.encodeIfPresent(creativeProjects, forKey: .creativeProjects)
         try c.encodeIfPresent(musicHobby, forKey: .musicHobby)
+        try c.encodeIfPresent(performer, forKey: .performer)
         try c.encodeIfPresent(activityOpportunities, forKey: .activityOpportunities)
         try c.encodeIfPresent(politics, forKey: .politics)
     }
@@ -1613,9 +1620,11 @@ extension CareerState {
         consumerElectronics = try c.decodeIfPresent(ConsumerElectronicsState.self, forKey: .consumerElectronics)
         creativeProjects = try c.decodeIfPresent(CreativeProjectState.self, forKey: .creativeProjects)
         musicHobby = try c.decodeIfPresent(ActivityExperienceRecord.self, forKey: .musicHobby)
+        performer = try c.decodeIfPresent(PerformerState.self, forKey: .performer)
         activityOpportunities = try c.decodeIfPresent(ActivityOpportunityState.self, forKey: .activityOpportunities)
         politics = try c.decodeIfPresent(PoliticsState.self, forKey: .politics)
         FounderSystem.seedIfNeeded(&self)
+        PerformerSystem.seedIfNeeded(&self)
         clamp()
     }
 }
@@ -2838,6 +2847,7 @@ enum CareerSystem {
         state.career.specialMomentum = 15
         state.career.security = min(state.career.security, 40)
         state.career.burnout += 8
+        if id == .performance { PerformerSystem.begin(career: &state.career) }
     }
 
     struct JobSearch {
@@ -2960,6 +2970,12 @@ enum CareerSystem {
                 } else {
                     result.bullets.append(landed ? "Special career momentum grew" : "Special career momentum slipped")
                 }
+                if var performer = state.career.activePerformer {
+                    let swing = state.randomStreams.career.next(in: 0...9)
+                    result.bullets += PerformerSystem.resolveYear(&performer, landed: landed, swing: swing, age: state.character.age)
+                    if performer.strain >= 70 { state.career.burnout += 3 }
+                    state.career.performer = performer
+                }
             case .diamond:
                 if state.career.politics != nil { break }
                 if state.career.diamondSector != nil, state.career.diamondYears == 0 {
@@ -3009,7 +3025,7 @@ enum CareerSystem {
                 result.deltas.rep += state.stats.rep >= 70 ? 0 : 1
             }
             let layoffRisk = layoffRisk(for: state.career, world: policy)
-            if state.career.lawEnforcement == nil, state.career.politics?.active != true, state.character.age >= 30, state.career.tenure >= 3, state.randomStreams.career.next(in: 1...100) <= layoffRisk {
+            if state.career.lawEnforcement == nil, state.career.politics?.active != true, state.career.activePerformer == nil, state.character.age >= 30, state.career.tenure >= 3, state.randomStreams.career.next(in: 1...100) <= layoffRisk {
                 state.career.level = .unemployed; state.career.lastTransition = .laidOff; state.career.unemploymentDuration = 1
                 result.consequences.append(DomainConsequence(
                     source: .career, target: .finance, kind: .layoff, magnitude: .major,
