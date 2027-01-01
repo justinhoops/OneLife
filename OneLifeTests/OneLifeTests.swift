@@ -13927,3 +13927,71 @@ struct RelocationTests {
         }
     }
 }
+
+@Suite @MainActor struct LossAndGriefTests {
+    private func life(age: Int = 40) -> LifeState {
+        var state = LifeState()
+        state.character.age = age
+        state.runSeed = 4242
+        state.partner = nil
+        state.family.contacts = [FamilyContact(name: "Dana", role: .parent, bond: 70, lastResolvedAge: age)]
+        return state
+    }
+
+    @Test func aDeadContactLeavesTheCareCircleAndIsRemembered() {
+        var state = life()
+        let outcome = LossSystem.resolveYear(state: &state, risk: { _ in 1000 })
+        #expect(state.family.contacts.isEmpty)
+        #expect(state.departed.map(\.name) == ["Dana"])
+        #expect(state.grief?.name == "Dana")
+        #expect(outcome.deltas.love < 0)
+        #expect(outcome.bullets.contains { $0.hasPrefix("Dana, your parent, died at ") })
+    }
+
+    @Test func losingAPartnerArchivesTheRelationship() {
+        var state = life()
+        state.partner = PartnerState(name: "Sam", startedAge: 30, compatibility: 70, bond: 80, committed: true, stage: .married)
+        _ = LossSystem.resolveYear(state: &state, risk: { _ in 1000 })
+        #expect(state.partner == nil)
+        #expect(!state.flags.hasPartner)
+        #expect(state.formerRelationships.first?.reason == .partnerDied)
+        #expect(state.departed.first?.relation == "Spouse")
+        // One death a year: the parent is still here.
+        #expect(state.family.contacts.count == 1)
+    }
+
+    @Test func griefEasesUntilItEnds() {
+        var state = life()
+        state.grief = GriefState(name: "Lee", weight: 90)
+        var years = 0
+        while state.grief != nil, years < 10 {
+            let before = state.grief?.weight ?? 0
+            _ = LossSystem.resolveYear(state: &state, risk: { _ in 0 })
+            #expect((state.grief?.weight ?? 0) < before)
+            years += 1
+        }
+        #expect(state.grief == nil)
+    }
+
+    @Test func rollsAreDeterministicAndLeaveOtherStreamsAlone() {
+        var first = life(age: 70)
+        var second = life(age: 70)
+        let streams = first.randomStreams
+        for age in 70...90 {
+            first.character.age = age
+            second.character.age = age
+            _ = LossSystem.resolveYear(state: &first)
+            _ = LossSystem.resolveYear(state: &second)
+        }
+        #expect(first.departed == second.departed)
+        #expect(first.randomStreams == streams)
+    }
+
+    @Test func lossSurvivesSaveEncoding() throws {
+        var state = life()
+        _ = LossSystem.resolveYear(state: &state, risk: { _ in 1000 })
+        let decoded = try JSONDecoder().decode(LifeState.self, from: JSONEncoder().encode(state))
+        #expect(decoded.departed == state.departed)
+        #expect(decoded.grief == state.grief)
+    }
+}

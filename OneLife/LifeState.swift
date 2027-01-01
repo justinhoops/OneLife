@@ -615,11 +615,13 @@ enum PartnerMood: String, Codable {
 enum RelationshipEndReason: String, Codable {
     case playerSeparated
     case partnerLeftAfterRupture
+    case partnerDied
 
     var reviewText: String {
         switch self {
         case .playerSeparated: "you chose to leave"
         case .partnerLeftAfterRupture: "the relationship broke under unresolved strain"
+        case .partnerDied: "they died"
         }
     }
 }
@@ -2099,7 +2101,7 @@ struct LifeAggregateState: Codable, Equatable {
 }
 
 struct LifeState: Equatable {
-    static let currentSaveVersion = 73
+    static let currentSaveVersion = 74
 
     var saveVersion = currentSaveVersion
     var character: Character
@@ -2126,6 +2128,8 @@ struct LifeState: Equatable {
     var connectedStories: [ConnectedStoryRecord] = []
     var partner: PartnerState?
     var formerRelationships: [FormerRelationship] = []
+    var departed: [DepartedPerson] = []
+    var grief: GriefState?
     var resolvedRelationshipSituations: [ResolvedSituation] = []
     var npcs = NPCDirectory()
     var influenceLedger = PlayerInfluenceLedger()
@@ -2515,7 +2519,9 @@ struct LifeReviewModel: Equatable {
             continuity = "\(burdens.count) unresolved burden\(burdens.count == 1 ? "" : "s") remained: \(burdens.joined(separator: "; "))."
         }
 
-        let familyLine: String
+        let lossLine = state.departed.isEmpty ? "" : " Remembered: "
+            + state.departed.reversed().map { "\($0.name) (\($0.relation.lowercased()), when you were \($0.playerAge))" }.joined(separator: "; ") + "."
+        var familyLine: String
         if state.family.children.isEmpty {
             familyLine = state.family.intention == .childfree ? " Chose a childfree life." : ""
         } else {
@@ -2525,6 +2531,7 @@ struct LifeReviewModel: Equatable {
             let adultSummary = outcomes.isEmpty ? "" : " Adult outcomes: \(outcomes.map { "\($0.key.rawValue) \($0.value.count)" }.sorted().joined(separator: ", "))."
             familyLine = " Raised \(state.family.children.count) child\(state.family.children.count == 1 ? "" : "ren"); \(dependents) still dependent.\(adultSummary)"
         }
+        familyLine += lossLine
 
         var startingProfile = PersonalityProfile(
             baseline: state.personality.baseline,
@@ -2623,6 +2630,7 @@ struct LifeReviewModel: Equatable {
 extension LifeState: Codable {
     enum CodingKeys: String, CodingKey {
         case saveVersion, character, stats, cash, flags, education, athlete, career, burnout, finance, assets, legal, prison, world, family, health, partner, formerRelationships, resolvedRelationshipSituations
+        case departed, grief
         case startingContext, startingScenario, coreTrait, personality, lifeThreads, storyArcs, connectedStories
         case npcs, influenceLedger, momentum, recovery, isGameOver, aggregates
         case history, historyArchive, timeline, historySequence, recentEventIDs, eventExposureAges, recentDecisionSignals, pendingEvent, lastYearSummary, runSeed, random, randomStreams
@@ -2671,6 +2679,8 @@ extension LifeState: Codable {
         lifeThreads = Array((try c.decodeIfPresent([LifeThread].self, forKey: .lifeThreads) ?? []).prefix(3))
         partner = try c.decodeIfPresent(PartnerState.self, forKey: .partner)
         formerRelationships = try c.decodeIfPresent([FormerRelationship].self, forKey: .formerRelationships) ?? []
+        departed = try c.decodeIfPresent([DepartedPerson].self, forKey: .departed) ?? []
+        grief = try c.decodeIfPresent(GriefState.self, forKey: .grief)
         resolvedRelationshipSituations = try c.decodeIfPresent([ResolvedSituation].self, forKey: .resolvedRelationshipSituations) ?? []
         npcs = try c.decodeIfPresent(NPCDirectory.self, forKey: .npcs) ?? NPCDirectory()
         influenceLedger = try c.decodeIfPresent(PlayerInfluenceLedger.self, forKey: .influenceLedger) ?? PlayerInfluenceLedger()

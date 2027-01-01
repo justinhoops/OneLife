@@ -1,6 +1,6 @@
 # Later life plan — 2027-01-01
 
-Status: L1 is implemented (see below). L2–L5 are proposed. Based on source reading, not a playtest.
+Status: L1 and L2 are implemented (see below). L3–L5 are proposed. Based on source reading, not a playtest.
 
 ## What exists
 
@@ -40,6 +40,14 @@ Implemented 2027-01-01 (save v73):
 - Add yearly mortality for them on its own random stream.
 - Add widowhood and a grief period that eases with time and contact.
 - Done when: the dead are remembered in history and Life Review, and no action or event can target them.
+
+Implemented 2027-01-01 (save v74, `LossSystem`):
+- Ages are derived from the run seed, so nothing is migrated.
+- At most one death a year, on per-person random streams. A partner can die at any age, rarely when young.
+- Dead relatives leave the care circle. A dead partner joins past relationships.
+- Grief costs fun and health and eases each year, faster with close people around.
+- News appears in the year summary. No popup.
+- Still open: Xcode build, test run, balance playtest. Friends and other cast members do not die.
 
 ### L3 — Grandchildren
 - Adult children may have children of their own, resolved lazily.

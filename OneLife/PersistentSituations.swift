@@ -381,7 +381,7 @@ enum LifeSignalExposure: String, Codable {
 enum LifeSignalKind: String, Codable, CaseIterable {
     case careerPromotion, careerLoss, financialCrisis, healthCrisis
     case graduation, newPartnership, separation, newChild, foreclosure
-    case publicSuccess, recovery, playerDecision
+    case publicSuccess, recovery, playerDecision, bereavement
 }
 
 enum LifeSignalMagnitude: Int, Codable, Comparable {
@@ -573,7 +573,10 @@ enum LifeSignalSystem {
             append(.graduation, .major, educationMilestone ?? "You completed an education chapter")
         }
         if before.partner == nil, after.partner != nil { append(.newPartnership, .major, "A relationship became part of your life") }
-        if before.partner != nil, after.partner == nil { append(.separation, .major, "A relationship ended") }
+        let lostSomeone = after.departed.first != nil && after.departed.first != before.departed.first
+        if lostSomeone { append(.bereavement, .major, "Someone close to you died") }
+        let widowed = lostSomeone && after.formerRelationships.first?.reason == .partnerDied
+        if before.partner != nil, after.partner == nil, !widowed { append(.separation, .major, "A relationship ended") }
         if after.family.children.count > before.family.children.count { append(.newChild, .major, "Your household grew") }
         if foreclosedCount > 0 { append(.foreclosure, .critical, "A home was lost") }
         if after.stats.rep - before.stats.rep >= 8 { append(.publicSuccess, .major, "Your reputation changed how people saw you") }
@@ -880,6 +883,12 @@ enum DynamicCastSystem {
             let tag: CharacterTag = member.stableTags.contains(.familyOriented) ? .familyOriented : .loyal
             NPCObservationSystem.record(stableTag: tag, strength: 3, age: signal.age, reason: "They treated your changing household as something worth showing up for.", member: &member)
             return "\(member.name) made room for the change in your household."
+
+        case .bereavement:
+            guard member.stableTags.contains(.familyOriented) || member.stableTags.contains(.loyal) else { return nil }
+            member.rapport += 2
+            member.bond += 1
+            return "\(member.name) checked on you after the loss."
 
         case .separation:
             if member.stableTags.contains(.vindictive) {

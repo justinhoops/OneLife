@@ -1464,6 +1464,11 @@ struct YearlyDomainRegistry {
             }
         ),
         YearlyDomainPlugin(
+            id: "loss", owner: .family, after: .family, dependencies: [],
+            isActive: { LossSystem.active($0) },
+            resolve: { state, _ in LossSystem.resolveYear(state: &state) }
+        ),
+        YearlyDomainPlugin(
             id: "activity-opportunities", owner: .career, after: .burnout, dependencies: [],
             isActive: { ActivityOpportunitySystem.active($0) },
             resolve: { state, _ in ActivityOpportunitySystem.resolveYear(state: &state) }

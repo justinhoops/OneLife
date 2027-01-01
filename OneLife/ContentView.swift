@@ -6434,7 +6434,7 @@ private struct FamilyDetailView: View {
                     LabeledContent("Caregiving load", value: "\(state.family.caregivingLoad)")
                     if let kind = state.family.startingHousehold {
                         LabeledContent("Starting household", value: kind.title)
-                        LabeledContent("Siblings at start", value: "\(state.family.startingSiblingCount)")
+                        LabeledContent("Siblings at start", value: "\(state.family.startingSiblingCount + state.departed.filter(\.wasStartingSibling).count)")
                     }
                 }
                 Section("Children") {
@@ -6461,7 +6461,7 @@ private struct FamilyDetailView: View {
                                 DossierBondPortrait(person: person, diameter: 48)
                                 VStack(alignment: .leading, spacing: 4) {
                                     Text(person.name).font(.headline)
-                                    Text("\(person.role) · \(person.status)").font(.caption).foregroundStyle(person.tone.color)
+                                    Text("\(person.role), \(LossSystem.age(of: contact, playerAge: state.character.age, runSeed: state.runSeed)) · \(person.status)").font(.caption).foregroundStyle(person.tone.color)
                                     Text("Bond \(person.bond)%").font(.caption)
                                     if let member = contact.startingMember {
                                         Text("At 14: age \(member.ageAtStart) · \(member.livedAtHome ? "lived with you" : "lived elsewhere")")
@@ -6470,7 +6470,18 @@ private struct FamilyDetailView: View {
                                 }
                             }
                             .accessibilityElement(children: .ignore)
-                            .accessibilityLabel(person.accessibilitySummary + (contact.startingMember.map { ", at your start: age \($0.ageAtStart), \($0.livedAtHome ? "lived with you" : "lived elsewhere")" } ?? ""))
+                            .accessibilityLabel(person.accessibilitySummary + ", age \(LossSystem.age(of: contact, playerAge: state.character.age, runSeed: state.runSeed))" + (contact.startingMember.map { ", at your start: age \($0.ageAtStart), \($0.livedAtHome ? "lived with you" : "lived elsewhere")" } ?? ""))
+                        }
+                    }
+                }
+                if !state.departed.isEmpty {
+                    Section("Remembered") {
+                        ForEach(state.departed) { person in
+                            VStack(alignment: .leading, spacing: 3) {
+                                Text(person.name).font(.headline)
+                                Text("\(person.relation) · died at \(person.age), when you were \(person.playerAge)")
+                                    .font(.caption).foregroundStyle(.secondary)
+                            }
                         }
                     }
                 }
