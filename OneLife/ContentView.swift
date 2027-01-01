@@ -7830,7 +7830,7 @@ private struct PoliticsSummaryCard: View {
             PoliticsMeter(
                 title: "Campaign Fund",
                 value: MoneyText.compact(politics.campaignFund),
-                fraction: Double(politics.campaignFund) / 2_000_000,
+                fraction: min(1, Double(politics.campaignFund) / Double(PoliticsSystem.campaignFundCap)),
                 tint: .orange
             )
         }

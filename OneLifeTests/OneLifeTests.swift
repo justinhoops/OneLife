@@ -518,11 +518,11 @@ struct PoliticsCareerTests {
             var state = eligibleState(seed: UInt64(seed))
             state.career.careerClass = .special
             state.career.specialCareerID = .politics
-            state.career.politics = PoliticsState(approval: 100, campaignFund: 2_000_000, voterBase: 100, charisma: 100, burnout: 0, nationalProfile: 80, affiliation: .democrat, partyStanding: 85)
+            state.career.politics = PoliticsState(approval: 100, campaignFund: 3_000_000, voterBase: 100, charisma: 100, burnout: 0, nationalProfile: 80, affiliation: .democrat, partyStanding: 85)
             for _ in 0..<8 {
                 guard var politics = state.career.politics, politics.active else { break }
                 politics.yearsInTerm = 4
-                politics.campaignFund = 2_000_000
+                politics.campaignFund = 3_000_000
                 politics.approval = 100
                 politics.voterBase = 100
                 politics.charisma = 100
@@ -1052,7 +1052,7 @@ struct PoliticsCareerTests {
         lowApproval.career.politics?.approval = 30
         #expect(PoliticsSystem.presidentialEntryIssue(in: lowApproval) == "Requires approval 45")
         var broke = governorReady(seed: 3, affiliation: .democrat, fund: 10_000, cash: 20_000)
-        #expect(PoliticsSystem.presidentialEntryIssue(in: broke) == "Requires $75,000 in campaign funds or cash")
+        #expect(PoliticsSystem.presidentialEntryIssue(in: broke) == "Requires $500,000 in campaign funds or cash")
         var felon = governorReady(seed: 3, affiliation: .democrat)
         felon.legal.felonyConvictions = 1
         felon.legal.supervisionYearsRemaining = 2
@@ -1062,9 +1062,9 @@ struct PoliticsCareerTests {
         oldFelony.legal.supervisionYearsRemaining = 0
         #expect(PoliticsSystem.presidentialEntryIssue(in: oldFelony) == nil)
 
-        var cashBid = governorReady(seed: 11, affiliation: .democrat, fund: 10_000, cash: 80_000)
+        var cashBid = governorReady(seed: 11, affiliation: .democrat, fund: 10_000, cash: 500_000)
         let cashResult = PoliticsSystem.apply(.runForNextOffice, state: &cashBid)
-        #expect(cashResult.deltas.cash == -65_000)
+        #expect(cashResult.deltas.cash == -490_000)
         let remainingFund = cashBid.career.politics?.campaignFund ?? -1
         if cashBid.career.politics?.office == .president {
             #expect(remainingFund == 8_000)
@@ -1428,7 +1428,7 @@ struct PoliticsCareerTests {
         #expect(signature(21) != signature(44))
     }
 
-    private func governorReady(seed: UInt64, affiliation: PoliticalAffiliation, fund: Int = 2_000_000, cash: Int = 50_000) -> LifeState {
+    private func governorReady(seed: UInt64, affiliation: PoliticalAffiliation, fund: Int = 3_000_000, cash: Int = 50_000) -> LifeState {
         var state = eligibleState(seed: seed)
         state.cash = cash
         state.career.politics = PoliticsState(

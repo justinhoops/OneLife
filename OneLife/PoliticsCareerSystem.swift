@@ -25,6 +25,15 @@ enum PoliticalOffice: String, Codable, CaseIterable, Identifiable {
         case .president: 400_000
         }
     }
+    /// Donors give more to higher offices. Scales the yearly growth of the campaign fund.
+    var fundraisingMultiplier: Int {
+        switch self {
+        case .cityCouncil: 1
+        case .mayor: 3
+        case .governor: 8
+        case .president: 20
+        }
+    }
     var campaignCost: Int {
         switch self {
         case .cityCouncil: 8_000
@@ -366,7 +375,7 @@ struct PoliticsState: Codable, Equatable {
         scandalHeat = politicsBound(scandalHeat)
         policyLegacy = politicsBound(policyLegacy)
         donorBase = politicsBound(donorBase)
-        campaignFund = min(2_000_000, max(0, campaignFund))
+        campaignFund = min(PoliticsSystem.campaignFundCap, max(0, campaignFund))
         ethics = politicsBound(ethics)
         voterBase = politicsBound(voterBase)
         charisma = politicsBound(charisma)
@@ -501,7 +510,10 @@ extension PoliticsState {
 enum PoliticsSystem {
     static let entryCapital = 25_000
     static let entryCampaignCost = 15_000
-    static let presidentialMinimumFund = 75_000
+    static let presidentialMinimumFund = 500_000
+    /// A fully funded presidential run, paid when the campaign fund can cover it.
+    static let presidentialFullCampaign = 1_500_000
+    static let campaignFundCap = 5_000_000
     static let presidentialBookPayout = 400_000
     static let presidentialMemoirPayout = 160_000
     static let presidentialMemoirDrainYears = 4
@@ -569,7 +581,7 @@ enum PoliticsSystem {
         }
         politics.burnout = min(politics.burnout, state.career.burnout)
         politics.yearsInTerm += 1
-        politics.campaignFund += politics.donorBase * 55 + politics.approval * 35
+        politics.campaignFund += (politics.donorBase * 55 + politics.approval * 35) * politics.office.fundraisingMultiplier
         let pressure = politics.approval < 42 || politics.scandalHeat >= 65
         var burnoutChange = pressure ? 7 : (politics.approval >= 65 && politics.scandalHeat < 30 ? -2 : 2)
         let gridlock = politics.office != .cityCouncil && politics.coalitionSupport < 40
@@ -1528,7 +1540,7 @@ enum PoliticsSystem {
         politics.term = 1
         politics.yearsInTerm = 0
         politics.approval = min(100, politics.approval + 4)
-        politics.campaignFund = min(2_000_000, politics.campaignFund + 8_000)
+        politics.campaignFund = min(PoliticsSystem.campaignFundCap, politics.campaignFund + 8_000)
         if nextOffice.rank > politics.highestOffice.rank {
             politics.highestOffice = nextOffice
         }
@@ -1640,7 +1652,7 @@ enum PoliticsSystem {
             var choices: [EventChoice] = []
             if let next = politics.office.next {
                 let runDetail = next == .president
-                    ? "The bid needs a governorship on your record, national profile 55, approval 45, $75,000 in funds or cash, and no active felony. Partisans face a primary, then a general. Independents skip the primary. A loss ends the office."
+                    ? "The bid needs a governorship on your record, national profile 55, approval 45, $500,000 in funds or cash, and no active felony. Partisans face a primary, then a general. Independents skip the primary. A loss ends the office."
                     : next.usesSplitBallot
                     ? "Spend $\(politics.office.stepUpCost) from the campaign fund. A partisan faces a primary on party standing and donors, then a general on approval, voters, and cash. An independent skips the primary. A loss ends the office."
                     : "Spend $\(politics.office.stepUpCost) from the campaign fund. The odds are harder than holding this seat, and a loss ends the office."
@@ -1732,7 +1744,7 @@ enum PoliticsSystem {
         guard politics.approval >= 45 else { return "Requires approval 45" }
         let available = politics.campaignFund + max(0, state.cash)
         guard politics.campaignFund >= presidentialMinimumFund || state.cash >= presidentialMinimumFund || available >= presidentialMinimumFund else {
-            return "Requires $75,000 in campaign funds or cash"
+            return "Requires $500,000 in campaign funds or cash"
         }
         if state.legal.felonyConvictions > 0, state.legal.supervisionYearsRemaining > 0 {
             return "An active felony conviction blocks a presidential bid"
@@ -1741,7 +1753,7 @@ enum PoliticsSystem {
     }
 
     private static func spendPresidentialCampaign(_ politics: inout PoliticsState) -> Int {
-        let full = PoliticalOffice.president.campaignCost
+        let full = presidentialFullCampaign
         let target = politics.campaignFund >= full ? full : presidentialMinimumFund
         let fromFund = min(politics.campaignFund, target)
         politics.campaignFund -= fromFund
@@ -1789,14 +1801,14 @@ enum PoliticsSystem {
 
     private static func presidentialGeneralRaw(_ politics: PoliticsState) -> Int {
         16 + politics.approval * 35 / 100 + politics.voterBase * 20 / 100
-            + politics.nationalProfile * 25 / 100 + min(24, politics.campaignFund / 80_000)
+            + politics.nationalProfile * 25 / 100 + min(24, politics.campaignFund / 40_000)
             - politics.scandalHeat * 35 / 100 - politics.burnout / 8
     }
 
     private static func presidentialIndependentGeneralRaw(_ politics: PoliticsState) -> Int {
         4 + politics.nationalProfile * 30 / 100 + politics.charisma * 28 / 100
             + politics.approval * 8 / 100 + politics.voterBase / 12
-            + min(12, politics.campaignFund / 150_000)
+            + min(12, politics.campaignFund / 80_000)
             - politics.scandalHeat / 4 - politics.burnout / 6
     }
 
@@ -2178,7 +2190,7 @@ enum PoliticsSystem {
             let receipt = FinanceSystem.transact(.init(amount: -cashCost, purpose: .optionalPurchase), state: &state)
             guard receipt.accepted else {
                 politics.campaignFund = fundBefore
-                return DomainActionResolution(headline: "The Presidential Bid Is Not Open", detail: "Requires $75,000 in campaign funds or cash")
+                return DomainActionResolution(headline: "The Presidential Bid Is Not Open", detail: "Requires $500,000 in campaign funds or cash")
             }
         }
         let result = resolvePresidentialRace(&politics, state: &state, stepUp: true, style: .stepUp)
@@ -2265,7 +2277,7 @@ enum PoliticsSystem {
             }
         }
         let skim = corruptPayout(office: politics.office, ethics: politics.ethics, share: 80)
-        politics.campaignFund = min(2_000_000, politics.campaignFund + skim)
+        politics.campaignFund = min(PoliticsSystem.campaignFundCap, politics.campaignFund + skim)
         politics.darkMoneyEdge = darkMoneyEdge(for: politics.office)
         politics.ethics -= 5
         politics.scandalHeat += scaledScandalGain(6, office: politics.office, press: politics.climate.pressIntensity)
@@ -2288,7 +2300,7 @@ enum PoliticsSystem {
             return DomainActionResolution(headline: "The Syndicate Is Already In", detail: "The campaign fund and the federal heat are already on the record.")
         }
         let purse = corruptCashBand(for: politics.office).high
-        politics.campaignFund = min(2_000_000, politics.campaignFund + purse)
+        politics.campaignFund = min(PoliticsSystem.campaignFundCap, politics.campaignFund + purse)
         let federalHeat: Int
         switch politics.office {
         case .cityCouncil: federalHeat = 0
