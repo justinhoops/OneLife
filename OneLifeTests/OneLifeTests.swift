@@ -13930,7 +13930,7 @@ struct RelocationTests {
 
 @Suite @MainActor struct LossAndGriefTests {
     private func life(age: Int = 40) -> LifeState {
-        var state = LifeState()
+        var state = LifeState(name: "Avery")
         state.character.age = age
         state.runSeed = 4242
         state.partner = nil
