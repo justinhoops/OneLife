@@ -2092,7 +2092,9 @@ final class LifeSimulator: ObservableObject {
         // Quiet year with compressed summary (always produces something)
         let silence = SilentYearEngine.note(state: state, snapshot: snapshot, partnerNote: partnerResolution.note)
         let headline: String
-        if let worldNews = world.news {
+        if let loss = state.family.memorials.first(where: { $0.playerAge == state.character.age }) {
+            headline = "You Lost \(loss.name)"
+        } else if let worldNews = world.news {
             headline = worldNews.headline
         } else if mortality.warning != nil {
             headline = "A Careful Year"

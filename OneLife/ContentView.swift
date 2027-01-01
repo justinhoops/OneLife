@@ -3524,7 +3524,7 @@ private struct LoveGlanceCards: View {
             }
             VStack(spacing: 0) {
                 if state.partner == nil {
-                    EssentialGlanceCard(title: "Partner", value: "Single", detail: state.formerRelationships.first.map { "\($0.name) · \($0.yearsTogether)y relationship ended" } ?? "Dating remains available.", symbol: "heart.fill", action: openPartner)
+                    EssentialGlanceCard(title: "Partner", value: state.family.isWidowed ? "Widowed" : "Single", detail: state.formerRelationships.first.map { "\($0.name) · \($0.yearsTogether)y relationship ended" } ?? "Dating remains available.", symbol: "heart.fill", action: openPartner)
                     Divider().padding(.leading, 56)
                 }
                 cards
@@ -6450,6 +6450,17 @@ private struct FamilyDetailView: View {
                                     .font(.caption).foregroundStyle(.secondary)
                                 GameMeter(title: "Bond", value: child.bond)
                             }
+                        }
+                    }
+                }
+                if !state.family.memorials.isEmpty {
+                    Section("Remembered") {
+                        if state.family.grief >= 20 {
+                            Text(state.family.grief >= 50 ? "Grief is still heavy." : "Grief is easing.")
+                                .font(.caption).foregroundStyle(.secondary)
+                        }
+                        ForEach(state.family.memorials) { memorial in
+                            LabeledContent(memorial.name, value: "\(memorial.relation) · died at \(memorial.ageAtDeath)")
                         }
                     }
                 }

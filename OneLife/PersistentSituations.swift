@@ -2089,6 +2089,10 @@ enum YearlyTickCoordinator {
         var bullets = ["Age \(state.character.age)", "Stage \(state.lifeStage.title)"]
             + education.bullets + athleteYear.bullets + finance.bullets + combinedAssetYear.bullets + legalYear.bullets + criminalLegalYear.bullets + prisonYear.bullets + health.bullets + progression.bullets + career.bullets + family.bullets + conditions.bullets + threads.bullets
         bullets += reactionMaturityBullets + plugins.bullets
+        // Year summaries keep only the first few lines; a death must be one.
+        let losses = state.family.memorials.filter { $0.playerAge == state.character.age }
+        bullets.insert(contentsOf: losses.map { "\($0.name), your \($0.relation.lowercased()), died at \($0.ageAtDeath)" }, at: 0)
+        bullets = bullets.enumerated().filter { bullets.firstIndex(of: $0.element) == $0.offset }.map(\.element)
         if let electronicsYear { bullets.append("Electronics portfolio closed: \(electronicsYear.detail) · net $\(electronicsYear.totalProfit)") }
         if let founderYear { bullets.append("\(founderYear.headline): \(founderYear.detail)") }
         if let creativeProjectsYear { bullets.append(creativeProjectsYear) }

@@ -5495,6 +5495,67 @@ struct OneLifeTests {
         #expect(state.career.pensionClaimAge == 62)
     }
 
+    /// First seed whose roll takes this partner this year, so the tests follow
+    /// the real odds without forcing them.
+    private func bereaved(stage: RelationshipStage) -> LifeState? {
+        (1...4_000).lazy.map { seed -> LifeState in
+            var state = LifeState(name: "Loss", seed: UInt64(seed))
+            state.character.age = 85
+            state.family.contacts = []
+            var partner = PartnerState(name: "Morgan", startedAge: 30, compatibility: 70)
+            partner.stage = stage
+            state.partner = partner
+            state.flags.hasPartner = true
+            return state
+        }.first { LossSystem.dies("partner-Morgan-30", age: LossSystem.age(of: $0.partner!, in: $0), state: $0) }
+    }
+
+    @Test func aSpouseCanDieAndNothingCanStillReachThem() throws {
+        var state = try #require(bereaved(stage: .married))
+        let result = LossSystem.resolveYear(state: &state)
+        #expect(state.partner == nil && !state.flags.hasPartner)
+        #expect(state.family.isWidowed)
+        #expect(state.family.memorials.map(\.name) == ["Morgan"])
+        #expect(state.family.grief == 80)
+        #expect(result.deltas.play == -4 && result.deltas.health == -2)
+        #expect(state.formerRelationships.isEmpty)
+    }
+
+    @Test func griefEasesFasterWithSomeoneClose() {
+        var alone = LifeState(name: "Alone", seed: 7_080)
+        alone.family.contacts = []
+        alone.family.loss = LossRecord(grief: 80)
+        var held = alone
+        held.family.children = [ChildState(name: "Avery", age: 30, temperament: .calm, bond: 80)]
+        _ = LossSystem.resolveYear(state: &alone)
+        _ = LossSystem.resolveYear(state: &held)
+        #expect(alone.family.grief == 60 && held.family.grief == 50)
+    }
+
+    @Test func aDeadRelativeLeavesTheCareCircleForGood() throws {
+        var state = LifeState(name: "Circle", seed: 7_081, startingAge: 14)
+        state.family.contacts = [FamilyContact(name: "Dana", role: .parent, bond: 70, lastResolvedAge: 14)]
+        for age in 14...LifeLimits.maximumAge where !state.family.contacts.isEmpty {
+            state.character.age = age
+            _ = LossSystem.resolveYear(state: &state)
+        }
+        #expect(state.family.contacts.isEmpty)
+        let memorial = try #require(state.family.memorials.first)
+        #expect(memorial.name == "Dana" && memorial.relation == "Parent")
+        let loaded = try JSONDecoder().decode(FamilyState.self, from: JSONEncoder().encode(state.family))
+        #expect(loaded == state.family)
+        #expect(try JSONDecoder().decode(FamilyState.self, from: JSONEncoder().encode(FamilyState())).memorials.isEmpty)
+    }
+
+    @Test func lossRollsAreRareWhenYoungAndDoNotMoveOtherRandomness() {
+        #expect(LossSystem.mortalityPerThousand(age: 35) == 1)
+        #expect(LossSystem.mortalityPerThousand(age: 85) == 90)
+        var state = LifeState(name: "Streams", seed: 7_082, startingAge: 14)
+        let streams = state.randomStreams
+        _ = LossSystem.resolveYear(state: &state)
+        #expect(state.randomStreams == streams)
+    }
+
     @Test func readinessShapesTheFirstRetiredYear() {
         func retiree(readiness: Int) -> LifeState {
             var state = LifeState(name: "Ready", seed: 7_066)

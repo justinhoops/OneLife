@@ -548,6 +548,9 @@ final class LifePersistence: LifePersisting, @unchecked Sendable {
             // New activities share existing practice windows and accepted
             // reward ledgers. No new counters or retroactive reward grants.
             break
+        case 73:
+            // v74 adds optional memorials and grief. Nobody died before it.
+            break
         case 72:
             // v73 adds an optional pension claim age. Retired lives without one
             // keep the age-65 pension.

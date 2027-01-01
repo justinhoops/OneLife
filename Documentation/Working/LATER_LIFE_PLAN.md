@@ -1,6 +1,6 @@
 # Later life plan — 2027-01-01
 
-Status: L1 is implemented (see below). L2–L5 are proposed. Based on source reading, not a playtest.
+Status: L1 and L2 are implemented (see below). L3–L5 are proposed. Based on source reading, not a playtest.
 
 ## What exists
 
@@ -40,6 +40,14 @@ Implemented 2027-01-01 (save v73):
 - Add yearly mortality for them on its own random stream.
 - Add widowhood and a grief period that eases with time and contact.
 - Done when: the dead are remembered in history and Life Review, and no action or event can target them.
+
+Implemented 2027-01-01 (save v74):
+- `LossSystem`: yearly odds from 1 in 1,000 under 40 to 90 in 1,000 in the eighties, on its own stream per person and year. Ages are derived, not stored.
+- The dead move from partner and contacts into `FamilyState.memorials`.
+- Grief costs fun and health while high and eases each year, faster with someone close.
+- Shown in the year summary, the Family sheet and Life Review. No new popup.
+- Not covered: friends and other cast members, children, and inheritance.
+- Still open: Xcode build, UI tests and a human playtest.
 
 ### L3 — Grandchildren
 - Adult children may have children of their own, resolved lazily.

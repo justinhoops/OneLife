@@ -1862,13 +1862,37 @@ enum FamilyContactStance: String, Codable, Equatable {
     case warm, neutral, strained, estranged
 }
 
+/// Someone who has died. The dead leave the partner and contact lists, so no
+/// action or event can reach them; this is what the life keeps.
+struct Memorial: Codable, Equatable, Identifiable {
+    var id: String { "\(relation)-\(name)-\(playerAge)" }
+    var name: String
+    var relation: String
+    var ageAtDeath: Int
+    var playerAge: Int
+    var wasPartner = false
+    var wasStartingSibling = false
+}
+
+struct LossRecord: Codable, Equatable {
+    var memorials: [Memorial] = []
+    var grief = 0
+}
+
 struct FamilyState: Codable, Equatable {
     var intention: FamilyIntention = .openToChildren
     var children: [ChildState] = []
     var contacts: [FamilyContact] = []
     var startingHousehold: StartingHouseholdKind?
     var startingMembers: [FamilyContact] { contacts.filter { $0.startingMember != nil } }
-    var startingSiblingCount: Int { startingMembers.filter { $0.role == .sibling }.count }
+    var startingSiblingCount: Int {
+        startingMembers.filter { $0.role == .sibling }.count + memorials.filter(\.wasStartingSibling).count
+    }
+    /// Optional so saves from before v74 decode unchanged.
+    var loss: LossRecord?
+    var memorials: [Memorial] { loss?.memorials ?? [] }
+    var grief: Int { loss?.grief ?? 0 }
+    var isWidowed: Bool { memorials.contains { $0.wasPartner && $0.relation != "Partner" } }
     var startingSiblingSummary: String {
         "\(startingSiblingCount) sibling" + (startingSiblingCount == 1 ? "" : "s")
     }
@@ -2365,6 +2389,103 @@ enum CareerOpportunitySystem {
         if state.career.careerClass == .diamond { return "You already run a diamond company" }
         if DiamondFounderSystem.preferredAcquisition(in: state) != nil { return nil }
         return "Acquire a company requires a heavier runway"
+    }
+}
+
+/// Family owns who is still alive. Every roll comes from its own stream keyed
+/// by person and age, so it neither moves nor is moved by other randomness.
+enum LossSystem {
+    /// Yearly chance of death, per thousand.
+    static func mortalityPerThousand(age: Int) -> Int {
+        switch age {
+        case ..<40: 1
+        case ..<50: 3
+        case ..<60: 6
+        case ..<70: 13
+        case ..<80: 33
+        case ..<90: 90
+        case ..<100: 220
+        default: 450
+        }
+    }
+
+    static func age(of contact: FamilyContact, in state: LifeState) -> Int {
+        // Starting family members record their age when the player was 14.
+        if let member = contact.startingMember { return member.ageAtStart + max(0, state.character.age - 14) }
+        var random = SimulationRandomStreams.npcStream(runSeed: state.runSeed, identity: "age-" + contact.id)
+        let gap = switch contact.role {
+        case .parent: random.next(in: 20...38)
+        case .sibling: random.next(in: -6...6)
+        case .relative: random.next(in: 15...35)
+        }
+        return max(1, state.character.age + gap)
+    }
+
+    static func age(of partner: PartnerState, in state: LifeState) -> Int {
+        var random = SimulationRandomStreams.npcStream(runSeed: state.runSeed, identity: "age-" + key(partner))
+        return max(min(18, state.character.age), state.character.age + random.next(in: -5...5))
+    }
+
+    private static func key(_ partner: PartnerState) -> String { "partner-\(partner.name)-\(partner.startedAge)" }
+
+    static func dies(_ key: String, age: Int, state: LifeState) -> Bool {
+        var random = SimulationRandomStreams.npcStream(runSeed: state.runSeed, identity: "loss-\(key)-\(state.character.age)")
+        return random.next(in: 1...1000) <= mortalityPerThousand(age: age)
+    }
+
+    static func resolveYear(state: inout LifeState) -> SystemYearDeltas {
+        var result = SystemYearDeltas()
+        var record = state.family.loss ?? LossRecord()
+
+        // Earlier grief eases with time, and faster with someone close by.
+        if record.grief > 0 {
+            let supported = state.partner.map { $0.bond >= 60 } == true
+                || state.family.contacts.contains { $0.stance == .warm && $0.bond >= 60 }
+                || state.family.children.contains { $0.bond >= 60 }
+            record.grief = max(0, record.grief - (supported ? 30 : 20))
+        }
+
+        var grief = 0
+        if let partner = state.partner {
+            let partnerAge = age(of: partner, in: state)
+            if dies(key(partner), age: partnerAge, state: state) {
+                let relation = partner.stage == .married ? "Spouse" : "Partner"
+                record.memorials.append(Memorial(name: partner.name, relation: relation, ageAtDeath: partnerAge,
+                                                 playerAge: state.character.age, wasPartner: true))
+                grief += partner.stage == .married || partner.stage == .committed ? 80 : 40
+                state.partner = nil
+                state.flags.hasPartner = false
+                result.bullets.append("\(partner.name), your \(relation.lowercased()), died at \(partnerAge)")
+            }
+        }
+        for contact in state.family.contacts {
+            let contactAge = age(of: contact, in: state)
+            guard dies(contact.id, age: contactAge, state: state) else { continue }
+            record.memorials.append(Memorial(
+                name: contact.name, relation: contact.relationshipTitle, ageAtDeath: contactAge,
+                playerAge: state.character.age,
+                wasStartingSibling: contact.startingMember != nil && contact.role == .sibling))
+            let weight = switch contact.role {
+            case .parent: 45
+            case .sibling: 35
+            case .relative: 20
+            }
+            grief += weight * (50 + contact.bond) / 100
+            state.family.contacts.removeAll { $0.id == contact.id }
+            state.family.caregivingLoad = max(0, state.family.caregivingLoad - 20)
+            result.bullets.append("\(contact.name), your \(contact.relationshipTitle.lowercased()), died at \(contactAge)")
+        }
+
+        record.grief = min(100, record.grief + grief)
+        if record.grief >= 50 {
+            result.deltas.play -= 4
+            result.deltas.health -= 2
+            if grief == 0 { result.bullets.append("Grief still weighs heavily") }
+        } else if record.grief >= 20 {
+            result.deltas.play -= 2
+        }
+        if record != LossRecord() { state.family.loss = record }
+        return result
     }
 }
 
@@ -3383,6 +3504,9 @@ enum FamilySystem {
 
     static func resolveYear(state: inout LifeState) -> SystemYearDeltas {
         var result = SystemYearDeltas()
+        let loss = LossSystem.resolveYear(state: &state)
+        result.deltas = result.deltas + loss.deltas
+        result.bullets += loss.bullets
         guard state.partner != nil || !state.family.children.isEmpty || !state.family.contacts.isEmpty || state.family.caregivingLoad > 0 else { return result }
         let householdPressure = LifeThreadSystem.pressure(on: .relationships, state: state)
         let illnessPressure = LifeThreadSystem.pressure(on: .family, state: state)
@@ -3791,7 +3915,7 @@ enum EssentialStoryletRegistry {
         event("family-care-load", "Caregiving Quietly Becomes Your Schedule", "A relative's needs stop fitting around the edges.", weight: { $0.family.caregivingLoad >= 30 ? 6 : 0 }, accept: EffectRange(love: 3...5, health: -4 ... -2), decline: EffectRange(love: -3 ... -1, play: 2...4)),
         event("family-adult-return", "An Adult Child Comes Home", "They need a room and time to reset.", weight: { $0.family.children.contains(where: { !$0.dependent && $0.adultOutcome == .needsSupport }) ? 6 : 0 }, accept: EffectRange(cash: -5500 ... -3500, love: 3...5), decline: EffectRange(cash: 1000...2500, love: -4 ... -2)),
         event("family-marriage-strain", "Marriage Stops Absorbing The Strain", "The same argument has learned new words.", weight: { $0.partner?.stage == .married && ($0.partner?.resentment ?? 0) >= 45 ? 7 : 0 }, accept: EffectRange(health: -1 ... 0), decline: EffectRange(love: -5 ... -3, play: 1...2)),
-        event("family-bereavement", "A Family Voice Goes Missing", "The call changes the shape of the week.", weight: { $0.lifeStage == .legacy && !$0.family.contacts.isEmpty ? 3 : 0 }, accept: EffectRange(love: 2...4, play: -3 ... -1), decline: EffectRange(health: -4 ... -2))
+        event("family-bereavement", "An Empty Chair At Dinner", "The family gathers around who is missing.", weight: { $0.family.grief >= 20 && !$0.family.contacts.isEmpty ? 3 : 0 }, accept: EffectRange(love: 2...4, play: -3 ... -1), decline: EffectRange(health: -4 ... -2))
     ]
 
     private static let health: [LifeEvent] = [

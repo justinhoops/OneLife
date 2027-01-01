@@ -2099,7 +2099,7 @@ struct LifeAggregateState: Codable, Equatable {
 }
 
 struct LifeState: Equatable {
-    static let currentSaveVersion = 73
+    static let currentSaveVersion = 74
 
     var saveVersion = currentSaveVersion
     var character: Character
@@ -2448,6 +2448,8 @@ struct LifeReviewModel: Equatable {
             let earlier = state.formerRelationships.first.map { " Earlier, a \($0.yearsTogether)-year relationship with \($0.name) ended." } ?? ""
             let situation = state.resolvedRelationshipSituations.first.map { " \($0.title): \($0.outcome)" } ?? ""
             relationship = "A relationship with \(p.name): \(commit), bond \(p.bond), resentment \(p.resentment), \(years) years\(secure).\(earlier)\(situation)"
+        } else if let lost = state.family.memorials.last(where: \.wasPartner) {
+            relationship = "\(lost.name), \(lost.relation.lowercased()) in this life, died when you were \(lost.playerAge)."
         } else if let former = state.formerRelationships.first {
             let situation = state.resolvedRelationshipSituations.first.map { " \($0.title): \($0.outcome)" } ?? ""
             relationship = "A \(former.yearsTogether)-year relationship with \(former.name) ended when \(former.reason.reviewText); final bond \(former.finalBond), resentment \(former.finalResentment).\(situation)"
@@ -2542,6 +2544,8 @@ struct LifeReviewModel: Equatable {
             let realized = talentWasRealized($0, state: state) ? "shaped the life" : "remained mostly unrealized"
             return "\($0.title) talent \(realized)."
         } ?? "No special talent defined this life."
+        let remembered = state.family.memorials.isEmpty ? ""
+            : " Remembered: " + state.family.memorials.map { "\($0.name) (\($0.relation.lowercased()))" }.joined(separator: ", ") + "."
         let recordedWorldShifts = state.world.recentEventIDs.count + state.world.publicHealth.recentEventIDs.count
         let price = state.world.conditions.price.map { ", with \($0.rawValue) still active" } ?? ""
         let residence = state.world.residence != state.world.birthplace
@@ -2583,7 +2587,7 @@ struct LifeReviewModel: Equatable {
 
         let schoolLegacy = state.education.definingHighSchoolMemory.map { " High school: \($0)" } ?? ""
         let workout = state.finance.economy.workoutStartedAge.map { " Debt workout began at age \($0); forgiven debt $\(state.finance.economy.forgivenDebt)." } ?? ""
-        let summary = workout + "Ended at \(state.character.age) — \(reason.title). Relationship: \(relationship)\(familyLine) \(work)\(founderLegacy)\(presidentialFoundation)\(politicalAfterlife)\(politicalRecord) Financial run: \(financial) Housing: \(housing) Assets: \(assetLine) Health: \(health) Legal: \(legal) Continuity: \(continuity) Shape: \(state.momentum.shape.title.lowercased()).\(schoolLegacy)"
+        let summary = workout + "Ended at \(state.character.age) — \(reason.title). Relationship: \(relationship)\(familyLine)\(remembered) \(work)\(founderLegacy)\(presidentialFoundation)\(politicalAfterlife)\(politicalRecord) Financial run: \(financial) Housing: \(housing) Assets: \(assetLine) Health: \(health) Legal: \(legal) Continuity: \(continuity) Shape: \(state.momentum.shape.title.lowercased()).\(schoolLegacy)"
 
         return LifeReviewModel(
             age: state.character.age,
