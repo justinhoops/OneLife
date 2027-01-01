@@ -7,6 +7,8 @@ Use [current state](CURRENT_STATE.md) for implemented versus unverified work. Th
 3. Close human-life, accessibility and physical-device release gates.
 4. Evaluate later-life depth, mobility and lifelong education in existing domain owners. Scope additional careers against current implementations and the [career framework](DIAMOND_AND_SPECIAL_CAREER_FRAMEWORK.md).
 
+Later life: see the proposed [later life plan](Working/LATER_LIFE_PLAN.md).
+
 Priorities above summarize the existing roadmap and working notes. Product approval and evidence determine sequencing.
 
 ---
