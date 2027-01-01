@@ -18,7 +18,7 @@ The coordinator retains explicit ordering where a later domain consumes an earli
 
 Core phases remain active. Career-related enterprise processing shares the career activation gate. Cast and partner processing retain separate gates.
 
-The built-in phase plan describes activation and ordering. The subsequent registered-domain extension executes explicitly registered adapters at these checkpoints. Personality is the first production adapter. See Codex VIII in [the design codex](../CODEX.md#codex-viii-registered-domain-execution). Adding a new checkpoint still requires coordinator wiring.
+The built-in phase plan describes activation and ordering. The subsequent registered-domain extension executes explicitly registered adapters at these checkpoints. Personality is the first production adapter. See Codex VIII in [the design codex](../../CODEX.md#codex-viii-registered-domain-execution). Adding a new checkpoint still requires coordinator wiring.
 
 ## Domain handoffs
 

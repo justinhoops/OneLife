@@ -1,7 +1,7 @@
 # Activity cadence and progression — implementation plan
 
 Date: 2026-12-30
-Status: Phases B and C implemented as narrowly scoped pilots; see [adaptive cadence](ACTIVITIES_PHASE_2_CADENCE.md) and [durable practice](ACTIVITIES_PHASE_3_SKILL.md). Phases D–F remain planned.
+Status: Phases B and C implemented as narrowly scoped pilots; see [adaptive cadence](../Archive/Implemented-2027-01-01/ACTIVITIES_PHASE_2_CADENCE.md) and [durable practice](../Archive/Implemented-2027-01-01/ACTIVITIES_PHASE_3_SKILL.md). Phases D–F remain planned.
 Parent: [Activities expansion](ACTIVITIES_EXPANSION_PLAN.md)
 
 ## Decision
@@ -125,13 +125,13 @@ C. Durable practice pilot: use an existing relevant owner-supported skill
    music/adult athletics only when its owner supports part-time progression.
    Verify skill persists without occupation changes and mastery does not
    translate into disproportionate generic stat gains.
-D. Consequential activities ([implemented](ACTIVITIES_PHASE_4_CONSEQUENCES.md)): integrate crime and side income through existing
+D. Consequential activities ([implemented](../Archive/Implemented-2027-01-01/ACTIVITIES_PHASE_4_CONSEQUENCES.md)): integrate crime and side income through existing
    specific limits/risk/costs. Keep genuine failed actions committed; no
    unlimited retries. Audit each typed command instead of bulk-converting.
-E. Opportunities ([implemented](ACTIVITIES_PHASE_5_OPPORTUNITIES.md)): a bounded yearly discovery check after eligibility, persisted
+E. Opportunities ([implemented](../Archive/Implemented-2027-01-01/ACTIVITIES_PHASE_5_OPPORTUNITIES.md)): a bounded yearly discovery check after eligibility, persisted
    offer/expiry/cooldown, accept/decline without auto-replacing the current
    career. No repeated tap rerolls or hidden eligibility promises.
-F. Content scale-out ([implemented](ACTIVITIES_PHASE_6_CONTENT.md)): 30 new optional actions in eight categories, three new category pages, and shared canonical reward windows.
+F. Content scale-out ([implemented](../Archive/Implemented-2027-01-01/ACTIVITIES_PHASE_6_CONTENT.md)): 30 new optional actions in eight categories, three new category pages, and shared canonical reward windows.
 
 ## Verification and release gate
 

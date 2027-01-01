@@ -67,7 +67,7 @@ This is a plan. Gameplay behavior, existing saves, and UI are unchanged until th
 
 ## Implementation evidence
 
-See [Phase 4 performance](PHASE_4_PERFORMANCE.md) and [Phase 5 story arcs](PHASE_5_STORY_ARCS.md) for implemented scope, measured results and remaining device and playtest evidence.
+See [Phase 4 performance](PHASE_4_PERFORMANCE.md) and [Phase 5 story arcs](../Archive/Implemented-2027-01-01/PHASE_5_STORY_ARCS.md) for implemented scope, measured results and remaining device and playtest evidence.
 
 ## Phase 6 — Natural full-life playtesting
 

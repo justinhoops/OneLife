@@ -47,6 +47,6 @@ Status: Implemented; focused integration and simulator verification passed (2026
   test targets. Physical-device ergonomics and accessibility remain separate
   human checks.
 
-Next: [adaptive activity cadence](ACTIVITY_CADENCE_IMPLEMENTATION.md), beginning
+Next: [adaptive activity cadence](../../Working/ACTIVITY_CADENCE_IMPLEMENTATION.md), beginning
 with narrowly scoped fitness and leisure pilots. Do not broaden the reward
 rules until the discovery hub's UI verification is complete.

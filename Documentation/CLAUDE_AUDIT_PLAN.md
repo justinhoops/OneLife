@@ -40,7 +40,7 @@ These are assignments, not findings. Start with A1. Work one assignment at a tim
 
 ## A5 — Architectural scalability
 
-- **Read** [Architecture](Architecture.md), [roadmap](ROADMAP.md), [decision log](DECISION_LOG.md), [G2](Working/GEOGRAPHY_G2.md).
+- **Read** [Architecture](Architecture.md), [roadmap](ROADMAP.md), [decision log](DECISION_LOG.md), [G2](Archive/Implemented-2027-01-01/GEOGRAPHY_G2.md).
 - **Targets** [LifeSystems](../OneLife/LifeSystems.swift) YearlyDomainRegistry, SystemRegistry; [PoliticsCareerSystem](../OneLife/PoliticsCareerSystem.swift) PoliticsSystem; [GeographyCatalog](../OneLife/GeographyCatalog.swift); [WorldState](../OneLife/WorldState.swift); [EssentialLifeDomains](../OneLife/EssentialLifeDomains.swift) CareerState, FamilyState.
 - **Investigate** What integration is needed for a new career, city or household feature? Which activation, persistence and action surfaces must change? Where does the Rule of Two strain?
 - **Deliver** A minimal extension checklist and prioritized risks tied to current seams.

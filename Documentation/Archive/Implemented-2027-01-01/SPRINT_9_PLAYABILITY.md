@@ -13,7 +13,7 @@
 
 The final simulator run passed 477 unit tests across 33 suites and seven focused UI tests. Coverage included feedback direction, committed cash balances, navigation, enlarged text, yearly transitions and event decisions. The feature audit passed all 18 checks.
 
-![Compact dashboard](../../artifacts/Sprint9/dashboard.png)
+![Compact dashboard](../../../artifacts/Sprint9/dashboard.png)
 
 ## Remaining checks
 

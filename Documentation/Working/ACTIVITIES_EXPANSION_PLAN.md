@@ -149,7 +149,7 @@ supports them. Choose exact numerical caps during the relevant balance pass.
 
 ### 1 — Discovery hub and integration
 
-See [Phase 1 delivery and verification](ACTIVITIES_PHASE_1_DISCOVERY.md).
+See [Phase 1 delivery and verification](../Archive/Implemented-2027-01-01/ACTIVITIES_PHASE_1_DISCOVERY.md).
 Introduce presentation route catalog and category home, initially populated with
 existing leisure, social, wellness, creative, learning, side-income and crime
 routes that pass availability checks. Keep specialized details in their owner
@@ -158,7 +158,7 @@ targets, pending event/recovery constraints, accessibility and feedback.
 
 ### 2 — Everyday life
 
-[Adaptive cadence pilot delivered](ACTIVITIES_PHASE_2_CADENCE.md): four existing wellness and leisure actions use the new rules. Expand the content only after the pilot is balanced.
+[Adaptive cadence pilot delivered](../Archive/Implemented-2027-01-01/ACTIVITIES_PHASE_2_CADENCE.md): four existing wellness and leisure actions use the new rules. Expand the content only after the pilot is balanced.
 
 Expand leisure, social, fitness, creative hobbies and community activity through
 small initial packs. Effects reference existing stats, health, social bonds,
@@ -168,7 +168,7 @@ packs; scope is a target, not a feature-count quota.
 
 ### 3 — High-stakes choices and economic activities
 
-[Activity cadence Phase 4 delivered](ACTIVITIES_PHASE_4_CONSEQUENCES.md): the independent crime and side-income slice, following Phase 3 durable athlete practice.
+[Activity cadence Phase 4 delivered](../Archive/Implemented-2027-01-01/ACTIVITIES_PHASE_4_CONSEQUENCES.md): the independent crime and side-income slice, following Phase 3 durable athlete practice.
 Expand existing crime/legal integration and side-income experiences, then
 personal-care purchases and outings. Route legal, financial, career and health
 consequences through their existing owners. Test costs, failures, repeat limits,

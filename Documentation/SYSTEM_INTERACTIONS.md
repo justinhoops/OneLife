@@ -5,7 +5,7 @@ This map describes implementation seams. It does not certify every reachable bra
 | Source → receiver | Current mechanism | Navigation |
 | --- | --- | --- |
 | World → finance, career, assets, health | Yearly modifier snapshot supplies policy and market context | [WorldState](../OneLife/WorldState.swift) WorldSystem.modifiers, [EconomyPolicy](../OneLife/EconomyPolicy.swift) EconomyCalculator |
-| Geography → school, household budgets | Seeded birthplace informs school environment; residence feeds local wages, essentials, rent and state tax | [GeographyCatalog](../OneLife/GeographyCatalog.swift), [LifeSystems](../OneLife/LifeSystems.swift) EducationSystem, [G2](Working/GEOGRAPHY_G2.md) |
+| Geography → school, household budgets | Seeded birthplace informs school environment; residence feeds local wages, essentials, rent and state tax | [GeographyCatalog](../OneLife/GeographyCatalog.swift), [LifeSystems](../OneLife/LifeSystems.swift) EducationSystem, [G2](Archive/Implemented-2027-01-01/GEOGRAPHY_G2.md) |
 | Education → career, finance | Graduation and postsecondary choices apply transition outcomes | [LifeSystems](../OneLife/LifeSystems.swift) EducationSystem, [PersistentSituations](../OneLife/PersistentSituations.swift) resolveCore |
 | Career → health, relationships | Workload, burnout and enterprise impacts feed pressure and partner response | [EssentialLifeDomains](../OneLife/EssentialLifeDomains.swift) CareerSystem, [LifeSystems](../OneLife/LifeSystems.swift) BurnoutSystem |
 | Finance ↔ assets | Property prepares income and obligations, finance settles cash and mortgages, assets finalizes receipts | [AssetState](../OneLife/AssetState.swift) AssetSystem, [EconomyPolicy](../OneLife/EconomyPolicy.swift) FinanceSystem.transact |
@@ -20,5 +20,5 @@ This map describes implementation seams. It does not certify every reachable bra
 ## Boundaries to verify
 
 - Cross-domain pressure is a design contract. Check direct shared-stat settlement and specialized commands as well as typed consequences.
-- A residence setter exists, but a complete player moving flow is not established by the setter. Local elections and commute modeling remain follow-up work in [G2](Working/GEOGRAPHY_G2.md).
+- A residence setter exists, but a complete player moving flow is not established by the setter. Local elections and commute modeling remain follow-up work in [G2](Archive/Implemented-2027-01-01/GEOGRAPHY_G2.md).
 - Registration, UI reachability, save restoration and actual outcomes are separate integration checks. See the historical [feature integration audit](Working/FEATURE_INTEGRATION_AUDIT.md).

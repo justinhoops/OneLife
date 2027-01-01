@@ -21,7 +21,7 @@ Generated 2027-01-01 UTC against commit 341599478e398c4713b034d2f336e72e53943747
 
 - Source presence does not establish end-to-end UI reachability or balanced play. The [integration audit](Working/FEATURE_INTEGRATION_AUDIT.md) records limited smoke coverage and historical failures.
 - Moving, commute pressure and local elections are proposed extensions. The residence setter and regional budgets are foundations.
-- Activity UI refinement and current scenario changes require fresh runtime verification. See [UI refinement](Working/ACTIVITIES_UI_REFINEMENT.md) and [Start Life scenarios](Working/START_LIFE_PHASE_6.md).
+- Activity UI refinement and current scenario changes require fresh runtime verification. See [UI refinement](Working/ACTIVITIES_UI_REFINEMENT.md) and [Start Life scenarios](Archive/Implemented-2027-01-01/START_LIFE_PHASE_6.md).
 - Later-life depth, lifelong education and additional career work remain roadmap items where not already implemented. Existing politics and athletic paths make older blanket deferrals stale.
 - Human play duration, physical-device responsiveness and accessibility remain separate release gates. See [testing](TESTING.md).
 
