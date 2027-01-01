@@ -77,7 +77,7 @@ struct CoreRuntimeProbe {
             minPeakCash = min(minPeakCash, peak)
             totalPeakCash += peak
             totalAge += state.character.age
-            if state.partner != nil { partnered += 1 }
+            if state.partner != nil || state.family.memorials.contains(where: \.wasPartner) { partnered += 1 }
             netWorths.append(state.netWorth)
             endingAges.append(state.character.age)
             if state.career.careerClass == .special { specialCareers += 1 }
