@@ -21,7 +21,7 @@ The [monetary-reference inventory](Working/ECONOMY_MONEY_INVENTORY.md) is regene
 | Care/service | $34,000 | $48,000 | $65,000 |
 | Freelance | $38,000 | $60,000 | $90,000 |
 
-Undecided entry work pays $30,000. Career level determines salary without hidden age bonuses. Freelance realized earnings vary by a seeded ±25%; the forecast displays the range. Full-time college halves ordinary employment income. Committed or married partners contribute $24,000 gross, with their tax calculated separately. Income and cost modifiers apply once to their respective bases.
+These bands apply only to a career with no occupation; a chosen occupation pays the salaries authored for it in `CareerCatalog`. Undecided entry work pays $30,000. Career level determines salary without hidden age bonuses. Freelance realized earnings vary by a seeded ±25%; the forecast displays the range. Full-time college halves ordinary employment income. Committed or married partners contribute $24,000 gross, with their tax calculated separately. Income and cost modifiers apply once to their respective bases.
 
 A single adult pays $10,800 in annual essentials, $14,400 in rent, and $2,400 in discretionary spending. Each additional adult or dependent adds $6,000 of essentials. A car replaces the $1,200 transit component. Vehicles, firearms, jewelry, and other movable assets have no recurring ownership bills in the current asset lifecycle; their costs are purchase, condition, maintenance, legal exposure, and resale. Existing typed domain pressures remain visible influences on household costs and wellbeing. Characters under 18 have no adult annual bills. Their starting cash is $1,500 supported, $500 ordinary, or $100 precarious; personality and origin add none.
 

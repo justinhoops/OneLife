@@ -27,13 +27,15 @@ enum EconomyPolicy {
     static func rate(_ amount: Int, _ basisPoints: Int) -> Int { scaled(amount, Double(basisPoints) / 10_000) }
     static func salary(_ career: CareerState) -> Int {
         guard career.level.isEmployed else { return career.level == .retired ? pension : 0 }
-        let values: [Int] = switch career.track {
+        let trackValues: [Int] = switch career.track {
         case .undecided: [30_000, 42_000, 60_000]
         case .office: [42_000, 62_000, 92_000]
         case .trades: [44_000, 66_000, 90_000]
         case .careService: [34_000, 48_000, 65_000]
         case .freelance: [38_000, 60_000, 90_000]
         }
+        // The occupation sets pay; the track bands cover careers without one.
+        let values = career.occupationDefinition.map { [$0.startingSalary, $0.establishedSalary, $0.seniorSalary] } ?? trackValues
         let base = values[career.level == .senior ? 2 : (career.level == .established ? 1 : 0)]
         let classAdjusted = switch career.careerClass {
         case .normal: base

@@ -484,6 +484,11 @@ struct CareerState: Codable, Equatable {
     var venture: VentureState?
 
     var annualIncome: Int { EconomyPolicy.salary(self) }
+    /// Nil when no occupation is chosen or it belongs to another track.
+    var occupationDefinition: CareerOccupationDefinition? {
+        guard let occupation, occupation.track == track else { return nil }
+        return CareerCatalog.definition(for: occupation)
+    }
     var rank: CareerRank {
         switch level {
         case .unemployed: .unranked
@@ -1088,10 +1093,12 @@ enum CareerSystem {
             let policy = world ?? WorldSystem.modifiers(for: state.world)
             let chance = jobSearchChance(state: state, world: policy)
             if state.randomStreams.career.next(in: 1...100) <= chance {
-                state.career.level = .entry; state.career.security = 40; state.career.unemploymentDuration = 0; state.career.lastTransition = .hired
+                state.career.level = .entry; state.career.unemploymentDuration = 0; state.career.lastTransition = .hired
                 if state.career.occupation == nil {
                     state.career.occupation = CareerCatalog.defaultOccupation(for: state.career.track)
                 }
+                // A new hire starts a little below the job's usual security.
+                state.career.security = state.career.occupationDefinition.map { $0.startingSecurity - 10 } ?? 40
                 LifeThreadSystem.stabilize(kind: .layoff, source: .career, amount: 4, state: &state)
                 result.headline = "Work Found A Foothold"; result.detail = "You found ordinary work and a little room to build."
             } else {
@@ -1387,7 +1394,9 @@ enum CareerSystem {
             }
             state.aggregates.yearsWorked += 1
             state.career.security += policy.securityDrift
-            let burnout: Int = switch state.career.track { case .office: 4; case .trades: 3; case .careService: 5; case .freelance: 2; case .undecided: 2 }
+            let job = state.career.occupationDefinition
+            let trackBurnout: Int = switch state.career.track { case .office: 4; case .trades: 3; case .careService: 5; case .freelance: 2; case .undecided: 2 }
+            let burnout = job?.burnoutPressure ?? trackBurnout
             state.career.burnout += burnout
             switch state.career.careerClass {
             case .normal:
@@ -1411,7 +1420,9 @@ enum CareerSystem {
                 result.deltas.rep += held ? 3 : -4
                 result.bullets.append(held ? "The institution gained leverage" : "The institution absorbed a public setback")
             }
-            if state.career.track == .trades { result.deltas.health -= 2 }
+            let physical = job?.physicalPressure ?? (state.career.track == .trades ? 5 : 0)
+            result.deltas.health -= physical >= 5 ? 2 : (physical >= 3 ? 1 : 0)
+            if (job?.socialPressure ?? 0) >= 5 { result.deltas.play -= 1 }
             if state.career.track == .careService { result.deltas.love += 1; result.deltas.rep += 1 }
             if state.career.track == .freelance { state.career.security -= 4 }
             if state.career.burnout >= 75 {
@@ -1499,6 +1510,7 @@ enum CareerSystem {
         state.career.careerClass = .normal
         state.career.occupation = occupation
         state.career.workplace = WorkplaceState.starting(for: occupation.track)
+        state.career.security = CareerCatalog.definition(for: occupation).startingSecurity
         if state.education.credential {
             state.career.credentialProgress = max(state.career.credentialProgress, 35)
         }
