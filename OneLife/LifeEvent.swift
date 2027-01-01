@@ -27,6 +27,7 @@ enum PoliticsChoiceEffect: String, Codable {
     case leadStateResponse, requestOutsideAid, protectTheBudget
     case breakWithParty, holdPartyLine, courtNationalPress
     case runForNextOffice, stepDownFromOffice, leaveAtTermLimit
+    case presidentialGrassroots, presidentialMedia, presidentialDonors
     case steadyTheEconomy, stimulusTheEconomy, austerityTheEconomy
     case standFirmAbroad, negotiateTheStandoff, escalateTheStandoff
     case directTheDisaster, deferTheDisaster, downplayTheDisaster

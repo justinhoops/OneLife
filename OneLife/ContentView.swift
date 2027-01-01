@@ -4050,7 +4050,7 @@ private struct WorkDetailView: View {
                     politicsActions([.presidentialBookAndSpeaking, .launchPresidentialFoundation, .writeTellAllMemoir])
                 } else {
                     if politics.highestOffice == .governor {
-                        politicsAction(.runForPresident, showsDetail: true)
+                        politicsActions([.runForPresident, .runForPresidentMedia, .runForPresidentDonors])
                     }
                     politicsAction(.politicalConsulting, showsDetail: false)
                 }
@@ -4120,6 +4120,13 @@ private struct WorkDetailView: View {
             return reason
         }
         switch action.id {
+        case .runForPresident:
+            return PoliticsSystem.presidentialPreview(.presidentialGrassroots, state: state)
+                ?? PoliticsSystem.presidentialEntryIssue(in: state)
+        case .runForPresidentMedia:
+            return PoliticsSystem.presidentialPreview(.presidentialMedia, state: state)
+        case .runForPresidentDonors:
+            return PoliticsSystem.presidentialPreview(.presidentialDonors, state: state)
         case .writeTellAllMemoir:
             return "\(MoneyText.exact(PoliticsSystem.presidentialMemoirPayout)) advance. Lose up to 8 reputation. Legal bills: \(MoneyText.exact(politics.annualLegalBill)) a year for \(PoliticsSystem.presidentialMemoirDrainYears) years."
         case .presidentialBookAndSpeaking:
@@ -8110,7 +8117,7 @@ struct DecisionMomentView: View {
                 }.padding(10).frame(maxWidth: .infinity).gameWash()
             }
             VStack(spacing: 9) {
-                ForEach(event.choices.prefix(3)) { choice in
+                ForEach(event.choices.prefix(4)) { choice in
                     let status = availability(choice)
                     let primary = status == .available && choice.id == event.choices.first?.id
                     Button { choose(choice.id) } label: {

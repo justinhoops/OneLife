@@ -107,7 +107,7 @@ enum ActionID: String, Codable, CaseIterable, Identifiable {
     case openIntelligenceCase, openTacticalCase, runSurveillance, executeBreach
     case workPoliticalDistrict, holdCityBriefing, statewideMediaTour, switchPoliticalParty
     case pushPresidentialAgenda, reshuffleCabinet, addressNation, resignPoliticalOffice
-    case presidentialBookAndSpeaking, launchPresidentialFoundation, writeTellAllMemoir, politicalConsulting, runForPresident
+    case presidentialBookAndSpeaking, launchPresidentialFoundation, writeTellAllMemoir, politicalConsulting, runForPresident, runForPresidentMedia, runForPresidentDonors
     case buryPoliticalStory, buildDarkMoneyChest, takeSyndicateBacking, tradePoliceCover
     case appointLoyalistAttorneyGeneral, resignAndPleaDeal
 

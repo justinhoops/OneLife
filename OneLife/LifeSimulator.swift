@@ -773,7 +773,7 @@ final class LifeSimulator: ObservableObject {
         case .president:
             return [.presidentialBookAndSpeaking, .launchPresidentialFoundation, .writeTellAllMemoir]
         case .governor:
-            return [.runForPresident, .politicalConsulting]
+            return [.runForPresident, .runForPresidentMedia, .runForPresidentDonors, .politicalConsulting]
         case .cityCouncil, .mayor:
             return [.politicalConsulting]
         }
@@ -877,7 +877,7 @@ final class LifeSimulator: ObservableObject {
                 if let reason = CreativeProjectSystem.actionIssue(action.id, in: state) { return .locked(reason) }
             case .workPoliticalDistrict, .holdCityBriefing, .statewideMediaTour, .switchPoliticalParty,
                  .pushPresidentialAgenda, .reshuffleCabinet, .addressNation, .resignPoliticalOffice,
-                 .presidentialBookAndSpeaking, .launchPresidentialFoundation, .writeTellAllMemoir, .politicalConsulting, .runForPresident,
+                 .presidentialBookAndSpeaking, .launchPresidentialFoundation, .writeTellAllMemoir, .politicalConsulting, .runForPresident, .runForPresidentMedia, .runForPresidentDonors,
                  .buryPoliticalStory, .buildDarkMoneyChest, .takeSyndicateBacking, .tradePoliceCover,
                  .appointLoyalistAttorneyGeneral, .resignAndPleaDeal:
                 if let reason = action.requirements.unmetReason(in: state) { return .locked(reason) }
@@ -2273,7 +2273,7 @@ final class LifeSimulator: ObservableObject {
             id: candidate.id,
             headline: candidate.headline,
             detail: detail,
-            choices: Array(candidate.choices.prefix(3)),
+            choices: Array(candidate.choices.prefix(4)),
             yearDeltas: DeltaSummary(),
             isPartnerEvent: false,
             kind: .yearly

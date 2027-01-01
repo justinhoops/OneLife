@@ -2093,7 +2093,7 @@ enum CareerActionEffect: String, Codable {
     case releaseMovieProject, releaseTVSeasonProject, releaseSongProject, releaseAlbumProject, releaseGameProject
     case workPoliticalDistrict, holdCityBriefing, statewideMediaTour, switchPoliticalParty
     case pushPresidentialAgenda, reshuffleCabinet, addressNation, resignPoliticalOffice
-    case presidentialBookAndSpeaking, launchPresidentialFoundation, writeTellAllMemoir, politicalConsulting, runForPresident
+    case presidentialBookAndSpeaking, launchPresidentialFoundation, writeTellAllMemoir, politicalConsulting, runForPresident, runForPresidentMedia, runForPresidentDonors
     case buryPoliticalStory, buildDarkMoneyChest, takeSyndicateBacking, tradePoliceCover
     case appointLoyalistAttorneyGeneral, resignAndPleaDeal
 }
@@ -2734,6 +2734,8 @@ enum CareerSystem {
         case .writeTellAllMemoir: result = PoliticsSystem.writeTellAllMemoir(state: &state)
         case .politicalConsulting: result = PoliticsSystem.politicalConsulting(state: &state)
         case .runForPresident: result = PoliticsSystem.runForPresident(state: &state)
+        case .runForPresidentMedia: result = PoliticsSystem.runForPresident(.presidentialMedia, state: &state)
+        case .runForPresidentDonors: result = PoliticsSystem.runForPresident(.presidentialDonors, state: &state)
         case .buryPoliticalStory: result = PoliticsSystem.buryPoliticalStory(state: &state)
         case .buildDarkMoneyChest: result = PoliticsSystem.buildDarkMoneyChest(state: &state)
         case .takeSyndicateBacking: result = PoliticsSystem.takeSyndicateBacking(state: &state)

@@ -1428,6 +1428,20 @@ struct PoliticsCareerTests {
         #expect(signature(21) != signature(44))
     }
 
+    @Test func presidentialStylesOfferPreviewsWithoutDrawingRandomness() throws {
+        var state = governorReady(seed: 9, affiliation: .democrat)
+        state.career.politics?.yearsInTerm = 4
+        let before = state
+        let effects: [PoliticsChoiceEffect] = [.presidentialGrassroots, .presidentialMedia, .presidentialDonors]
+        for effect in effects {
+            let preview = try #require(PoliticsSystem.presidentialPreview(effect, state: state))
+            #expect(preview.contains("to win"))
+        }
+        #expect(state == before)
+        let event = try #require(PoliticsSystem.annualEvent(state: state))
+        #expect(event.choices.compactMap(\.politicsEffect) == effects + [.stepDownFromOffice])
+    }
+
     private func governorReady(seed: UInt64, affiliation: PoliticalAffiliation, fund: Int = 3_000_000, cash: Int = 50_000) -> LifeState {
         var state = eligibleState(seed: seed)
         state.cash = cash
@@ -3869,7 +3883,7 @@ struct OneLifeTests {
         state.career.politics = PoliticsState(office: .governor, active: false, highestOffice: .governor)
         let simulator = isolatedSimulator(state: state)
         let before = simulator.state
-        #expect(simulator.politicalOpportunityIDs() == [.runForPresident, .politicalConsulting])
+        #expect(simulator.politicalOpportunityIDs() == [.runForPresident, .runForPresidentMedia, .runForPresidentDonors, .politicalConsulting])
         #expect(simulator.state == before)
     }
 
@@ -3895,7 +3909,7 @@ struct OneLifeTests {
             let opensFromPoliticalOffice = switch action.id {
             case .workPoliticalDistrict, .holdCityBriefing, .statewideMediaTour, .switchPoliticalParty,
                  .pushPresidentialAgenda, .reshuffleCabinet, .addressNation, .resignPoliticalOffice,
-                 .presidentialBookAndSpeaking, .launchPresidentialFoundation, .writeTellAllMemoir, .politicalConsulting, .runForPresident,
+                 .presidentialBookAndSpeaking, .launchPresidentialFoundation, .writeTellAllMemoir, .politicalConsulting, .runForPresident, .runForPresidentMedia, .runForPresidentDonors,
                  .buryPoliticalStory, .buildDarkMoneyChest, .takeSyndicateBacking, .tradePoliceCover,
                  .appointLoyalistAttorneyGeneral, .resignAndPleaDeal: true
             default: false

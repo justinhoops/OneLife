@@ -665,7 +665,7 @@ enum PoliticsSystem {
 
     static func annualEvent(state: LifeState) -> LifeEvent? {
         guard let politics = state.career.politics, politics.active else { return nil }
-        if politics.yearsInTerm >= 4 { return electionEvent(politics) }
+        if politics.yearsInTerm >= 4 { return electionEvent(politics, state: state) }
         if let pending = politics.pendingEventID, let event = eventByID(pending, politics: politics) {
             return event
         }
@@ -852,7 +852,8 @@ enum PoliticsSystem {
 
     static func apply(_ effect: PoliticsChoiceEffect, state: inout LifeState) -> DomainActionResolution {
         guard var politics = state.career.politics else { return DomainActionResolution() }
-        let comebackBid = !politics.active && effect == .runForNextOffice && politics.highestOffice == .governor
+        let presidentialEffects: Set<PoliticsChoiceEffect> = [.runForNextOffice, .presidentialGrassroots, .presidentialMedia, .presidentialDonors]
+        let comebackBid = !politics.active && presidentialEffects.contains(effect) && politics.highestOffice == .governor
         guard politics.active || comebackBid else { return DomainActionResolution() }
         politics.burnout = min(politics.burnout, state.career.burnout)
         var result = DomainActionResolution()
@@ -1221,6 +1222,21 @@ enum PoliticsSystem {
             result.detail = purse > 0
                 ? "Two terms are the limit. You left unindicted, and the kingmaker purse is $\(purse)."
                 : "Two terms are the limit. Legacy score \(politics.presidency?.legacyScore ?? 0) stays with the record."
+        case .presidentialGrassroots, .presidentialMedia, .presidentialDonors:
+            if politics.active, politics.term < 2 {
+                result.headline = "The First Term Is Not Over"
+                result.detail = "A higher office waits until this term has a record behind it."
+                break
+            }
+            if let issue = presidentialEntryIssue(in: state) {
+                result.headline = "The Presidential Bid Is Not Open"
+                result.detail = issue
+                break
+            }
+            let style = applyPresidentialStyle(effect, to: &politics)
+            let cashCost = spendPresidentialCampaign(&politics)
+            result = resolvePresidentialRace(&politics, state: &state, stepUp: true, style: style)
+            result.deltas.cash -= cashCost
         case .runForNextOffice:
             if !politics.active {
                 if let issue = presidentialEntryIssue(in: state) {
@@ -1642,11 +1658,19 @@ enum PoliticsSystem {
             choice(.decline, "Court the national press", "Grow the profile on purpose and invite the scrutiny.", .courtNationalPress)
         ])
     }
-    private static func electionEvent(_ politics: PoliticsState) -> LifeEvent {
+    private static func electionEvent(_ politics: PoliticsState, state: LifeState) -> LifeEvent {
         if politics.office == .president, politics.term >= 2 {
             return LifeEvent(id: "politics-election-president-2", headline: "The Constitution Ends The Term", detail: "Two terms are the limit. Leaving office keeps the legacy score. It is not an impeachment and it is not a loss.", weight: { _ in 0 }, choices: [
                 choice(.accept, "Leave office at the term limit", "The record, the cabinet, and the legacy score stay with you.", .leaveAtTermLimit)
             ])
+        }
+        if politics.term >= 2, politics.office == .governor, presidentialEntryIssue(in: state) == nil {
+            let styles: [(EventChoiceID, PoliticsChoiceEffect)] = [(.accept, .presidentialGrassroots), (.focus, .presidentialMedia), (.decline, .presidentialDonors)]
+            var choices = styles.map { id, effect in
+                choice(id, presidentialTitle(effect), presidentialPreview(effect, state: state) ?? "", effect)
+            }
+            choices.append(choice(.dismiss, "Step down with your record intact", "Leave without another campaign. You can still run later from Work.", .stepDownFromOffice))
+            return LifeEvent(id: "politics-election-governor-\(politics.term)", headline: "Two Terms As Governor Face A Presidential Bid", detail: "Choose how to campaign for president, or step down. A loss ends the office.", weight: { _ in 0 }, choices: choices)
         }
         if politics.term >= 2 {
             var choices: [EventChoice] = []
@@ -2177,23 +2201,24 @@ enum PoliticsSystem {
         return base + politics.policyLegacy * perLegacy
     }
 
-    static func runForPresident(state: inout LifeState) -> DomainActionResolution {
+    static func runForPresident(_ effect: PoliticsChoiceEffect = .presidentialGrassroots, state: inout LifeState) -> DomainActionResolution {
         guard var politics = state.career.politics, !politics.active, politics.highestOffice == .governor else {
             return DomainActionResolution(headline: "The Presidential Bid Is Not Open", detail: presidentialEntryIssue(in: state) ?? "Requires a completed governorship")
         }
         if let issue = presidentialEntryIssue(in: state) {
             return DomainActionResolution(headline: "The Presidential Bid Is Not Open", detail: issue)
         }
-        let fundBefore = politics.campaignFund
+        let before = politics
+        let style = applyPresidentialStyle(effect, to: &politics)
         let cashCost = spendPresidentialCampaign(&politics)
         if cashCost > 0 {
             let receipt = FinanceSystem.transact(.init(amount: -cashCost, purpose: .optionalPurchase), state: &state)
             guard receipt.accepted else {
-                politics.campaignFund = fundBefore
+                politics = before
                 return DomainActionResolution(headline: "The Presidential Bid Is Not Open", detail: "Requires $500,000 in campaign funds or cash")
             }
         }
-        let result = resolvePresidentialRace(&politics, state: &state, stepUp: true, style: .stepUp)
+        let result = resolvePresidentialRace(&politics, state: &state, stepUp: true, style: style)
         politics.clamp()
         state.career.politics = politics
         state.career.burnout = max(state.career.burnout, politics.burnout)
@@ -2202,6 +2227,76 @@ enum PoliticsSystem {
             state.stats.rep = min(100, max(0, state.stats.rep + repDelta))
         }
         return result
+    }
+
+    static func presidentialTitle(_ effect: PoliticsChoiceEffect) -> String {
+        switch effect {
+        case .presidentialMedia: "Run a media campaign"
+        case .presidentialDonors: "Run a donor campaign"
+        default: "Run a grassroots campaign"
+        }
+    }
+
+    /// The same boosts feed the real race and the preview.
+    private static func applyPresidentialStyle(_ effect: PoliticsChoiceEffect, to politics: inout PoliticsState) -> CampaignStyle {
+        let style: CampaignStyle
+        switch effect {
+        case .presidentialMedia:
+            style = .media
+            politics.charisma += 5
+            politics.approval += 1
+        case .presidentialDonors:
+            style = .patron
+            politics.donorBase += 5
+            politics.scandalHeat += scaledScandalGain(3, office: politics.office, press: politics.climate.pressIntensity)
+        default:
+            style = .grassroots
+            politics.voterBase += 7
+            politics.approval += 3
+        }
+        politics.clamp()
+        return style
+    }
+
+    /// Cost and win chance, averaged over every opponent and swing roll.
+    /// Draws nothing from the life's random streams. Nil when no bid is open.
+    static func presidentialPreview(_ effect: PoliticsChoiceEffect, state: LifeState) -> String? {
+        guard var politics = state.career.politics, presidentialEntryIssue(in: state) == nil else { return nil }
+        let style = applyPresidentialStyle(effect, to: &politics)
+        let cashCost = spendPresidentialCampaign(&politics)
+        let fundCost = (state.career.politics?.campaignFund ?? 0) - politics.campaignFund
+
+        func average(raw: Int, floor: Int, ceiling: Int) -> Double {
+            var total = 0
+            for opponentRoll in 1...100 {
+                let opponent = PoliticalOpponent(
+                    archetype: PoliticalOpponent.Archetype.allCases[(opponentRoll - 1) % PoliticalOpponent.Archetype.allCases.count],
+                    strength: 35 + (opponentRoll % 41)
+                )
+                let base = moodElectionAdjust(politics) + opponentEdge(opponent, style: style, politics: politics) + politics.darkMoneyEdge
+                for swingRoll in 1...100 {
+                    total += adjustedChance(raw: raw, floor: floor, ceiling: ceiling, extra: base + (swingRoll % 11) - 5)
+                }
+            }
+            return Double(total) / 1_000_000
+        }
+
+        let independent = politics.affiliation == .independent
+        let primary = politics.affiliation.answersToAParty
+            ? average(raw: presidentialPrimaryRaw(politics), floor: 8, ceiling: 100)
+            : 1
+        let general = average(
+            raw: independent ? presidentialIndependentGeneralRaw(politics) : presidentialGeneralRaw(politics),
+            floor: independent ? 4 : 6,
+            ceiling: independent ? 78 : 100
+        )
+        let boost = switch style {
+        case .media: "Raises charisma."
+        case .patron: "Raises donor support, adds scandal."
+        default: "Raises your voter base and approval."
+        }
+        let percent = Int((primary * general * 100).rounded())
+        return "\(boost) Costs \(MoneyText.exact(fundCost + cashCost)): \(MoneyText.exact(fundCost)) from the fund, \(MoneyText.exact(cashCost)) of your cash. About \(percent)% to win."
     }
 
     static func postOfficeRestriction(_ action: ActionID, record: PoliticsState) -> String? {
