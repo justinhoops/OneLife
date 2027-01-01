@@ -78,6 +78,8 @@ final class LifePersistence: LifePersisting, @unchecked Sendable {
         // Prefer newer legacy first
         for legacy in legacyURLs where fileManager.fileExists(atPath: legacy.path) {
             if legacy.lastPathComponent == "onelife-v1.json" {
+                // New Life deletes legacy files, so copy this one aside first.
+                preserveRejectedSave(at: legacy)
                 return .freshStart(message: "Your earlier life was kept safe. This update needs a fresh life for the new relationship system.")
             }
             let result = decode(at: legacy, allowMigrate: true)
@@ -170,13 +172,19 @@ final class LifePersistence: LifePersisting, @unchecked Sendable {
         }
     }
 
-    /// A fresh run will eventually replace the primary save path. Keep one
-    /// immutable sibling copy first so "kept safe" remains true after play resumes.
-    /// Legacy saves already live at a separate path and do not need duplication.
+    /// A fresh run replaces the primary save, and New Life also deletes legacy
+    /// files. Copy every distinct rejected save to its own sibling first
+    /// (`.preserved`, `.preserved-2`, …) so "kept safe" stays true.
+    /// `clear()` never removes these copies.
     private func preserveRejectedSave(at fileURL: URL) {
-        guard fileURL == url else { return }
-        let preservedURL = fileURL.appendingPathExtension("preserved")
-        guard !fileManager.fileExists(atPath: preservedURL.path) else { return }
+        var copy = 1
+        var preservedURL = fileURL.appendingPathExtension("preserved")
+        while fileManager.fileExists(atPath: preservedURL.path) {
+            // The same rejected file is read again on each launch.
+            if fileManager.contentsEqual(atPath: fileURL.path, andPath: preservedURL.path) { return }
+            copy += 1
+            preservedURL = fileURL.appendingPathExtension("preserved-\(copy)")
+        }
         try? fileManager.copyItem(at: fileURL, to: preservedURL)
     }
 

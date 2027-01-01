@@ -5198,6 +5198,45 @@ struct OneLifeTests {
         try? FileManager.default.removeItem(at: preservedURL)
     }
 
+    @Test func persistenceKeepsEveryDistinctRejectedSave() throws {
+        let url = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("onelife-rejected-\(UUID().uuidString).json")
+        let first = Data("first bad save".utf8)
+        let second = Data("second bad save".utf8)
+        let copies = ["preserved", "preserved-2", "preserved-3"].map { url.appendingPathExtension($0) }
+        defer { ([url] + copies).forEach { try? FileManager.default.removeItem(at: $0) } }
+        let persistence = LifePersistence(saveURL: url)
+
+        try first.write(to: url)
+        _ = persistence.load()
+        _ = persistence.load()
+        #expect(!FileManager.default.fileExists(atPath: copies[1].path))
+
+        try second.write(to: url)
+        _ = persistence.load()
+        persistence.clear()
+
+        #expect(try Data(contentsOf: copies[0]) == first)
+        #expect(try Data(contentsOf: copies[1]) == second)
+        #expect(!FileManager.default.fileExists(atPath: copies[2].path))
+    }
+
+    @Test func rejectedLegacySaveSurvivesNewLife() throws {
+        let stem = NSTemporaryDirectory() + "onelife-legacy-\(UUID().uuidString)"
+        let url = URL(fileURLWithPath: stem + "-current.json")
+        let legacy = URL(fileURLWithPath: stem + "-old.json")
+        let preserved = legacy.appendingPathExtension("preserved")
+        defer { [url, legacy, preserved].forEach { try? FileManager.default.removeItem(at: $0) } }
+        let bad = Data("unreadable old save".utf8)
+        try bad.write(to: legacy)
+        let persistence = LifePersistence(saveURL: url, legacySaveURL: legacy)
+
+        _ = persistence.load()
+        persistence.clear()
+
+        #expect(!FileManager.default.fileExists(atPath: legacy.path))
+        #expect(try Data(contentsOf: preserved) == bad)
+    }
+
     @Test func saveVersionsThreeThroughTwentyMigrateWithDeterministicDefaults() throws {
         for version in 3...20 {
             let url = URL(fileURLWithPath: NSTemporaryDirectory())
