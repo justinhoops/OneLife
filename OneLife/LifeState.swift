@@ -2101,7 +2101,7 @@ struct LifeAggregateState: Codable, Equatable {
 }
 
 struct LifeState: Equatable {
-    static let currentSaveVersion = 74
+    static let currentSaveVersion = 75
 
     var saveVersion = currentSaveVersion
     var character: Character
@@ -2530,6 +2530,11 @@ struct LifeReviewModel: Equatable {
             let outcomes = Dictionary(grouping: adults.compactMap(\.adultOutcome), by: { $0 })
             let adultSummary = outcomes.isEmpty ? "" : " Adult outcomes: \(outcomes.map { "\($0.key.rawValue) \($0.value.count)" }.sorted().joined(separator: ", "))."
             familyLine = " Raised \(state.family.children.count) child\(state.family.children.count == 1 ? "" : "ren"); \(dependents) still dependent.\(adultSummary)"
+        }
+        let grandchildren = state.family.children.flatMap { $0.grandchildren ?? [] }
+        if !grandchildren.isEmpty {
+            let known = grandchildren.filter(\.met).count
+            familyLine += " \(grandchildren.count) grandchild\(grandchildren.count == 1 ? "" : "ren"); you got to know \(known)."
         }
         familyLine += lossLine
 

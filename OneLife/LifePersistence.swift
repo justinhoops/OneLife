@@ -548,6 +548,9 @@ final class LifePersistence: LifePersisting, @unchecked Sendable {
             // New activities share existing practice windows and accepted
             // reward ledgers. No new counters or retroactive reward grants.
             break
+        case 74:
+            // v75 adds optional grandchildren on children. Nothing to backfill.
+            break
         case 73:
             // v74 adds empty loss records. Ages are derived, so nothing is stored.
             break

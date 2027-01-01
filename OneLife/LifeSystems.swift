@@ -1299,10 +1299,11 @@ enum SuggestedActionSystem {
                     }
                 case .child(let id):
                     if let child = state.family.children.first(where: { $0.id == id }), !child.dependent {
-                        if child.adultOutcome == .findingFooting || child.adultOutcome == .needsSupport {
+                        let hasGrandchildren = child.grandchildren?.isEmpty == false
+                        if hasGrandchildren || child.adultOutcome == .findingFooting || child.adultOutcome == .needsSupport {
                             offer(.callChildWithoutAdvice, score: 90, reason: "They may need to be heard before they need advice", target: focus)
                         }
-                        if child.adultOutcome == .needsSupport, state.cash >= 500 {
+                        if hasGrandchildren || child.adultOutcome == .needsSupport, state.cash >= 500 {
                             offer(.sendMoneyQuietly, score: 84, reason: "Practical help could ease their current strain", target: focus)
                         }
                     }
@@ -1462,6 +1463,11 @@ struct YearlyDomainRegistry {
                 }
                 return YearlyDomainOutcome(bullets: ["Personality: \(change.flag.title)"])
             }
+        ),
+        YearlyDomainPlugin(
+            id: "grandchildren", owner: .family, after: .family, dependencies: [],
+            isActive: { GrandchildSystem.active($0) },
+            resolve: { state, _ in GrandchildSystem.resolveYear(state: &state) }
         ),
         YearlyDomainPlugin(
             id: "loss", owner: .family, after: .family, dependencies: [],

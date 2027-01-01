@@ -578,6 +578,7 @@ enum LifeSignalSystem {
         let widowed = lostSomeone && after.formerRelationships.first?.reason == .partnerDied
         if before.partner != nil, after.partner == nil, !widowed { append(.separation, .major, "A relationship ended") }
         if after.family.children.count > before.family.children.count { append(.newChild, .major, "Your household grew") }
+        if GrandchildSystem.count(after) > GrandchildSystem.count(before) { append(.newChild, .major, "A grandchild was born") }
         if foreclosedCount > 0 { append(.foreclosure, .critical, "A home was lost") }
         if after.stats.rep - before.stats.rep >= 8 { append(.publicSuccess, .major, "Your reputation changed how people saw you") }
         if before.recovery != nil, after.recovery == nil { append(.recovery, .major, "You found a way through the crisis") }

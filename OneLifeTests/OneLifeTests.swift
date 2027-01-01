@@ -13995,3 +13995,55 @@ struct RelocationTests {
         #expect(decoded.grief == state.grief)
     }
 }
+
+@Suite @MainActor struct GrandchildTests {
+    private func life(bond: Int) -> LifeState {
+        var state = LifeState(name: "Avery", seed: 9_001)
+        state.character.age = 55
+        state.family.children = [ChildState(lineageIndex: 0, name: "Alex", age: 28, temperament: .calm, bond: bond, dependent: false, livesAtHome: false, adultOutcome: .findingFooting)]
+        return state
+    }
+
+    @Test func closeAndDistantChildrenLeadToDifferentOutcomes() {
+        var close = life(bond: 80)
+        var distant = life(bond: 20)
+        let warm = GrandchildSystem.resolveYear(state: &close, chance: { _, _ in 100 })
+        let cold = GrandchildSystem.resolveYear(state: &distant, chance: { _, _ in 100 })
+        #expect(close.family.children[0].grandchildren?.first?.met == true)
+        #expect(distant.family.children[0].grandchildren?.first?.met == false)
+        #expect(warm.deltas.love > 0)
+        #expect(cold.deltas.love < 0)
+    }
+
+    @Test func mendingTheBondLetsYouMeetThem() {
+        var state = life(bond: 20)
+        _ = GrandchildSystem.resolveYear(state: &state, chance: { _, _ in 100 })
+        state.family.children[0].bond = 50
+        state.character.age += 1
+        _ = GrandchildSystem.resolveYear(state: &state, chance: { _, _ in 0 })
+        #expect(state.family.children[0].grandchildren?.first?.met == true)
+        #expect(state.family.children[0].grandchildren?.first?.age(playerAge: state.character.age) == 1)
+    }
+
+    @Test func birthsStopAtThePerChildLimitAndSurviveEncoding() throws {
+        var state = life(bond: 70)
+        for age in 55...62 {
+            state.character.age = age
+            _ = GrandchildSystem.resolveYear(state: &state, chance: { child, _ in
+                (child.grandchildren?.count ?? 0) < GrandchildSystem.maximumPerChild ? 100 : 0
+            })
+        }
+        #expect(GrandchildSystem.count(state) == GrandchildSystem.maximumPerChild)
+        #expect(Set(state.family.children[0].grandchildren?.map(\.name) ?? []).count == 3)
+        let decoded = try JSONDecoder().decode(LifeState.self, from: JSONEncoder().encode(state))
+        #expect(decoded.family.children == state.family.children)
+    }
+
+    @Test func dependentAndOlderChildrenHaveNoBirths() {
+        var young = ChildState(name: "Alex", age: 16, temperament: .calm)
+        #expect(GrandchildSystem.birthChance(child: young, runSeed: 1) == 0)
+        young.age = 45
+        young.dependent = false
+        #expect(GrandchildSystem.birthChance(child: young, runSeed: 1) == 0)
+    }
+}

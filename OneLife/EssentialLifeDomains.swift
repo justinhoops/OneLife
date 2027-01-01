@@ -1746,6 +1746,17 @@ struct ChildState: Codable, Equatable, Identifiable {
     var dependent = true
     var livesAtHome = true
     var adultOutcome: AdultChildOutcome?
+    /// Optional so saves from before grandchildren still decode.
+    var grandchildren: [Grandchild]?
+}
+
+struct Grandchild: Codable, Equatable, Identifiable {
+    var id: String { "\(bornAtPlayerAge)-\(name)" }
+    var name: String
+    var bornAtPlayerAge: Int
+    var met = false
+    var bond = 0
+    func age(playerAge: Int) -> Int { max(0, playerAge - bornAtPlayerAge) }
 }
 
 enum StartingHouseholdKind: String, Codable, CaseIterable, Identifiable {
@@ -3366,12 +3377,14 @@ enum FamilySystem {
             guard case .some(.child(let id)) = target,
                   let index = state.family.children.firstIndex(where: { $0.id == id }) else { break }
             state.family.children[index].bond += 4
+            GrandchildSystem.visit(child: &state.family.children[index])
             result.headline = "You Let Them Finish"
             result.detail = "\(state.family.children[index].name) got to say what was hard without being handed a fix."
         case .sendMoneyQuietly:
             guard case .some(.child(let id)) = target,
                   let index = state.family.children.firstIndex(where: { $0.id == id }) else { break }
             state.family.children[index].bond += 2
+            GrandchildSystem.visit(child: &state.family.children[index])
             result.headline = "Support Reached Your Child"
             result.detail = "You helped \(state.family.children[index].name) without making the money a lecture."
         }
@@ -3955,5 +3968,118 @@ enum LossSystem {
             state.grief = nil
             outcome.bullets.append("The grief for \(grief.name) grew easier to carry")
         }
+    }
+}
+
+// MARK: - Grandchildren
+
+/// How much of a grandchild's life an adult child lets you into. It follows the
+/// current bond, so mending a relationship opens the door again.
+enum GrandchildAccess {
+    case close, occasional, shutOut
+
+    init(bond: Int) {
+        self = bond >= 65 ? .close : (bond >= 40 ? .occasional : .shutOut)
+    }
+
+    var title: String {
+        switch self {
+        case .close: "You see them often"
+        case .occasional: "You see them now and then"
+        case .shutOut: "You are kept at a distance"
+        }
+    }
+}
+
+enum GrandchildSystem {
+    static let maximumPerChild = 3
+    private static let names = ["Ada", "Milo", "June", "Theo", "Iris", "Rafi", "Nia", "Ellis", "Cleo", "Remy",
+                                "Maya", "Otto", "Luz", "Arlo", "Sana", "Felix", "Wren", "Idris", "Pia", "Hugo"]
+
+    static func active(_ state: LifeState) -> Bool {
+        state.family.children.contains { !$0.dependent && ($0.age >= 22 || $0.grandchildren != nil) }
+    }
+
+    static func count(_ state: LifeState) -> Int {
+        state.family.children.reduce(0) { $0 + ($1.grandchildren?.count ?? 0) }
+    }
+
+    /// Yearly chance of a birth, per hundred. About one adult child in four
+    /// never has children, decided once per life and child.
+    static func birthChance(child: ChildState, runSeed: UInt64) -> Int {
+        guard !child.dependent, (22...40).contains(child.age),
+              (child.grandchildren?.count ?? 0) < maximumPerChild else { return 0 }
+        var wishes = SimulationRandomStreams.npcStream(runSeed: runSeed, identity: "grandchild-wish-\(child.id)")
+        guard wishes.next(in: 1...4) > 1 else { return 0 }
+        return (25...35).contains(child.age) ? 12 : 5
+    }
+
+    /// At most one birth a year. Rolls use their own streams.
+    static func resolveYear(
+        state: inout LifeState,
+        chance: (ChildState, UInt64) -> Int = GrandchildSystem.birthChance
+    ) -> YearlyDomainOutcome {
+        var outcome = YearlyDomainOutcome()
+        let playerAge = state.character.age
+        var born = false
+        var closeVisits = false
+
+        for index in state.family.children.indices {
+            var child = state.family.children[index]
+            let access = GrandchildAccess(bond: child.bond)
+            var grandchildren = child.grandchildren ?? []
+
+            for position in grandchildren.indices {
+                switch access {
+                case .close: grandchildren[position].bond = min(100, grandchildren[position].bond + 4)
+                case .occasional: grandchildren[position].bond = min(100, grandchildren[position].bond + 1)
+                case .shutOut: grandchildren[position].bond = max(0, grandchildren[position].bond - 3)
+                }
+                if !grandchildren[position].met, access != .shutOut {
+                    grandchildren[position].met = true
+                    outcome.deltas = outcome.deltas + DeltaSummary(love: 4)
+                    outcome.bullets.append("You met \(grandchildren[position].name), \(child.name)'s child, for the first time")
+                }
+            }
+            if access == .close, !grandchildren.isEmpty { closeVisits = true }
+
+            if !born {
+                var random = SimulationRandomStreams.npcStream(runSeed: state.runSeed, identity: "grandchild-birth-\(child.id)-\(playerAge)")
+                if random.next(in: 1...100) <= chance(child, state.runSeed) {
+                    born = true
+                    let taken = Set(state.family.children.flatMap { [$0.name] + ($0.grandchildren ?? []).map(\.name) } + [state.character.name])
+                    let available = names.filter { !taken.contains($0) }
+                    let name = available[random.next(in: 0...(available.count - 1))]
+                    let met = access != .shutOut
+                    grandchildren.append(Grandchild(name: name, bornAtPlayerAge: playerAge, met: met, bond: met ? 30 : 0))
+                    switch access {
+                    case .close:
+                        outcome.deltas = outcome.deltas + DeltaSummary(love: 8, play: 3)
+                        outcome.bullets.append("\(child.name) had a child, \(name), and asked you to come meet them")
+                    case .occasional:
+                        outcome.deltas = outcome.deltas + DeltaSummary(love: 4)
+                        outcome.bullets.append("\(child.name) had a child, \(name). You met them")
+                    case .shutOut:
+                        outcome.deltas = outcome.deltas + DeltaSummary(love: -4)
+                        outcome.bullets.append("You heard \(child.name) had a child, \(name). You have not been invited")
+                    }
+                }
+            }
+            if !grandchildren.isEmpty {
+                child.grandchildren = grandchildren
+                state.family.children[index] = child
+            }
+        }
+        if closeVisits { outcome.deltas = outcome.deltas + DeltaSummary(love: 2, play: 1) }
+        return outcome
+    }
+
+    /// A call or practical help is also time with their children.
+    static func visit(child: inout ChildState) {
+        guard GrandchildAccess(bond: child.bond) != .shutOut, var grandchildren = child.grandchildren else { return }
+        for index in grandchildren.indices where grandchildren[index].met {
+            grandchildren[index].bond = min(100, grandchildren[index].bond + 5)
+        }
+        child.grandchildren = grandchildren
     }
 }

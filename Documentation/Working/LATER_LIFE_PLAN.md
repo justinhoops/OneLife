@@ -1,6 +1,6 @@
 # Later life plan — 2027-01-01
 
-Status: L1 and L2 are implemented (see below). L3–L5 are proposed. Based on source reading, not a playtest.
+Status: L1–L3 are implemented (see below). L4–L5 are proposed. Based on source reading, not a playtest.
 
 ## What exists
 
@@ -53,6 +53,12 @@ Implemented 2027-01-01 (save v74, `LossSystem`):
 - Adult children may have children of their own, resolved lazily.
 - Visiting, helping with money and giving care use existing actions where possible.
 - Done when: estranged and close children lead to visibly different outcomes.
+
+Implemented 2027-01-01 (save v75, `GrandchildSystem`):
+- Adult children aged 22–40 may have up to three children. About one in four never does.
+- The current bond decides access: close (65+), occasional (40–64) or kept away. Mending the bond lets you meet them.
+- Call without advice and Send money quietly now work for any adult child with children. Caregiving actions are not wired to grandchildren.
+- Still open: Xcode build, full test suite, balance playtest.
 
 ### L4 — Independence and care
 - From 75, poor health can limit work, driving and moving.

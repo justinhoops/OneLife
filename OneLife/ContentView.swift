@@ -6449,6 +6449,12 @@ private struct FamilyDetailView: View {
                                 Text(child.temperament.rawValue.capitalized + (child.dependent ? " · dependent" : child.adultOutcome.map { " · \($0.rawValue)" } ?? ""))
                                     .font(.caption).foregroundStyle(.secondary)
                                 GameMeter(title: "Bond", value: child.bond)
+                                if let grandchildren = child.grandchildren, !grandchildren.isEmpty {
+                                    Text("Their children: " + grandchildren.map { "\($0.name), \($0.age(playerAge: state.character.age))" }.joined(separator: " · "))
+                                        .font(.caption)
+                                    Text(GrandchildAccess(bond: child.bond).title)
+                                        .font(.caption).foregroundStyle(.secondary)
+                                }
                             }
                         }
                     }

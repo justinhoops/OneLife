@@ -851,8 +851,9 @@ final class LifeSimulator: ObservableObject {
                     guard id == .askFamilyQuietly, state.family.caregivingLoad >= 8, contact.bond >= 40 else { return .locked("This action is not available for this family contact") }
                 case .child(let childID):
                     guard let child = state.family.children.first(where: { $0.id == childID }), !child.dependent else { return .locked("This adult child is no longer available") }
-                    guard (id == .callChildWithoutAdvice && (child.adultOutcome == .findingFooting || child.adultOutcome == .needsSupport))
-                            || (id == .sendMoneyQuietly && child.adultOutcome == .needsSupport) else { return .locked("This action does not fit your child’s current situation") }
+                    let hasGrandchildren = child.grandchildren?.isEmpty == false
+                    guard (id == .callChildWithoutAdvice && (hasGrandchildren || child.adultOutcome == .findingFooting || child.adultOutcome == .needsSupport))
+                            || (id == .sendMoneyQuietly && (hasGrandchildren || child.adultOutcome == .needsSupport)) else { return .locked("This action does not fit your child’s current situation") }
                 }
                 return availability(for: action, allowContextual: true)
             }
