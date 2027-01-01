@@ -37,7 +37,7 @@ enum EconomyPolicy {
     static func rate(_ amount: Int, _ basisPoints: Int) -> Int { scaled(amount, Double(basisPoints) / 10_000) }
     static func salary(_ career: CareerState) -> Int {
         if let politics = career.politics, politics.active { return politics.office.annualSalary }
-        guard career.level.isEmployed else { return career.level == .retired ? pension : 0 }
+        guard career.level.isEmployed else { return career.level == .retired ? career.pension : 0 }
         let trackValues: [Int] = switch career.track {
         case .undecided: [30_000, 42_000, 60_000]
         case .office: [42_000, 62_000, 92_000]
@@ -230,7 +230,7 @@ enum EconomyCalculator {
     }
 
     static func projectedPay(_ state: LifeState) -> Int {
-        if state.career.level == .retired { return EconomyPolicy.pension }
+        if state.career.level == .retired { return state.career.pension }
         return earnings(state, world: WorldSystem.modifiers(for: state.world))
     }
 
@@ -260,7 +260,7 @@ enum EconomyCalculator {
     }
     static func grossHousehold(_ state: LifeState, world: WorldModifierSnapshot) -> Int {
         return earnings(state, world: world) + partnerEarnings(state, world: world)
-            + (state.career.level == .retired ? EconomyPolicy.pension : 0)
+            + (state.career.level == .retired ? state.career.pension : 0)
     }
     static func debtDue(_ finance: FinanceState) -> Int {
         EconomyPolicy.rate(finance.studentDebt, 1_600)
@@ -292,7 +292,7 @@ enum EconomyCalculator {
         d.withholdingPaid = finance.economy.extraWithholding
         d.partnerEarnings = partnerEarnings(state, world: world)
         d.support = state.career.level == .unemployed ? world.unemploymentSupport : 0
-        d.pension = state.career.level == .retired ? EconomyPolicy.pension : 0
+        d.pension = state.career.level == .retired ? state.career.pension : 0
         d.rentalIncome = rent
         // Additional earnings were already paid; reconcile their tax without paying the wages twice.
         d.totalTaxes = EconomyPolicy.tax(earned + finance.economy.earnedExtras + d.pension + max(0, rent), payroll: false)

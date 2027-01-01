@@ -79,7 +79,7 @@ enum ActionID: String, Codable, CaseIterable, Identifiable {
     case negotiateRaise, acceptOvertime, buildProfessionalNetwork, pursueCertification, takeCareerLeave
     case changeEmployer, buildWorkplaceRelationship, requestFlexibleSchedule
     case buildCareerPortfolio, requestReference, testJobMarket
-    case specializeTechnical, specializeLeadership, specializeClientTrust, negotiateBenefits, usePaidLeave, mentorCoworker, prepareRetirement
+    case specializeTechnical, specializeLeadership, specializeClientTrust, negotiateBenefits, usePaidLeave, mentorCoworker, prepareRetirement, retire
     case takePartTimeWork, pursueSpecialCareer, pursuePerformanceCareer, pursuePoliticalCareer, buildDiamondCareer
     case foundVideoGameHouse, foundElectronicsHouse, foundCarMaker, foundSportsTeam, foundProductionCompany, acquireDiamondCompany
     case closeMajorDeal, aggressiveExpansion, keyHire, cultureReset, mediaSpotlight, pivotBusiness
@@ -130,6 +130,7 @@ indirect enum ActionRequirement: Codable, Equatable {
     case schoolEnrollment(Bool)
     case credential
     case partner
+    case retirementEligible
     case employed
     case careerTrack(CareerTrack)
     case careerClass(CareerClass)
@@ -268,6 +269,7 @@ enum RequirementEvaluator {
         case .corruptPoliticalPlay:
             state.career.politics?.active == true && (state.career.politics?.ethics ?? 100) < 50
         case .careerOccupationNotChosen: state.career.track != .undecided && state.career.occupation == nil
+        case .retirementEligible: state.character.age >= RetirementRules.earliestAge && state.career.level != .retired
         default: true
         }
     }
@@ -281,6 +283,7 @@ enum RequirementEvaluator {
         case .credential: state.education.credential ? nil : "Requires a credential"
         case .partner: state.partner == nil ? "Requires a partner" : nil
         case .employed: state.career.level.isEmployed ? nil : "Requires a job"
+        case .retirementEligible: RetirementRules.issue(in: state)
         case .careerTrack(let track): state.career.track == track ? nil : "Requires the \(track.title) track"
         case .careerClass(let careerClass): state.career.careerClass == careerClass ? nil : "Requires \(careerClass.title.lowercased())"
         case .careerDirectionChosen: state.career.track == .undecided ? "Choose a career direction first" : nil

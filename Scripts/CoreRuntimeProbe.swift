@@ -676,6 +676,9 @@ struct CoreRuntimeProbe {
         case .credential: state.education.credential = true
         case .partner: if state.partner == nil { state.partner = PartnerState(startedAge: state.character.age, compatibility: 60) }
         case .employed: state.career.level = .entry
+        case .retirementEligible:
+            state.character.age = max(state.character.age, RetirementRules.earliestAge)
+            state.career.level = .entry
         case .careerTrack(let track): state.career.track = track
         case .careerClass(let careerClass): state.career.careerClass = careerClass
         case .careerDirectionChosen: state.career.track = .office

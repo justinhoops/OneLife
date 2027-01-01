@@ -548,6 +548,10 @@ final class LifePersistence: LifePersisting, @unchecked Sendable {
             // New activities share existing practice windows and accepted
             // reward ledgers. No new counters or retroactive reward grants.
             break
+        case 72:
+            // v73 adds an optional pension claim age. Retired lives without one
+            // keep the age-65 pension.
+            break
         case 71:
             // v72 WorldState decodes residence from the saved origin, preserving unlocated lives.
             break

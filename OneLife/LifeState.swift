@@ -2099,7 +2099,7 @@ struct LifeAggregateState: Codable, Equatable {
 }
 
 struct LifeState: Equatable {
-    static let currentSaveVersion = 72
+    static let currentSaveVersion = 73
 
     var saveVersion = currentSaveVersion
     var character: Character

@@ -1,11 +1,11 @@
 # Later life plan — 2027-01-01
 
-Status: proposed. Nothing here is implemented. Based on source reading, not a playtest.
+Status: L1 is implemented (see below). L2–L5 are proposed. Based on source reading, not a playtest.
 
 ## What exists
 
 - The Legacy stage starts at 65 (`LifeStage.stage`). Lives end by 92 at the latest.
-- Every employed character retires automatically at 65, except an active politician (`CareerSystem.resolveYear`).
+- Before L1, every employed character retired automatically at 65, except an active politician.
 - Retirement pays a flat $15,000 pension plus a draw from savings (`EconomyPolicy`).
 - `prepareRetirement` (55+) and the `retirementIdentity` story arc (60+, retired).
 - Mortality pressure with warnings, and a `family-bereavement` event.
@@ -26,6 +26,14 @@ Each phase ships and is played before the next.
 - Pension depends on the age claimed. Working longer raises burnout and health risk.
 - `retirementReadiness` changes how hard the first retired year is.
 - Done when: all three paths work, existing retired saves load unchanged, and money totals match state.
+
+Implemented 2027-01-01 (save v73):
+- `retire` action from 60 (`RetirementRules`). No forced retirement. Part-time uses the existing action (normal careers only).
+- Pension: $10,500 claimed at 60, $15,000 at 65, $18,750 at 70. The first claim age is kept.
+- Working at 65+ (not part-time) adds 3 burnout and costs 1 health a year.
+- Readiness under 40 costs fun and health on retiring; 60 or more adds fun.
+- Blocked while in office, in prison or owning a company. An unemployed character with a work history can retire.
+- Still open: Xcode build, UI tests and a human playtest.
 
 ### L2 — Loss and grief
 - Give partners and family contacts ages, filled deterministically for old saves.

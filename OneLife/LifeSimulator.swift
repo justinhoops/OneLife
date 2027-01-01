@@ -992,6 +992,12 @@ final class LifeSimulator: ObservableObject {
                 : "Extra earnings depend on your salary and available time"
             return [base, "Later paid commitments earn less", "Tax withheld and reconciled at Age Up"]
         }
+        if action.id == .retire {
+            let claimAge = state.career.pensionClaimAge ?? state.character.age
+            let amount = MoneyText.exact(RetirementRules.pension(claimAge: claimAge))
+            return ["Pension \(amount) a year, claimed at \(claimAge)",
+                    claimAge < RetirementRules.latestClaimAge ? "Each year you wait raises it, until 70" : "Your pension is at its highest"]
+        }
         if action.id == .budget { return ["Discretionary allowance: $600 this year", "No immediate cash reward; cannot stack"] }
 
         let policy = WorldSystem.modifiers(for: state.world)

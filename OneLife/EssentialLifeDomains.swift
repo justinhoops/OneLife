@@ -1410,6 +1410,9 @@ struct CareerState: Codable, Equatable {
     var paidLeaveDays = 20
     var mentorship = 0
     var retirementReadiness = 0
+    /// Age the pension was first claimed. Nil on lives retired before claiming
+    /// was a choice; those keep the age-65 amount.
+    var pensionClaimAge: Int?
     var careerReputation = 0
     var referenceStrength = 0
     var workplace = WorkplaceState()
@@ -1447,6 +1450,7 @@ struct CareerState: Codable, Equatable {
     /// Political office progression is Career-owned; PoliticsSystem owns its resolution.
     var politics: PoliticsState?
 
+    var pension: Int { RetirementRules.pension(claimAge: pensionClaimAge ?? RetirementRules.standardAge) }
     var annualIncome: Int { politics.map { $0.active ? $0.office.annualSalary : EconomyPolicy.salary(self) } ?? EconomyPolicy.salary(self) }
     /// Nil when no occupation is chosen or it belongs to another track.
     var occupationDefinition: CareerOccupationDefinition? {
@@ -1499,7 +1503,7 @@ struct CareerState: Codable, Equatable {
 
 extension CareerState {
     enum CodingKeys: String, CodingKey {
-        case careerClass, track, occupation, level, performance, skill, credentialProgress, promotionProgress, negotiationLeverage, workload, focus, focusProgress, benefits, paidLeaveDays, mentorship, retirementReadiness, careerReputation, referenceStrength, workplace, security, burnout, tenure, unemploymentDuration, specialMomentum, legacyLeverage, specialCareerID, diamondCareerID
+        case careerClass, track, occupation, level, performance, skill, credentialProgress, promotionProgress, negotiationLeverage, workload, focus, focusProgress, benefits, paidLeaveDays, mentorship, retirementReadiness, pensionClaimAge, careerReputation, referenceStrength, workplace, security, burnout, tenure, unemploymentDuration, specialMomentum, legacyLeverage, specialCareerID, diamondCareerID
         case diamondSector, diamondUndercapitalized, diamondUnprovenCapital, diamondAcquired, diamondYears, diamondRunway, diamondHeat, diamondTraction, lastTransition
         case activeSituation, resolvedSituations, criminalPath, lawEnforcement, venture, founder, consumerElectronics, creativeProjects, politics, musicHobby, activityOpportunities
     }
@@ -1523,6 +1527,7 @@ extension CareerState {
         try c.encode(paidLeaveDays, forKey: .paidLeaveDays)
         try c.encode(mentorship, forKey: .mentorship)
         try c.encode(retirementReadiness, forKey: .retirementReadiness)
+        try c.encodeIfPresent(pensionClaimAge, forKey: .pensionClaimAge)
         try c.encode(careerReputation, forKey: .careerReputation)
         try c.encode(referenceStrength, forKey: .referenceStrength)
         try c.encode(workplace, forKey: .workplace)
@@ -1578,6 +1583,7 @@ extension CareerState {
         paidLeaveDays = try c.decodeIfPresent(Int.self, forKey: .paidLeaveDays) ?? 20
         mentorship = try c.decodeIfPresent(Int.self, forKey: .mentorship) ?? 0
         retirementReadiness = try c.decodeIfPresent(Int.self, forKey: .retirementReadiness) ?? 0
+        pensionClaimAge = try c.decodeIfPresent(Int.self, forKey: .pensionClaimAge)
         careerReputation = try c.decodeIfPresent(Int.self, forKey: .careerReputation) ?? 0
         referenceStrength = try c.decodeIfPresent(Int.self, forKey: .referenceStrength) ?? 0
         workplace = try c.decodeIfPresent(WorkplaceState.self, forKey: .workplace) ?? WorkplaceState.starting(for: track)
@@ -2081,7 +2087,7 @@ enum CareerActionEffect: String, Codable {
     case chooseOffice, chooseTrades, chooseCareService, chooseFreelance, search, pivot, promote, skill, boundaries
     case negotiateRaise, overtime, professionalNetwork, certification, careerLeave
     case changeEmployer, workplaceRelationship, flexibleSchedule, buildCareerPortfolio, requestReference, testJobMarket
-    case specializeTechnical, specializeLeadership, specializeClientTrust, negotiateBenefits, usePaidLeave, mentorCoworker, prepareRetirement
+    case specializeTechnical, specializeLeadership, specializeClientTrust, negotiateBenefits, usePaidLeave, mentorCoworker, prepareRetirement, retire
     case chooseOfficeAdministrator, chooseAccountant, chooseHumanResourcesSpecialist, chooseSalesRepresentative
     case chooseElectrician, choosePlumber, chooseMechanic, chooseConstructionWorker
     case chooseTeacher, chooseNurse, chooseCaregiver, chooseRestaurantManager
@@ -2362,6 +2368,33 @@ enum CareerOpportunitySystem {
     }
 }
 
+enum RetirementRules {
+    static let earliestAge = 60
+    static let standardAge = 65
+    static let latestClaimAge = 70
+    static let readyAt = 60
+    static let unreadyBelow = 40
+
+    /// Claiming early costs 6% a year; waiting adds 5% a year up to 70.
+    static func pension(claimAge: Int) -> Int {
+        let age = min(latestClaimAge, max(earliestAge, claimAge))
+        let percent = 100 + (age - standardAge) * (age < standardAge ? 6 : 5)
+        return EconomyPolicy.pension * percent / 100
+    }
+
+    static func issue(in state: LifeState) -> String? {
+        if state.character.age < earliestAge { return "Available at age \(earliestAge)" }
+        if state.career.level == .retired { return "You are already retired" }
+        if state.prison.isIncarcerated { return "You cannot retire while incarcerated" }
+        if state.career.politics?.active == true { return "Leave political office first" }
+        if state.career.careerClass == .diamond || FounderSystem.isActive(state.career.founder) {
+            return "Exit your company first"
+        }
+        if !state.career.level.isEmployed && state.aggregates.yearsWorked == 0 { return "Requires a working history" }
+        return nil
+    }
+}
+
 enum CareerSystem {
     static func applyStoryAdjustment(_ adjustment: StoryCareerAdjustment, state: inout LifeState) {
         state.career.performance += adjustment.performance
@@ -2604,6 +2637,27 @@ enum CareerSystem {
             state.career.workload += 3
             result.headline = "You Left Someone Better Equipped"
             result.detail = "The work mattered beyond your own title, even if it added to your week."
+        case .retire:
+            guard RetirementRules.issue(in: state) == nil else { break }
+            let claimAge = state.career.pensionClaimAge ?? state.character.age
+            let readiness = state.career.retirementReadiness
+            state.career.pensionClaimAge = claimAge
+            state.career.level = .retired
+            state.career.lastTransition = .retired
+            state.career.workload = 0
+            state.career.burnout = max(0, state.career.burnout - 30)
+            state.flags.hasJob = false
+            let pension = MoneyText.exact(RetirementRules.pension(claimAge: claimAge))
+            result.headline = "You Retired From The Daily Grind"
+            if readiness >= RetirementRules.readyAt {
+                result.deltas = EffectResolutionSystem.apply(DeltaSummary(play: 4), state: &state)
+                result.detail = "You had a plan for the empty calendar. Your pension is \(pension) a year."
+            } else if readiness < RetirementRules.unreadyBelow {
+                result.deltas = EffectResolutionSystem.apply(DeltaSummary(play: -6, health: -2), state: &state)
+                result.detail = "The days arrived with no shape to them. Your pension is \(pension) a year."
+            } else {
+                result.detail = "The badge comes off. Your pension is \(pension) a year."
+            }
         case .prepareRetirement:
             state.career.retirementReadiness += 20
             state.career.workload -= 10
@@ -2848,25 +2902,6 @@ enum CareerSystem {
         let legalPressure = YearContext(state: state, world: policy).pressure(on: .career, from: .legal)
         let illnessPressure = YearContext(state: state, world: policy).pressure(on: .career, from: .health)
         let familyPressure = YearContext(state: state, world: policy).pressure(on: .career, from: .family)
-        if state.lifeStage == .legacy, state.career.level.isEmployed, state.career.politics?.active != true {
-            state.career.level = .retired
-            state.career.lastTransition = .retired
-            state.flags.hasJob = false
-            result.bullets.append("Retired")
-            result.milestoneHeadline = "You Retired From The Daily Grind"
-            result.milestoneDetail = "The badge comes off. Income thins. The calendar finally has holes in it."
-            state.career.clamp()
-            let crime = CrimeSystem.resolveYear(state: &state)
-            result.deltas = result.deltas + crime.deltas
-            result.bullets += crime.bullets
-            result.notes += crime.notes
-            result.consequences += crime.consequences
-            let police = LawEnforcementSystem.resolveYear(career: &state.career, drugPressure: &state.world.drugPressure, roll: 100, age: state.character.age)
-            result.bullets += police.bullets
-            result.notes += police.notes
-            result.consequences += police.consequences
-            return result
-        }
         if state.career.level.isEmployed {
             state.career.tenure += 1; state.career.performance -= 2
             state.career.skill += state.career.performance >= 55 ? 2 : 1
@@ -2894,6 +2929,16 @@ enum CareerSystem {
             }
             state.aggregates.yearsWorked += 1
             state.career.security += policy.securityDrift
+            // Working on past the usual retirement age is allowed and costs something.
+            if state.character.age >= RetirementRules.standardAge, state.career.politics?.active != true {
+                if state.character.age == RetirementRules.standardAge {
+                    result.bullets.append("You can keep working or retire when you're ready")
+                }
+                if state.career.careerClass != .partTime {
+                    state.career.burnout += 3
+                    result.deltas.health -= 1
+                }
+            }
             switch state.career.careerClass {
             case .normal:
                 break

@@ -3540,6 +3540,8 @@ enum WhatMattersResolver {
 enum SimulationPolicySystem {
     static func preferredAction(policy: String, completedYears: Int, state: LifeState) -> ActionID? {
         if state.character.age >= 18 {
+            if state.character.age >= RetirementRules.standardAge, state.career.level.isEmployed,
+               RetirementRules.issue(in: state) == nil { return .retire }
             if policy == "grind" && state.flags.attendsSchool { return .study }
             if FinanceSystem.workoutEligible(state) { return .negotiateDebt }
             if state.career.track == .undecided { return .chooseOffice }

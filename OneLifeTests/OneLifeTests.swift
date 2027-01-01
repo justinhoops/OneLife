@@ -5461,11 +5461,64 @@ struct OneLifeTests {
 
         state.character.age = 65
         state.lifeStage = .legacy
-        let retirement = CareerSystem.resolveYear(state: &state, world: stableWorld)
-        #expect(state.career.level == .retired)
-        #expect(state.career.lastTransition == .retired)
+        let pastSixtyFive = CareerSystem.resolveYear(state: &state, world: stableWorld)
+        #expect(state.career.level == .established)
+        #expect(pastSixtyFive.bullets.contains("You can keep working or retire when you're ready"))
+    }
+
+    @Test func retirementIsAChoiceFromSixtyAndClaimAgeSetsThePension() {
+        var state = LifeState(name: "Retiring", seed: 7_065)
+        state.career.track = .office
+        state.career.level = .senior
+        state.flags.attendsSchool = false
+        state.flags.hasJob = true
+
+        state.character.age = 59
+        #expect(RetirementRules.issue(in: state) == "Available at age 60")
+        _ = CareerSystem.resolve(.retire, state: &state)
+        #expect(state.career.level == .senior && state.career.pensionClaimAge == nil)
+
+        #expect([60, 65, 70, 75].map { RetirementRules.pension(claimAge: $0) } == [10_500, 15_000, 18_750, 18_750])
+
+        state.character.age = 62
+        _ = CareerSystem.resolve(.retire, state: &state)
+        #expect(state.career.level == .retired && state.career.lastTransition == .retired)
         #expect(!state.flags.hasJob)
-        #expect(retirement.milestoneHeadline == "You Retired From The Daily Grind")
+        #expect(state.career.pensionClaimAge == 62)
+        #expect(EconomyPolicy.salary(state.career) == 12_300)
+        #expect(RetirementRules.issue(in: state) == "You are already retired")
+
+        // Going back to work does not buy a second, larger claim.
+        state.career.level = .entry
+        state.character.age = 70
+        _ = CareerSystem.resolve(.retire, state: &state)
+        #expect(state.career.pensionClaimAge == 62)
+    }
+
+    @Test func readinessShapesTheFirstRetiredYear() {
+        func retiree(readiness: Int) -> LifeState {
+            var state = LifeState(name: "Ready", seed: 7_066)
+            state.character.age = 65
+            state.career.level = .established
+            state.career.retirementReadiness = readiness
+            state.stats.play = 50
+            return state
+        }
+        var ready = retiree(readiness: 80), unready = retiree(readiness: 0)
+        _ = CareerSystem.resolve(.retire, state: &ready)
+        _ = CareerSystem.resolve(.retire, state: &unready)
+        #expect(ready.stats.play > 50)
+        #expect(unready.stats.play < 50)
+    }
+
+    @Test func retirementSurvivesASaveRoundTripAndOlderRetireesKeepTheStandardPension() throws {
+        var career = CareerState()
+        career.level = .retired
+        #expect(EconomyPolicy.salary(career) == 15_000)
+        career.pensionClaimAge = 60
+        let loaded = try JSONDecoder().decode(CareerState.self, from: JSONEncoder().encode(career))
+        #expect(loaded.pensionClaimAge == 60)
+        #expect(EconomyPolicy.salary(loaded) == 10_500)
     }
 
     @Test func householdLedgerKeepsCashCanonicalAndBoundsEquity() throws {
@@ -9146,6 +9199,9 @@ struct OneLifeTests {
         case .partner:
             if state.partner == nil { state.partner = PartnerState(startedAge: state.character.age, compatibility: 60) }
         case .employed: state.career.level = .entry
+        case .retirementEligible:
+            state.character.age = max(state.character.age, RetirementRules.earliestAge)
+            state.career.level = .entry
         case .careerTrack(let track): state.career.track = track
         case .careerClass(let careerClass): state.career.careerClass = careerClass
         case .careerDirectionChosen: state.career.track = .office
