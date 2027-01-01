@@ -2091,6 +2091,7 @@ enum YearlyTickCoordinator {
         bullets += reactionMaturityBullets + plugins.bullets
         // Year summaries keep only the first few lines; a death must be one.
         let losses = state.family.memorials.filter { $0.playerAge == state.character.age }
+        bullets.insert(contentsOf: family.bullets.filter { $0.contains("had a baby") }, at: 0)
         bullets.insert(contentsOf: losses.map { "\($0.name), your \($0.relation.lowercased()), died at \($0.ageAtDeath)" }, at: 0)
         bullets = bullets.enumerated().filter { bullets.firstIndex(of: $0.element) == $0.offset }.map(\.element)
         if let electronicsYear { bullets.append("Electronics portfolio closed: \(electronicsYear.detail) · net $\(electronicsYear.totalProfit)") }

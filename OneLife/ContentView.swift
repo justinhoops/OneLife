@@ -6449,6 +6449,10 @@ private struct FamilyDetailView: View {
                                 Text(child.temperament.rawValue.capitalized + (child.dependent ? " · dependent" : child.adultOutcome.map { " · \($0.rawValue)" } ?? ""))
                                     .font(.caption).foregroundStyle(.secondary)
                                 GameMeter(title: "Bond", value: child.bond)
+                                ForEach(child.grandchildList) { grandchild in
+                                    Text("\(grandchild.name), \(grandchild.age) · " + (grandchild.bond >= GrandchildSystem.closeBond ? "close to you" : grandchild.bond < GrandchildSystem.distantBond ? "barely knows you" : "knows you"))
+                                        .font(.caption).foregroundStyle(.secondary)
+                                }
                             }
                         }
                     }

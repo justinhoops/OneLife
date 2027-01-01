@@ -1,6 +1,6 @@
 # Later life plan — 2027-01-01
 
-Status: L1 and L2 are implemented (see below). L3–L5 are proposed. Based on source reading, not a playtest.
+Status: L1–L3 are implemented (see below). L4 and L5 are proposed. Based on source reading, not a playtest.
 
 ## What exists
 
@@ -53,6 +53,13 @@ Implemented 2027-01-01 (save v74):
 - Adult children may have children of their own, resolved lazily.
 - Visiting, helping with money and giving care use existing actions where possible.
 - Done when: estranged and close children lead to visibly different outcomes.
+
+Implemented 2027-01-01 (save v75):
+- `GrandchildSystem`: adult children aged 22–40 may have up to three children, on a separate stream per child and year.
+- A close child (60+) shares the birth and the grandchild starts close. A distant one (under 35) means hearing secondhand, and it costs fun.
+- `callChildWithoutAdvice` and `sendMoneyQuietly` now also apply to any adult child with children. `caregiving` minds grandchildren under 12 when nobody else needs care.
+- Shown in the year summary, Family sheet and Life Review.
+- Still open: Xcode build, UI tests and a human playtest.
 
 ### L4 — Independence and care
 - From 75, poor health can limit work, driving and moving.

@@ -2099,7 +2099,7 @@ struct LifeAggregateState: Codable, Equatable {
 }
 
 struct LifeState: Equatable {
-    static let currentSaveVersion = 74
+    static let currentSaveVersion = 75
 
     var saveVersion = currentSaveVersion
     var character: Character
@@ -2546,6 +2546,9 @@ struct LifeReviewModel: Equatable {
         } ?? "No special talent defined this life."
         let remembered = state.family.memorials.isEmpty ? ""
             : " Remembered: " + state.family.memorials.map { "\($0.name) (\($0.relation.lowercased()))" }.joined(separator: ", ") + "."
+        let closeGrandchildren = state.family.grandchildren.filter { $0.bond >= GrandchildSystem.closeBond }.count
+        let grandchildren = state.family.grandchildren.isEmpty ? ""
+            : " Grandchildren: \(state.family.grandchildren.count), close to \(closeGrandchildren)."
         let recordedWorldShifts = state.world.recentEventIDs.count + state.world.publicHealth.recentEventIDs.count
         let price = state.world.conditions.price.map { ", with \($0.rawValue) still active" } ?? ""
         let residence = state.world.residence != state.world.birthplace
@@ -2587,7 +2590,7 @@ struct LifeReviewModel: Equatable {
 
         let schoolLegacy = state.education.definingHighSchoolMemory.map { " High school: \($0)" } ?? ""
         let workout = state.finance.economy.workoutStartedAge.map { " Debt workout began at age \($0); forgiven debt $\(state.finance.economy.forgivenDebt)." } ?? ""
-        let summary = workout + "Ended at \(state.character.age) — \(reason.title). Relationship: \(relationship)\(familyLine)\(remembered) \(work)\(founderLegacy)\(presidentialFoundation)\(politicalAfterlife)\(politicalRecord) Financial run: \(financial) Housing: \(housing) Assets: \(assetLine) Health: \(health) Legal: \(legal) Continuity: \(continuity) Shape: \(state.momentum.shape.title.lowercased()).\(schoolLegacy)"
+        let summary = workout + "Ended at \(state.character.age) — \(reason.title). Relationship: \(relationship)\(familyLine)\(grandchildren)\(remembered) \(work)\(founderLegacy)\(presidentialFoundation)\(politicalAfterlife)\(politicalRecord) Financial run: \(financial) Housing: \(housing) Assets: \(assetLine) Health: \(health) Legal: \(legal) Continuity: \(continuity) Shape: \(state.momentum.shape.title.lowercased()).\(schoolLegacy)"
 
         return LifeReviewModel(
             age: state.character.age,

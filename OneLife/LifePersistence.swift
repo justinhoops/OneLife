@@ -548,6 +548,9 @@ final class LifePersistence: LifePersisting, @unchecked Sendable {
             // New activities share existing practice windows and accepted
             // reward ledgers. No new counters or retroactive reward grants.
             break
+        case 74:
+            // v75 adds optional grandchildren. None are invented for past years.
+            break
         case 73:
             // v74 adds optional memorials and grief. Nobody died before it.
             break

@@ -851,8 +851,8 @@ final class LifeSimulator: ObservableObject {
                     guard id == .askFamilyQuietly, state.family.caregivingLoad >= 8, contact.bond >= 40 else { return .locked("This action is not available for this family contact") }
                 case .child(let childID):
                     guard let child = state.family.children.first(where: { $0.id == childID }), !child.dependent else { return .locked("This adult child is no longer available") }
-                    guard (id == .callChildWithoutAdvice && (child.adultOutcome == .findingFooting || child.adultOutcome == .needsSupport))
-                            || (id == .sendMoneyQuietly && child.adultOutcome == .needsSupport) else { return .locked("This action does not fit your child’s current situation") }
+                    guard (id == .callChildWithoutAdvice && (child.hasGrandchildren || child.adultOutcome == .findingFooting || child.adultOutcome == .needsSupport))
+                            || (id == .sendMoneyQuietly && (child.hasGrandchildren || child.adultOutcome == .needsSupport)) else { return .locked("This action does not fit your child’s current situation") }
                 }
                 return availability(for: action, allowContextual: true)
             }
@@ -2094,6 +2094,8 @@ final class LifeSimulator: ObservableObject {
         let headline: String
         if let loss = state.family.memorials.first(where: { $0.playerAge == state.character.age }) {
             headline = "You Lost \(loss.name)"
+        } else if state.family.grandchildren.contains(where: { $0.bornAtPlayerAge == state.character.age }) {
+            headline = "A Grandchild Arrived"
         } else if let worldNews = world.news {
             headline = worldNews.headline
         } else if mortality.warning != nil {

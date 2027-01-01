@@ -5556,6 +5556,55 @@ struct OneLifeTests {
         #expect(state.randomStreams == streams)
     }
 
+    /// Runs the years in which an adult child can have children.
+    private func grown(bond: Int, seed: UInt64) -> LifeState {
+        var state = LifeState(name: "Elder", seed: seed)
+        state.family.contacts = []
+        state.family.children = [ChildState(name: "Robin", age: 24, temperament: .calm, bond: bond,
+                                            dependent: false, livesAtHome: false)]
+        for year in 0..<17 {
+            state.character.age = 50 + year
+            state.family.children[0].age = 24 + year
+            _ = GrandchildSystem.resolveYear(state: &state)
+        }
+        return state
+    }
+
+    @Test func closeAndEstrangedChildrenGiveDifferentGrandparenthood() throws {
+        let seed = try #require((1...500).lazy.map(UInt64.init)
+            .first { !self.grown(bond: 80, seed: $0).family.grandchildren.isEmpty })
+        let close = grown(bond: 80, seed: seed), distant = grown(bond: 20, seed: seed)
+        #expect(close.family.grandchildren.count == distant.family.grandchildren.count)
+        #expect(close.family.grandchildren.count <= GrandchildSystem.maximumPerChild)
+        #expect(close.family.grandchildren.allSatisfy { $0.bond >= GrandchildSystem.closeBond })
+        #expect(distant.family.grandchildren.allSatisfy { $0.bond < GrandchildSystem.distantBond })
+        let loaded = try JSONDecoder().decode(FamilyState.self, from: JSONEncoder().encode(close.family))
+        #expect(loaded == close.family)
+    }
+
+    @Test func dependentChildrenHaveNoChildrenAndBirthsDoNotMoveOtherRandomness() {
+        var state = LifeState(name: "Young family", seed: 7_090)
+        state.family.children = [ChildState(name: "Avery", age: 10, temperament: .curious)]
+        let streams = state.randomStreams
+        _ = GrandchildSystem.resolveYear(state: &state)
+        #expect(state.family.grandchildren.isEmpty && state.randomStreams == streams)
+    }
+
+    @Test func callingAndCaregivingBringGrandchildrenCloser() {
+        var state = LifeState(name: "Visitor", seed: 7_091)
+        state.character.age = 65
+        state.family.contacts = []
+        var child = ChildState(name: "Robin", age: 35, temperament: .calm, bond: 70, dependent: false, livesAtHome: false)
+        child.adultOutcome = .independent
+        child.grandchildren = [Grandchild(name: "Sam", age: 4, bond: 50, bornAtPlayerAge: 61)]
+        state.family.children = [child]
+        _ = FamilySystem.resolve(.callChildWithoutAdvice, target: .child(child.id), state: &state)
+        #expect(state.family.grandchildren[0].bond == 56)
+        _ = FamilySystem.resolve(.caregive, state: &state)
+        #expect(state.family.grandchildren[0].bond == 64)
+        #expect(state.family.contacts.isEmpty)
+    }
+
     @Test func readinessShapesTheFirstRetiredYear() {
         func retiree(readiness: Int) -> LifeState {
             var state = LifeState(name: "Ready", seed: 7_066)

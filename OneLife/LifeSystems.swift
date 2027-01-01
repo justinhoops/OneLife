@@ -1302,7 +1302,10 @@ enum SuggestedActionSystem {
                         if child.adultOutcome == .findingFooting || child.adultOutcome == .needsSupport {
                             offer(.callChildWithoutAdvice, score: 90, reason: "They may need to be heard before they need advice", target: focus)
                         }
-                        if child.adultOutcome == .needsSupport, state.cash >= 500 {
+                        if child.hasGrandchildren, child.adultOutcome == .independent {
+                            offer(.callChildWithoutAdvice, score: 70, reason: "The grandchildren are growing up fast", target: focus)
+                        }
+                        if child.adultOutcome == .needsSupport || child.hasGrandchildren, state.cash >= 500 {
                             offer(.sendMoneyQuietly, score: 84, reason: "Practical help could ease their current strain", target: focus)
                         }
                     }

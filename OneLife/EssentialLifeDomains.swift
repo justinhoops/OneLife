@@ -1746,6 +1746,18 @@ struct ChildState: Codable, Equatable, Identifiable {
     var dependent = true
     var livesAtHome = true
     var adultOutcome: AdultChildOutcome?
+    /// Optional so saves from before v75 decode unchanged.
+    var grandchildren: [Grandchild]?
+    var grandchildList: [Grandchild] { grandchildren ?? [] }
+    var hasGrandchildren: Bool { !grandchildList.isEmpty }
+}
+
+struct Grandchild: Codable, Equatable, Identifiable {
+    var id: String { "\(name)-\(bornAtPlayerAge)" }
+    var name: String
+    var age = 0
+    var bond: Int
+    var bornAtPlayerAge: Int
 }
 
 enum StartingHouseholdKind: String, Codable, CaseIterable, Identifiable {
@@ -1900,6 +1912,7 @@ struct FamilyState: Codable, Equatable {
     static let maximumContacts = 9
     var caregivingLoad = 0
     var dependentLoad: Int { children.filter(\.dependent).count }
+    var grandchildren: [Grandchild] { children.flatMap(\.grandchildList) }
     mutating func clamp() {
         caregivingLoad = essentialBound(caregivingLoad)
         for index in children.indices { children[index].bond = essentialBound(children[index].bond) }
@@ -2485,6 +2498,81 @@ enum LossSystem {
             result.deltas.play -= 2
         }
         if record != LossRecord() { state.family.loss = record }
+        return result
+    }
+}
+
+/// Family owns the next generation. Births roll on their own stream per child
+/// and year; only adult children are ever resolved.
+enum GrandchildSystem {
+    static let maximumPerChild = 3
+    static let closeBond = 60
+    static let distantBond = 35
+
+    static func birthChancePercent(childAge: Int) -> Int {
+        switch childAge {
+        case 22...23: 4
+        case 24...34: 9
+        case 35...40: 4
+        default: 0
+        }
+    }
+
+    static func canMind(_ family: FamilyState) -> Bool {
+        family.caregivingLoad == 0 && family.children.contains { child in
+            child.bond >= closeBond && child.grandchildList.contains { $0.age < 12 }
+        }
+    }
+
+    static func mind(state: inout LifeState) {
+        for index in state.family.children.indices where state.family.children[index].bond >= closeBond
+            && state.family.children[index].grandchildList.contains(where: { $0.age < 12 }) {
+            state.family.children[index].bond += 3
+            draw(closer: 8, childIndex: index, state: &state)
+        }
+    }
+
+    static func draw(closer amount: Int, childIndex: Int, state: inout LifeState) {
+        guard var list = state.family.children[childIndex].grandchildren else { return }
+        for index in list.indices { list[index].bond = min(100, list[index].bond + amount) }
+        state.family.children[childIndex].grandchildren = list
+    }
+
+    static func resolveYear(state: inout LifeState) -> SystemYearDeltas {
+        var result = SystemYearDeltas()
+        for index in state.family.children.indices {
+            var child = state.family.children[index]
+            guard !child.dependent else { continue }
+            var list = child.grandchildList
+            // A grandchild's closeness follows the parent's, a little each year.
+            for i in list.indices {
+                list[i].age += 1
+                list[i].bond += max(-3, min(3, child.bond - list[i].bond))
+            }
+            var random = SimulationRandomStreams.npcStream(
+                runSeed: state.runSeed, identity: "birth-\(child.id)-\(state.character.age)")
+            if list.count < maximumPerChild,
+               random.next(in: 1...100) <= birthChancePercent(childAge: child.age) {
+                let taken = Set(state.family.grandchildren.map(\.name) + state.family.children.map(\.name))
+                let name = CharacterIdentitySystem.givenName(random: &random, excluding: taken)
+                list.append(Grandchild(name: name, bond: child.bond, bornAtPlayerAge: state.character.age))
+                if child.bond >= closeBond {
+                    result.deltas.love += 4; result.deltas.play += 3
+                    result.bullets.append("\(child.name) had a baby, \(name). You were there")
+                } else if child.bond < distantBond {
+                    result.deltas.play -= 2
+                    result.bullets.append("You heard secondhand that \(child.name) had a baby, \(name)")
+                } else {
+                    result.deltas.love += 2
+                    result.bullets.append("\(child.name) had a baby, \(name)")
+                }
+            }
+            if !list.isEmpty { child.grandchildren = list }
+            state.family.children[index] = child
+        }
+        if state.family.grandchildren.contains(where: { $0.bond >= closeBond && $0.age >= 1 }) {
+            result.deltas.love += 1
+        }
         return result
     }
 }
@@ -3454,6 +3542,13 @@ enum FamilySystem {
             LifeThreadSystem.stabilize(kind: .illness, target: .family, amount: 1, state: &state)
             result.deltas = EffectResolutionSystem.apply(DeltaSummary(love: 4, play: -2), state: &state)
         case .caregive:
+            if GrandchildSystem.canMind(state.family) {
+                GrandchildSystem.mind(state: &state)
+                result.deltas = EffectResolutionSystem.apply(DeltaSummary(love: 5, play: 2, health: -1), state: &state)
+                result.headline = "You Minded The Grandchildren"
+                result.detail = "The house was loud for a while, and you were the one they ran to."
+                break
+            }
             if state.family.contacts.isEmpty {
                 let names = ["Robin", "Dana", "Lee", "Ari"]
                 let name = names[state.randomStreams.family.next(in: 0...(names.count - 1))]
@@ -3488,10 +3583,15 @@ enum FamilySystem {
             state.family.children[index].bond += 4
             result.headline = "You Let Them Finish"
             result.detail = "\(state.family.children[index].name) got to say what was hard without being handed a fix."
+            if state.family.children[index].hasGrandchildren {
+                GrandchildSystem.draw(closer: 6, childIndex: index, state: &state)
+                result.detail = "You caught up with \(state.family.children[index].name), and the grandchildren wanted the phone."
+            }
         case .sendMoneyQuietly:
             guard case .some(.child(let id)) = target,
                   let index = state.family.children.firstIndex(where: { $0.id == id }) else { break }
             state.family.children[index].bond += 2
+            GrandchildSystem.draw(closer: 3, childIndex: index, state: &state)
             result.headline = "Support Reached Your Child"
             result.detail = "You helped \(state.family.children[index].name) without making the money a lecture."
         }
@@ -3545,6 +3645,9 @@ enum FamilySystem {
                 result.bullets.append("\(state.family.children[index].name) moved out")
             }
         }
+        let grandchildren = GrandchildSystem.resolveYear(state: &state)
+        result.deltas = result.deltas + grandchildren.deltas
+        result.bullets += grandchildren.bullets
         let activeCareThisYear = state.family.contacts.contains { $0.lastResolvedAge >= state.character.age - 1 }
         if state.family.caregivingLoad > 0, !activeCareThisYear, illnessPressure == 0 {
             let before = state.family.caregivingLoad
