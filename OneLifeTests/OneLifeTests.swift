@@ -13772,3 +13772,23 @@ struct RelocationTests {
         }
     }
 }
+
+@MainActor
+struct OccupationEventTests {
+    @Test func tradeEventsAppearOnlyForTheEmployedOccupation() {
+        let events = EssentialStoryletRegistry.all.filter { $0.id.hasPrefix("job-") }
+        #expect(events.count == 12)
+        #expect(Set(events.map(\.id)).count == events.count)
+
+        var state = LifeState(name: "Trade events", seed: 61_001, startingAge: 30)
+        state.career.track = .trades
+        state.career.occupation = .plumber
+        state.career.level = .established
+        let open = events.filter { $0.weight(state) > 0 }.map(\.id)
+        #expect(open.count == 3)
+        #expect(open.allSatisfy { $0.hasPrefix("job-plumber-") })
+
+        state.career.level = .unemployed
+        #expect(events.allSatisfy { $0.weight(state) == 0 })
+    }
+}

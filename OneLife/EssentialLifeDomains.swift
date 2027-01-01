@@ -3718,7 +3718,7 @@ enum LifeThreadSystem {
 // MARK: - Collision storylets (six per expanded domain phase)
 
 enum EssentialStoryletRegistry {
-    static let all: [LifeEvent] = career + finance + family + health
+    static let all: [LifeEvent] = career + jobs + finance + family + health
 
     private static let career: [LifeEvent] = [
         event("career-bad-manager", "Your Manager Moves Every Goalpost", "The target changes after you hit it.", weight: { $0.career.level.isEmployed && $0.career.security < 55 ? 5 : 0 }, accept: EffectRange(cash: 2000...3500, health: -4 ... -2, rep: 1...2), decline: EffectRange(play: 2...4, rep: -2 ... -1)),
@@ -3728,6 +3728,63 @@ enum EssentialStoryletRegistry {
         event("career-care-compassion", "Compassion Fatigue Follows You Home", "Everyone needed something before you clocked out.", weight: { $0.career.track == .careService && $0.career.burnout >= 45 ? 5 : 0 }, accept: EffectRange(play: 3...5, health: 2...4), decline: EffectRange(cash: 2000...3500, love: -4 ... -2)),
         event("career-freelance-dry", "The Freelance Calendar Goes Quiet", "Three clients postpone in the same afternoon.", weight: { $0.career.track == .freelance ? 4 : 0 }, accept: EffectRange(cash: -4500 ... -2500, play: 2...3), decline: EffectRange(cash: 3500...6500, health: -4 ... -2))
     ]
+
+    // Occupation events: ordinary employment only, no state of their own.
+    private static let jobs: [LifeEvent] = [
+        jobEvent("job-electrician-panel", .electrician, "The Panel Nobody Labeled", "The wiring behind the wall is older than the paperwork.",
+            first: ("Trace every line", "You lose the evening and sleep without wondering.", EffectRange(play: -3 ... -3, health: 2...3)),
+            second: ("Trust the diagram", "The job closes early. The doubt follows you home.", EffectRange(cash: 1200...1800, health: -5 ... -4))),
+        jobEvent("job-electrician-signature", .electrician, "A Signature On Someone Else's Work", "The foreman wants your license on a job you did not inspect.",
+            first: ("Refuse", "Your name stays yours. The good shifts go elsewhere.", EffectRange(cash: -3500 ... -2500, health: 2...4)),
+            second: ("Sign it", "The money arrives. So does the worry.", EffectRange(cash: 2500...3500, health: -5 ... -3))),
+        jobEvent("job-electrician-apprentice", .electrician, "The Apprentice Is Watching", "They copy whatever you do, shortcuts included.",
+            first: ("Teach it properly", "The job runs long. They learn it the right way.", EffectRange(love: 2...3, play: -2 ... -1)),
+            second: ("Keep the pace", "You hit the schedule. They noticed how.", EffectRange(cash: 1500...2500, love: -3 ... -1))),
+        jobEvent("job-plumber-ceiling", .plumber, "Water Through The Ceiling", "The call comes at 2 a.m. from a family with a new baby.",
+            first: ("Go now", "You stop the water and lose the night.", EffectRange(cash: 1000...1400, health: -5 ... -3)),
+            second: ("Send someone else", "You sleep. The customer remembers who came.", EffectRange(cash: -1000 ... -600, health: 1...3))),
+        jobEvent("job-plumber-crawlspace", .plumber, "The Crawlspace", "The leak is at the far end, under forty feet of floor.",
+            first: ("Crawl in", "The repair holds. Your knees object.", EffectRange(cash: 2000...3000, health: -6 ... -4)),
+            second: ("Charge for access", "They hire someone cheaper for half the work.", EffectRange(cash: -1200 ... -800, health: 1...3))),
+        jobEvent("job-plumber-cheap-repair", .plumber, "The Cheap Repair", "The customer cannot afford the fix that will last.",
+            first: ("Do it right at cost", "The invoice is small. The thanks are not.", EffectRange(cash: -2500 ... -1500, love: 2...4)),
+            second: ("Patch it", "It works today. You know for how long.", EffectRange(cash: 800...1200, play: -3 ... -1))),
+        jobEvent("job-mechanic-noise", .mechanic, "The Noise You Cannot Reproduce", "It only happens on the customer's way home.",
+            first: ("Stay late", "You find it after everyone has gone.", EffectRange(cash: 1200...1800, play: -4 ... -2)),
+            second: ("Hand it back", "The evening is yours. The comeback is free labor.", EffectRange(cash: -1800 ... -1200, play: 1...3))),
+        jobEvent("job-mechanic-friend", .mechanic, "A Friend's Car", "They expect the family rate and a miracle.",
+            first: ("Work the weekend", "The car runs and the friendship feels it.", EffectRange(love: 3...5, health: -4 ... -2)),
+            second: ("Quote full price", "The quote is fair. The silence after it is long.", EffectRange(cash: 1500...2100, love: -4 ... -2))),
+        jobEvent("job-mechanic-upsell", .mechanic, "The Upsell Sheet", "The shop wants more replaced than is broken.",
+            first: ("Sell what's needed", "Your ticket total drops and your conscience does not.", EffectRange(cash: -3000 ... -2000, play: 1...3)),
+            second: ("Follow the sheet", "The numbers look good. The customer trusted you.", EffectRange(cash: 2500...3500, love: -3 ... -1))),
+        jobEvent("job-construction-harness", .constructionWorker, "The Missing Harness", "The schedule slipped and the safety gear is still in the truck.", weight: { $0.character.age >= 38 ? 6 : 3 },
+            first: ("Stop and get it", "The crew waits and the foreman counts the minutes.", EffectRange(cash: -2000 ... -1000, health: 2...4)),
+            second: ("Climb anyway", "You finish on time, this time.", EffectRange(cash: 1500...2500, health: -7 ... -5))),
+        jobEvent("job-construction-back", .constructionWorker, "Your Back Says No", "One more pallet stands between you and quitting time.", weight: { $0.character.age >= 38 ? 6 : 3 },
+            first: ("Ask for help", "Someone takes the other end.", EffectRange(play: -2 ... -1, health: 2...4)),
+            second: ("Lift it", "The pallet moves. Something else does too.", EffectRange(cash: 800...1200, health: -6 ... -4))),
+        jobEvent("job-construction-shutdown", .constructionWorker, "The Winter Shutdown", "The site closes for six weeks.",
+            first: ("Travel for work", "The checks keep coming to a house you are not in.", EffectRange(cash: 3500...5500, love: -5 ... -3)),
+            second: ("Stay home", "Money thins and dinners get longer.", EffectRange(cash: -4500 ... -2500, love: 3...5, play: 1...3)))
+    ]
+
+    private static func jobEvent(
+        _ id: String, _ occupation: CareerOccupation, _ headline: String, _ detail: String,
+        weight: @escaping (LifeState) -> Int = { _ in 4 },
+        first: (String, String, EffectRange), second: (String, String, EffectRange)
+    ) -> LifeEvent {
+        LifeEvent(id: id, headline: headline, detail: detail, weight: { state in
+            let career = state.career
+            guard career.level.isEmployed, career.occupationDefinition?.occupation == occupation,
+                  career.careerClass == .normal || career.careerClass == .partTime,
+                  career.politics?.active != true else { return 0 }
+            return weight(state)
+        }, choices: [
+            EventChoice(id: .accept, title: first.0, detail: first.1, effects: first.2, partnerEffect: PartnerEffect(), narrative: first.1),
+            EventChoice(id: .decline, title: second.0, detail: second.1, effects: second.2, partnerEffect: PartnerEffect(), narrative: second.1)
+        ])
+    }
 
     private static let finance: [LifeEvent] = [
         event("finance-interest", "Interest Eats Another Good Month", "The balance barely notices your payment.", weight: { $0.totalDebt >= 20_000 ? 6 : 0 }, accept: EffectRange(cash: -5500 ... -3500, play: -2 ... -1), decline: EffectRange(cash: 1500...3000, health: -3 ... -1)),
