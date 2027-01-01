@@ -5,7 +5,7 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 OUTPUT="${ONELIFE_PROBE_BINARY:-${TMPDIR:-/tmp}/onelife-core-probe}"
 
 SOURCES=(
-  "$ROOT/Scripts/CoreRuntimeProbe.swift"
+  "${ONELIFE_PROBE_SOURCE:-$ROOT/Scripts/CoreRuntimeProbe.swift}"
   "$ROOT/OneLife/EconomyPolicy.swift"
   "$ROOT/OneLife/AssetState.swift"
   "$ROOT/OneLife/CriminalPathState.swift"
@@ -17,9 +17,13 @@ SOURCES=(
   "$ROOT/OneLife/LifeEventRegistry.swift"
   "$ROOT/OneLife/LifeContentPack.swift"
   "$ROOT/OneLife/LegalState.swift"
+  "$ROOT/OneLife/LawEnforcementState.swift"
+  "$ROOT/OneLife/PoliticsCareerSystem.swift"
   "$ROOT/OneLife/LifePersistence.swift"
   "$ROOT/OneLife/LifeSimulator.swift"
   "$ROOT/OneLife/LifeState.swift"
+  "$ROOT/OneLife/CharacterAppearance.swift"
+  "$ROOT/OneLife/StartingScenario.swift"
   "$ROOT/OneLife/LifeSystems.swift"
   "$ROOT/OneLife/PartnerReactivitySystem.swift"
   "$ROOT/OneLife/PersonalitySystem.swift"
@@ -28,6 +32,7 @@ SOURCES=(
   "$ROOT/OneLife/PlaytestRecorder.swift"
   "$ROOT/OneLife/PrisonState.swift"
   "$ROOT/OneLife/SeededRandom.swift"
+  "$ROOT/OneLife/GeographyCatalog.swift"
   "$ROOT/OneLife/WorldState.swift"
 )
 
@@ -44,7 +49,7 @@ else
 fi
 
 if [[ "$NEEDS_BUILD" -eq 1 ]]; then
-  xcrun swiftc -O -default-isolation MainActor -o "$OUTPUT" "${SOURCES[@]}"
+  xcrun swiftc "${ONELIFE_SWIFT_OPTIMIZATION:--O}" -default-isolation MainActor -o "$OUTPUT" "${SOURCES[@]}"
 fi
 
 ONELIFE_CONTENT_PATH="$ROOT/OneLife" "$OUTPUT" "$@"

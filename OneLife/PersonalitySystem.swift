@@ -799,6 +799,8 @@ enum RelationshipSignalStance: String, Codable, CaseIterable {
 
 enum ContentDomainState: String, Codable, CaseIterable {
     case attendsSchool, employed, partnered, inRecovery, hasDebt, hasDependents, hasCondition
+    case ownsProperty, ownsVehicle
+    case retired
 
     func matches(_ state: LifeState) -> Bool {
         switch self {
@@ -809,6 +811,9 @@ enum ContentDomainState: String, Codable, CaseIterable {
         case .hasDebt: state.finance.totalDebt > 0
         case .hasDependents: state.family.dependentLoad > 0
         case .hasCondition: !state.health.conditions.isEmpty
+        case .ownsProperty: !state.assets.properties.isEmpty
+        case .ownsVehicle: state.assets.movableAssets.contains { $0.vehicle != nil }
+        case .retired: state.career.level == .retired
         }
     }
 }
@@ -1372,9 +1377,46 @@ struct LifeGenerationPreview: Equatable, Identifiable {
     let state: LifeState
 }
 
-enum LifeGenerationSystem {
-    private static let names = ["Avery", "Jordan", "Riley", "Cameron", "Taylor", "Morgan", "Casey", "Quinn"]
+/// Original identity catalog. Independent from the gameplay RNG streams.
+enum CharacterIdentitySystem {
+    private static let givenNames = [
+        "Avery", "Jordan", "Riley", "Cameron", "Taylor", "Morgan", "Casey", "Quinn",
+        "Alex", "Jamie", "Robin", "Drew", "Sage", "Remy", "Ari", "Emery",
+        "Jules", "Parker", "Sam", "Frankie", "Reese", "Devon", "Micah", "Shiloh",
+        "Blair", "Dylan", "Jesse", "Kai", "Rowan", "Tatum", "Skyler", "Kendall",
+        "Marley", "Noel", "Dallas", "River", "Rene", "Ellis", "Finley", "Hayden"
+    ]
+    private static let surnames = [
+        "Mitchell", "Reed", "Carter", "Nguyen", "Patel", "Morales", "Bennett", "Foster",
+        "Kim", "Ortiz", "Brooks", "Santos", "Price", "Bell", "Chen", "Ramos",
+        "Turner", "Hassan", "Flores", "Hayes", "Shah", "Cole", "Rivera", "Grant",
+        "Park", "Davis", "Mendoza", "Walker", "Ahmed", "Ross", "Ocampo", "Williams"
+    ]
 
+    static func givenName(random: inout SeededRandom, excluding: Set<String> = []) -> String {
+        let available = givenNames.filter { !excluding.contains($0) }
+        let pool = available.isEmpty ? givenNames : available
+        return pool[random.next(in: 0...(pool.count - 1))]
+    }
+
+    static func givenName(seed: UInt64) -> String {
+        var random = SimulationRandomStreams.npcStream(runSeed: seed, identity: "identity-given")
+        return givenName(random: &random)
+    }
+
+    static func surname(seed: UInt64) -> String {
+        var random = SimulationRandomStreams.npcStream(runSeed: seed, identity: "identity-surname")
+        return surnames[random.next(in: 0...(surnames.count - 1))]
+    }
+
+    static func gender(seed: UInt64) -> CharacterGender {
+        var random = SimulationRandomStreams.npcStream(runSeed: seed, identity: "identity-gender")
+        let roll = random.next(in: 1...100)
+        return roll <= 49 ? .female : (roll <= 98 ? .male : .nonbinary)
+    }
+}
+
+enum LifeGenerationSystem {
     static func randomPreview(seed: UInt64) -> LifeGenerationPreview {
         var streams = SimulationRandomStreams(runSeed: seed)
         let contextRoll = streams.generation.next(in: 1...100)
@@ -1384,7 +1426,7 @@ enum LifeGenerationSystem {
         let talent: SpecialTalent? = streams.generation.next(in: 1...100) <= 25
             ? SpecialTalent.allCases[streams.generation.next(in: 0...(SpecialTalent.allCases.count - 1))]
             : nil
-        let name = names[streams.generation.next(in: 0...(names.count - 1))]
+        let name = CharacterIdentitySystem.givenName(seed: seed)
         return makePreview(name: name, seed: seed, origin: origin, context: context, definingTrait: nil, talent: talent)
     }
 
@@ -1394,9 +1436,15 @@ enum LifeGenerationSystem {
         origin: OriginPreset,
         context: StartingContext,
         definingTrait: PersonalityFlag,
-        talent: SpecialTalent?
+        talent: SpecialTalent?,
+        surname: String? = nil,
+        gender: CharacterGender? = nil,
+        household: StartingHouseholdKind? = nil,
+        birthplace: CityID? = nil,
+        appearance: AppearanceSelection = .init()
     ) -> LifeGenerationPreview {
-        makePreview(name: name, seed: seed, origin: origin, context: context, definingTrait: definingTrait, talent: talent)
+        makePreview(name: name, seed: seed, origin: origin, context: context, definingTrait: definingTrait,
+                    talent: talent, surname: surname, gender: gender, household: household, birthplace: birthplace, appearance: appearance)
     }
 
     private static func makePreview(
@@ -1405,7 +1453,12 @@ enum LifeGenerationSystem {
         origin: OriginPreset,
         context: StartingContext,
         definingTrait: PersonalityFlag?,
-        talent: SpecialTalent?
+        talent: SpecialTalent?,
+        surname: String? = nil,
+        gender: CharacterGender? = nil,
+        household: StartingHouseholdKind? = nil,
+        birthplace: CityID? = nil,
+        appearance: AppearanceSelection = .init()
     ) -> LifeGenerationPreview {
         let compatibilityTrait: CoreTrait
         switch definingTrait {
@@ -1419,8 +1472,15 @@ enum LifeGenerationSystem {
             origin: origin,
             context: context,
             trait: compatibilityTrait,
-            startingAge: 14
+            startingAge: 14,
+            birthplace: birthplace ?? WorldSystem.generatedBirthplace(runSeed: seed)
         )
+        let enteredSurname = surname?.trimmingCharacters(in: .whitespacesAndNewlines)
+        state.character.surname = enteredSurname.flatMap { $0.isEmpty ? nil : $0 } ?? CharacterIdentitySystem.surname(seed: seed)
+        state.character.gender = gender ?? CharacterIdentitySystem.gender(seed: seed)
+        state.family = FamilySystem.startingHousehold(seed: seed, character: state.character, choice: household)
+        state.character.appearance = AppearanceSystem.player(seed: seed, selection: appearance)
+        AppearanceSystem.populateStartingFamily(&state.family, seed: seed)
         state.randomStreams = SimulationRandomStreams(runSeed: seed)
         state.personality = PersonalitySystem.generated(
             definingTrait: definingTrait,

@@ -116,14 +116,14 @@
     "action": null,
     "trigger": "crime",
     "audience": "family",
-    "text": "{person} heard there was a case, and the calls changed."
+    "text": "{person} heard enough to worry about what you were doing."
   },
   {
     "id": "crime-family-2",
     "action": null,
     "trigger": "crime",
     "audience": "family",
-    "text": "{person} asked what the arrest means for everyone."
+    "text": "{person} noticed the evasions and asked what was going on."
   },
   {
     "id": "workShift-coworker-1",

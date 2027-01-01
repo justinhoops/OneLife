@@ -504,6 +504,7 @@ struct OwnedVehicleState: Codable, Equatable {
     var condition: Int = 100
     var currentValue: Int = 0
     var lastMaintenanceAge: Int? = nil
+    var lastRepairDecisionAge: Int? = nil
     var repairState: VehicleRepairState = .healthy
     var upgrades: [VehicleUpgradeID] = []
 
@@ -514,7 +515,7 @@ struct OwnedVehicleState: Codable, Equatable {
         max(0, min(100, condition - (repairState == .needsRepair ? 25 : 0)))
     }
 
-    private enum CodingKeys: String, CodingKey { case kind, customName, condition, currentValue, lastMaintenanceAge, repairState, upgrades }
+    private enum CodingKeys: String, CodingKey { case kind, customName, condition, currentValue, lastMaintenanceAge, lastRepairDecisionAge, repairState, upgrades }
 
     init(
         kind: VehicleKind,
@@ -541,6 +542,7 @@ struct OwnedVehicleState: Codable, Equatable {
         condition = try c.decodeIfPresent(Int.self, forKey: .condition) ?? 100
         currentValue = try c.decodeIfPresent(Int.self, forKey: .currentValue) ?? 0
         lastMaintenanceAge = try c.decodeIfPresent(Int.self, forKey: .lastMaintenanceAge)
+        lastRepairDecisionAge = try c.decodeIfPresent(Int.self, forKey: .lastRepairDecisionAge)
         repairState = try c.decodeIfPresent(VehicleRepairState.self, forKey: .repairState) ?? .healthy
         upgrades = try c.decodeIfPresent([VehicleUpgradeID].self, forKey: .upgrades) ?? []
     }
@@ -788,6 +790,20 @@ struct AssetListing: Identifiable, Equatable {
 
 enum AssetCatalog {
     static let all: [AssetListing] = [
+        .init(id: "gun-veylan-v43", category: .guns, name: "Veylan V-43", detail: "A Veylan V-43 model in the civilian catalog.", minimumAge: 21, terms: .cash(price: EconomyPolicy.assetQuote("gun-veylan-v43.price")), firearm: .init(market: .legal, rarity: .common, heat: 0)),
+        .init(id: "gun-ashford-heritage", category: .guns, name: "Ashford Heritage", detail: "A Ashford Heritage model in the civilian catalog.", minimumAge: 21, terms: .cash(price: EconomyPolicy.assetQuote("gun-ashford-heritage.price")), firearm: .init(market: .legal, rarity: .uncommon, heat: 0)),
+        .init(id: "gun-ironvale-compact", category: .guns, name: "Ironvale Compact", detail: "A Ironvale Compact model in the civilian catalog.", minimumAge: 21, terms: .cash(price: EconomyPolicy.assetQuote("gun-ironvale-compact.price")), firearm: .init(market: .legal, rarity: .common, heat: 0)),
+        .init(id: "gun-ironvale-micro", category: .guns, name: "Ironvale Micro", detail: "A Ironvale Micro model in the civilian catalog.", minimumAge: 21, terms: .cash(price: EconomyPolicy.assetQuote("gun-ironvale-micro.price")), firearm: .init(market: .legal, rarity: .common, heat: 0)),
+        .init(id: "gun-kestrel-k15", category: .guns, name: "Kestrel K-15", detail: "A Kestrel K-15 model in the civilian catalog.", minimumAge: 21, terms: .cash(price: EconomyPolicy.assetQuote("gun-kestrel-k15.price")), firearm: .init(market: .legal, rarity: .common, heat: 0)),
+        .init(id: "gun-veylan-v47", category: .guns, name: "Veylan V-47", detail: "A Veylan V-47 model in the civilian catalog.", minimumAge: 21, terms: .cash(price: EconomyPolicy.assetQuote("gun-veylan-v47.price")), firearm: .init(market: .legal, rarity: .uncommon, heat: 0)),
+        .init(id: "gun-kestrel-k9", category: .guns, name: "Kestrel K-9", detail: "A Kestrel K-9 model in the civilian catalog.", minimumAge: 21, terms: .cash(price: EconomyPolicy.assetQuote("gun-kestrel-k9.price")), firearm: .init(market: .legal, rarity: .common, heat: 0)),
+        .init(id: "gun-calder-c38", category: .guns, name: "Calder C-38", detail: "A Calder C-38 model in the civilian catalog.", minimumAge: 21, terms: .cash(price: EconomyPolicy.assetQuote("gun-calder-c38.price")), firearm: .init(market: .legal, rarity: .common, heat: 0)),
+        .init(id: "gun-ashford-classic", category: .guns, name: "Ashford Classic", detail: "A Ashford Classic model in the civilian catalog.", minimumAge: 21, terms: .cash(price: EconomyPolicy.assetQuote("gun-ashford-classic.price")), firearm: .init(market: .legal, rarity: .uncommon, heat: 0)),
+        .init(id: "gun-calder-field", category: .guns, name: "Calder Field", detail: "A Calder Field model in the civilian catalog.", minimumAge: 21, terms: .cash(price: EconomyPolicy.assetQuote("gun-calder-field.price")), firearm: .init(market: .legal, rarity: .uncommon, heat: 0)),
+        .init(id: "gun-ashford-frontier", category: .guns, name: "Ashford Frontier", detail: "A Ashford Frontier model in the civilian catalog.", minimumAge: 21, terms: .cash(price: EconomyPolicy.assetQuote("gun-ashford-frontier.price")), firearm: .init(market: .legal, rarity: .uncommon, heat: 0)),
+        .init(id: "gun-calder-heritage-ii", category: .guns, name: "Calder Heritage II", detail: "A Calder Heritage II model in the civilian catalog.", minimumAge: 21, terms: .cash(price: EconomyPolicy.assetQuote("gun-calder-heritage-ii.price")), firearm: .init(market: .legal, rarity: .rare, heat: 0)),
+        .init(id: "gun-veylan-v17", category: .guns, name: "Veylan V-17", detail: "A standard Veylan model with a distinct catalog identity.", minimumAge: 21, terms: .cash(price: EconomyPolicy.assetQuote("gun-veylan-v17.price")), firearm: .init(market: .legal, rarity: .common, heat: 0)),
+        .init(id: "gun-veylan-v19", category: .guns, name: "Veylan V-19", detail: "A second Veylan model in the civilian catalog.", minimumAge: 21, terms: .cash(price: EconomyPolicy.assetQuote("gun-veylan-v19.price")), firearm: .init(market: .legal, rarity: .common, heat: 0)),
         .init(id: "gun-sporting-handgun", category: .guns, name: "Sporting handgun", detail: "A common lawful firearm requiring secure storage.", minimumAge: 21, terms: .cash(price: EconomyPolicy.assetQuote("gun-sporting-handgun.price")), firearm: .init(market: .legal, rarity: .common, heat: 0)),
         .init(id: "gun-hunting-rifle", category: .guns, name: "Hunting rifle", detail: "A common lawful sporting rifle kept secured.", minimumAge: 21, terms: .cash(price: EconomyPolicy.assetQuote("gun-hunting-rifle.price")), firearm: .init(market: .legal, rarity: .common, heat: 0)),
         .init(id: "gun-sporting-shotgun", category: .guns, name: "Sporting shotgun", detail: "A less-common lawful sporting purchase.", minimumAge: 21, terms: .cash(price: EconomyPolicy.assetQuote("gun-sporting-shotgun.price")), firearm: .init(market: .legal, rarity: .uncommon, heat: 0)),
@@ -884,6 +900,16 @@ struct OwnedAsset: Codable, Equatable, Identifiable {
 }
 
 struct OwnedProperty: Codable, Equatable, Identifiable {
+    /// A missing market means local. A remote property from an unlocated legacy life has no city ID.
+    struct RemoteMarket: Codable, Equatable {
+        let city: CityID?
+    }
+    var remoteMarket: RemoteMarket?
+    var locationLabel: String {
+        guard let remoteMarket else { return use.title }
+        return "\(use.title) · \(remoteMarket.city?.summary ?? "Former home area")"
+    }
+
     let id: UInt64
     let listingID: String
     let name: String
@@ -902,7 +928,12 @@ struct OwnedProperty: Codable, Equatable, Identifiable {
     var marketAdjustment = 0
     var condition = 90
     var lastRepairAge: Int? = nil
+    var lastRepairDeferredAge: Int? = nil
     var lastRentStrategyAge: Int? = nil
+    var lastMortgagePaydownAge: Int? = nil
+    var lastTenantInspectionAge: Int? = nil
+    var lastHouseEventAge: Int? = nil
+    var lastFlauntAge: Int? = nil
     var rental: RentalPropertyState? = nil
 
     init(
@@ -922,6 +953,10 @@ struct OwnedProperty: Codable, Equatable, Identifiable {
         condition: Int = 90,
         lastRepairAge: Int? = nil,
         lastRentStrategyAge: Int? = nil,
+        lastMortgagePaydownAge: Int? = nil,
+        lastTenantInspectionAge: Int? = nil,
+        lastHouseEventAge: Int? = nil,
+        lastFlauntAge: Int? = nil,
         rental: RentalPropertyState? = nil
     ) {
         self.id = id
@@ -941,6 +976,10 @@ struct OwnedProperty: Codable, Equatable, Identifiable {
         self.condition = condition
         self.lastRepairAge = lastRepairAge
         self.lastRentStrategyAge = lastRentStrategyAge
+        self.lastMortgagePaydownAge = lastMortgagePaydownAge
+        self.lastTenantInspectionAge = lastTenantInspectionAge
+        self.lastHouseEventAge = lastHouseEventAge
+        self.lastFlauntAge = lastFlauntAge
         self.rental = rental
     }
 
@@ -994,8 +1033,9 @@ struct PropertyExitRecord: Codable, Equatable, Identifiable {
 extension OwnedProperty {
     enum CodingKeys: String, CodingKey {
         case id, listingID, name, purchaseAge, purchasePrice, mortgageBalance, annualCost
-        case delinquentYears, isPrimaryResidence, use, propertyType, propertyTier, amenities
-        case marketAdjustment, condition, lastRepairAge, lastRentStrategyAge, rental
+        case delinquentYears, isPrimaryResidence, use, propertyType, propertyTier, amenities, remoteMarket
+        case marketAdjustment, condition, lastRepairAge, lastRepairDeferredAge, lastRentStrategyAge, lastMortgagePaydownAge
+        case lastTenantInspectionAge, lastHouseEventAge, lastFlauntAge, rental
         case mortgageMonthlyPayment, mortgageMonthsRemaining, operatingArrears
     }
 
@@ -1013,6 +1053,7 @@ extension OwnedProperty {
         annualCost = try c.decode(Int.self, forKey: .annualCost)
         delinquentYears = try c.decode(Int.self, forKey: .delinquentYears)
         let legacyPrimary = try c.decodeIfPresent(Bool.self, forKey: .isPrimaryResidence) ?? false
+        remoteMarket = try c.decodeIfPresent(RemoteMarket.self, forKey: .remoteMarket)
         use = try c.decodeIfPresent(PropertyUseState.self, forKey: .use)
             ?? (legacyPrimary ? .primaryResidence : .vacant)
         propertyType = try c.decodeIfPresent(PropertyType.self, forKey: .propertyType)
@@ -1021,7 +1062,12 @@ extension OwnedProperty {
         marketAdjustment = try c.decodeIfPresent(Int.self, forKey: .marketAdjustment) ?? 0
         condition = try c.decodeIfPresent(Int.self, forKey: .condition) ?? 90
         lastRepairAge = try c.decodeIfPresent(Int.self, forKey: .lastRepairAge)
+        lastRepairDeferredAge = try c.decodeIfPresent(Int.self, forKey: .lastRepairDeferredAge)
         lastRentStrategyAge = try c.decodeIfPresent(Int.self, forKey: .lastRentStrategyAge)
+        lastMortgagePaydownAge = try c.decodeIfPresent(Int.self, forKey: .lastMortgagePaydownAge)
+        lastTenantInspectionAge = try c.decodeIfPresent(Int.self, forKey: .lastTenantInspectionAge)
+        lastHouseEventAge = try c.decodeIfPresent(Int.self, forKey: .lastHouseEventAge)
+        lastFlauntAge = try c.decodeIfPresent(Int.self, forKey: .lastFlauntAge)
         rental = try c.decodeIfPresent(RentalPropertyState.self, forKey: .rental)
     }
 
@@ -1039,13 +1085,19 @@ extension OwnedProperty {
         try c.encode(annualCost, forKey: .annualCost)
         try c.encode(delinquentYears, forKey: .delinquentYears)
         try c.encode(use, forKey: .use)
+        try c.encodeIfPresent(remoteMarket, forKey: .remoteMarket)
         try c.encodeIfPresent(propertyType, forKey: .propertyType)
         try c.encodeIfPresent(propertyTier, forKey: .propertyTier)
         try c.encode(amenities, forKey: .amenities)
         try c.encode(marketAdjustment, forKey: .marketAdjustment)
         try c.encode(condition, forKey: .condition)
         try c.encodeIfPresent(lastRepairAge, forKey: .lastRepairAge)
+        try c.encodeIfPresent(lastRepairDeferredAge, forKey: .lastRepairDeferredAge)
         try c.encodeIfPresent(lastRentStrategyAge, forKey: .lastRentStrategyAge)
+        try c.encodeIfPresent(lastMortgagePaydownAge, forKey: .lastMortgagePaydownAge)
+        try c.encodeIfPresent(lastTenantInspectionAge, forKey: .lastTenantInspectionAge)
+        try c.encodeIfPresent(lastHouseEventAge, forKey: .lastHouseEventAge)
+        try c.encodeIfPresent(lastFlauntAge, forKey: .lastFlauntAge)
         try c.encodeIfPresent(rental, forKey: .rental)
     }
 }
@@ -1165,6 +1217,7 @@ struct AssetState: Codable, Equatable {
             copy.delinquentYears = max(0, copy.delinquentYears)
             copy.condition = max(0, min(100, copy.condition))
             copy.marketAdjustment = max(-copy.purchasePrice / 4, min(copy.purchasePrice / 2, copy.marketAdjustment))
+            if copy.remoteMarket != nil && copy.isPrimaryResidence { copy.isPrimaryResidence = false }
             if copy.use == .primaryResidence {
                 copy.rental = nil
             } else if copy.use == .rental, copy.rental == nil {
@@ -1232,7 +1285,7 @@ struct AssetState: Codable, Equatable {
             .filter(\.isPrimaryResidence)
             .sorted { ($0.purchaseAge, $0.id) < ($1.purchaseAge, $1.id) }
             .first?.id
-            ?? properties.filter { $0.use == .vacant }
+            ?? properties.filter { $0.use == .vacant && $0.remoteMarket == nil }
                 .sorted { ($0.purchaseAge, $0.id) < ($1.purchaseAge, $1.id) }
                 .first?.id
         for index in properties.indices where properties[index].isPrimaryResidence {
@@ -1325,13 +1378,33 @@ struct AssetFinancialSnapshot: Equatable {
     )
 }
 
+struct AssetPortfolioSummary: Equatable {
+    let equity: Int
+    let liquidationValue: Int
+    let annualMortgagePayments: Int
+    let annualPropertyCosts: Int
+    let annualVehicleUpkeep: Int
+    let projectedGrossRent: Int
+    let vacantRentals: Int
+    let delinquentProperties: Int
+
+    var annualCommitments: Int { annualMortgagePayments + annualPropertyCosts + annualVehicleUpkeep }
+}
+
+struct PropertyCashFlow: Equatable {
+    let grossRent: Int
+    let mortgagePayments: Int
+    let operatingCosts: Int
+    var netBeforeTax: Int { grossRent - mortgagePayments - operatingCosts }
+}
+
 enum PropertyEventAction: String, Codable {
     case offerPaymentPlan, formalNotice, repairNow, deferRepair
     case renewLease, raiseRent, absorbDamage, retainDeposit, lowerRent, holdRent
 }
 
 enum VehicleEventAction: String, Codable {
-    case repair, deferRepair, sell, keepSettlement, replace
+    case repair, routineService, deferRepair, sell, keepSettlement, replace
 }
 
 struct VehicleEventEffect: Codable, Equatable {
@@ -1360,7 +1433,79 @@ struct AssetYearOutcome: Equatable {
     var consequences: [DomainConsequence] = []
 }
 
+/// A read-only estimate of the cash commitment for a purchase.
+struct AssetPurchasePreview: Equatable {
+    let cashDue: Int
+    let cashAfter: Int
+    let mortgageBalance: Int
+    let annualMortgagePayments: Int
+    let estimatedAnnualPropertyCosts: Int
+    let estimatedFirstYearDepreciation: Int?
+    var estimatedAnnualVehicleUpkeep: Int = 0
+}
+
 enum AssetSystem {
+    static func relocateHousehold(from origin: CityID?, to destination: CityID, assets: inout AssetState) {
+        guard !assets.properties.isEmpty else { return }
+        for index in assets.properties.indices {
+            if let remote = assets.properties[index].remoteMarket {
+                if remote.city == destination { assets.properties[index].remoteMarket = nil }
+            } else {
+                assets.properties[index].remoteMarket = .init(city: origin)
+                if assets.properties[index].isPrimaryResidence { assets.properties[index].isPrimaryResidence = false }
+            }
+        }
+        // Only a vacant local home can replace rent. Existing leases and loans continue.
+        assets.normalize()
+    }
+
+    static func repairAttentionCount(assets: AssetState) -> Int {
+        assets.properties.count { $0.condition < 50 } + assets.movableAssets.count {
+            guard let vehicle = $0.vehicle else { return false }
+            return vehicle.repairState != .healthy
+        }
+    }
+
+    /// Always start from the base listing. Only new real estate purchases use today's local index.
+    static func purchaseTerms(for listing: AssetListing, state: LifeState) -> AssetPurchaseTerms {
+        guard case .mortgage(let base, _, _, let level) = listing.terms else { return listing.terms }
+        let factor = state.world.residence?.economy?.homes ?? 100
+        let value = EconomyPolicy.rate(base, factor * 100)
+        let condition = initialCondition(for: listing.property?.tier ?? .standard)
+        let initialValue = value * PropertyConditionBand.band(for: condition).valuePercent / 100
+        let world = WorldSystem.modifiers(for: state.world)
+        let operating = EconomyPolicy.scaled(EconomyPolicy.rate(initialValue, 250), world.housingCostMultiplier)
+        return .mortgage(value: value, downPayment: EconomyPolicy.rate(value, 2_000),
+                         annualCost: operating, minimumCareerLevel: level)
+    }
+
+    static func purchasePreview(for listing: AssetListing, state: LifeState) -> AssetPurchasePreview? {
+        guard listing.category != .guns else { return nil }
+        let terms = purchaseTerms(for: listing, state: state)
+        let cashDue = terms.committedCash
+        switch terms {
+        case .cash(let price):
+            let depreciation = listing.vehicle.map {
+                price - max(AssetSystem.residualRate(for: $0.kind) * price / 100,
+                            price * (100 - AssetSystem.depreciationRate(for: $0.kind, age: 1)) / 100)
+            }
+            return AssetPurchasePreview(cashDue: cashDue, cashAfter: state.cash - cashDue,
+                                        mortgageBalance: 0, annualMortgagePayments: 0,
+                                        estimatedAnnualPropertyCosts: 0,
+                                        estimatedFirstYearDepreciation: depreciation,
+                                        estimatedAnnualVehicleUpkeep: listing.vehicle.map {
+                                            vehicleUpkeep(purchasePrice: price, kind: $0.kind, world: WorldSystem.modifiers(for: state.world))
+                                        } ?? 0)
+        case .mortgage(let value, let downPayment, let costs, _):
+            let balance = value - downPayment
+            return AssetPurchasePreview(cashDue: cashDue, cashAfter: state.cash - cashDue,
+                                        mortgageBalance: balance,
+                                        annualMortgagePayments: EconomyPolicy.monthlyMortgage(balance) * 12,
+                                        estimatedAnnualPropertyCosts: costs,
+                                        estimatedFirstYearDepreciation: nil)
+        }
+    }
+
     private static let realEstateSeedSalt: UInt64 = 0x5245_414C_4553_5441
     private static let vehicleSeedSalt: UInt64 = 0x5645_4849_434C_4553
     private static let lossSeedSalt: UInt64 = 0x4C4F_5353_524E_4753
@@ -1378,7 +1523,8 @@ enum AssetSystem {
         if state.isGameOver { return .locked("This life has ended") }
         if state.finance.economy.workoutYearsRemaining > 0 { return .locked("Debt workout pauses purchases") }
         if state.character.age < listing.minimumAge { return .locked("Available at age \(listing.minimumAge)") }
-        if state.cash < listing.terms.committedCash { return .locked("Requires $\(listing.terms.committedCash)") }
+        let terms = purchaseTerms(for: listing, state: state)
+        if state.cash < terms.committedCash { return .locked("Requires $\(terms.committedCash)") }
         if let firearm = listing.firearm {
             if firearm.market == .legal, state.legal.isFelon {
                 return .locked("Felony record blocks legal purchase")
@@ -1394,11 +1540,11 @@ enum AssetSystem {
             let article = minimumLevel == .established ? "an" : "a"
             return .locked("Requires \(article) \(minimumLevel.rawValue) career")
         }
-        if case .mortgage(_, _, _, let minimumLevel) = listing.terms,
+        if case .mortgage(_, _, _, let minimumLevel) = terms,
            !career(state.career.level, meets: minimumLevel) {
             return .locked(minimumLevel == .entry ? "Requires employment" : "Requires a \(minimumLevel.rawValue) career")
         }
-        if case .mortgage(let value, let downPayment, let annualCost, _) = listing.terms,
+        if case .mortgage(let value, let downPayment, let annualCost, _) = terms,
            !canCarrySecondaryMortgage(mortgageBalance: value - downPayment, annualCost: annualCost, state: state) {
             return .locked("Income cannot support another mortgage")
         }
@@ -1409,7 +1555,8 @@ enum AssetSystem {
         guard let listing = AssetCatalog.listing(for: listingID), availability(for: listing, state: state) == .available else { return nil }
         let ownershipID = state.assets.claimSequence()
         let cashDelta: Int
-        switch listing.terms {
+        let terms = purchaseTerms(for: listing, state: state)
+        switch terms {
         case .cash(let price):
             _ = FinanceSystem.transact(.init(amount: -price, purpose: .optionalPurchase), state: &state)
             if listing.vehicle != nil, state.assets.vehicleReplacementBudget > 0 {
@@ -1464,7 +1611,7 @@ enum AssetSystem {
             listingID: listing.id,
             ownershipID: ownershipID,
             headline: "You Bought \(listing.name)",
-            detail: purchaseDetail(for: listing),
+            detail: purchaseDetail(for: listing, terms: terms),
             cashDelta: cashDelta,
             legalHeatDelta: listing.firearm?.heat ?? 0
         )
@@ -1755,6 +1902,147 @@ enum AssetSystem {
         }
     }
 
+    static func mortgagePaydownAmount(for property: OwnedProperty) -> Int {
+        min(property.mortgageBalance, max(5_000, property.mortgageBalance / 10))
+    }
+
+    static func mortgagePaydownAvailability(propertyID: UInt64, state: LifeState) -> Availability {
+        guard let property = state.assets.properties.first(where: { $0.id == propertyID }) else {
+            return .locked("Requires an owned property")
+        }
+        guard property.mortgageBalance > 0 else { return .locked("Mortgage is paid off") }
+        guard property.delinquentYears < 2 else { return .locked("Resolve mortgage delinquency first") }
+        guard property.lastMortgagePaydownAge != state.character.age else { return .locked("Already paid extra principal this year") }
+        let amount = mortgagePaydownAmount(for: property)
+        guard state.cash >= amount else { return .locked("Requires $\(amount) available cash") }
+        return .available
+    }
+
+    static func payDownMortgage(propertyID: UInt64, state: inout LifeState) -> AssetTransaction? {
+        guard mortgagePaydownAvailability(propertyID: propertyID, state: state) == .available,
+              let index = state.assets.properties.firstIndex(where: { $0.id == propertyID }) else { return nil }
+        let amount = mortgagePaydownAmount(for: state.assets.properties[index])
+        let receipt = FinanceSystem.transact(.init(amount: -amount, purpose: .optionalPurchase), state: &state)
+        guard receipt.accepted else { return nil }
+        let property = state.assets.properties[index]
+        state.assets.properties[index].lastMortgagePaydownAge = state.character.age
+        state.assets.properties[index].mortgageBalance -= amount
+        state.assets.properties[index].mortgageMonthsRemaining = property.mortgageBalance == amount
+            ? 0
+            : max(1, property.mortgageMonthsRemaining)
+        state.assets.properties[index].mortgageMonthlyPayment = EconomyPolicy.monthlyMortgage(
+            state.assets.properties[index].mortgageBalance,
+            months: state.assets.properties[index].mortgageMonthsRemaining
+        )
+        let updated = state.assets.properties[index]
+        return AssetTransaction(
+            kind: .management,
+            category: .houses,
+            listingID: "mortgage-paydown:\(updated.listingID)",
+            ownershipID: updated.id,
+            headline: "You Paid Down \(updated.name)",
+            detail: "$\(amount) went directly to principal. The balance is now $\(updated.mortgageBalance), with scheduled payments recalculated.",
+            cashDelta: -amount
+        )
+    }
+
+    static func tenantInspectionAvailability(propertyID: UInt64, state: LifeState) -> Availability {
+        guard let property = state.assets.properties.first(where: { $0.id == propertyID }) else {
+            return .locked("Requires an owned property")
+        }
+        guard property.use == .rental, property.rental?.tenant != nil else {
+            return .locked("Requires an active tenant")
+        }
+        guard property.lastTenantInspectionAge != state.character.age else { return .locked("Already inspected this year") }
+        return .available
+    }
+
+    static func inspectTenant(propertyID: UInt64, state: inout LifeState) -> AssetTransaction? {
+        guard tenantInspectionAvailability(propertyID: propertyID, state: state) == .available,
+              let index = state.assets.properties.firstIndex(where: { $0.id == propertyID }),
+              let tenant = state.assets.properties[index].rental?.tenant else { return nil }
+        state.assets.properties[index].lastTenantInspectionAge = state.character.age
+        let property = state.assets.properties[index]
+        let care = tenant.care >= 70 ? "The home is being kept in good condition" : "The home is showing signs of deferred care"
+        let reliability = tenant.reliability >= 70 ? "payments have been dependable" : "payment reliability has been uneven"
+        return AssetTransaction(
+            kind: .management,
+            category: .houses,
+            listingID: "tenant-inspection:\(property.listingID)",
+            ownershipID: property.id,
+            headline: "You Checked On The Tenant",
+            detail: "At \(property.name), \(tenant.name)'s \(care.lowercased()); \(reliability). Property condition is \(property.condition)%.",
+            cashDelta: 0
+        )
+    }
+
+    static func houseEventCost(for property: OwnedProperty) -> Int {
+        min(25_000, max(1_500, EconomyPolicy.rate(property.currentValue, 100)))
+    }
+
+    static func flauntWealthCost(for property: OwnedProperty) -> Int {
+        min(10_000, max(500, EconomyPolicy.rate(property.currentValue, 25)))
+    }
+
+    static func houseEventAvailability(propertyID: UInt64, state: LifeState) -> Availability {
+        guard let property = state.assets.properties.first(where: { $0.id == propertyID }) else {
+            return .locked("Requires an owned property")
+        }
+        guard property.use != .rental else { return .locked("A rented home is not available for events") }
+        guard property.lastHouseEventAge != state.character.age else { return .locked("Already hosted this year") }
+        let cost = houseEventCost(for: property)
+        guard state.cash >= cost else { return .locked("Requires $\(cost) available cash") }
+        return .available
+    }
+
+    static func hostHouseEvent(propertyID: UInt64, state: inout LifeState) -> AssetTransaction? {
+        guard houseEventAvailability(propertyID: propertyID, state: state) == .available,
+              let index = state.assets.properties.firstIndex(where: { $0.id == propertyID }) else { return nil }
+        let cost = houseEventCost(for: state.assets.properties[index])
+        let receipt = FinanceSystem.transact(.init(amount: -cost, purpose: .optionalPurchase), state: &state)
+        guard receipt.accepted else { return nil }
+        state.assets.properties[index].lastHouseEventAge = state.character.age
+        let property = state.assets.properties[index]
+        return AssetTransaction(
+            kind: .management,
+            category: .houses,
+            listingID: "house-event:\(property.listingID)",
+            ownershipID: property.id,
+            headline: "People Filled \(property.name)",
+            detail: "You spent $\(cost) making room for people. The house felt lived in, and the gathering left a good impression.",
+            cashDelta: -cost
+        )
+    }
+
+    static func flauntWealthAvailability(propertyID: UInt64, state: LifeState) -> Availability {
+        guard let property = state.assets.properties.first(where: { $0.id == propertyID }) else {
+            return .locked("Requires an owned property")
+        }
+        guard property.lastFlauntAge != state.character.age else { return .locked("Already made a display this year") }
+        let cost = flauntWealthCost(for: property)
+        guard state.cash >= cost else { return .locked("Requires $\(cost) available cash") }
+        return .available
+    }
+
+    static func flauntWealth(propertyID: UInt64, state: inout LifeState) -> AssetTransaction? {
+        guard flauntWealthAvailability(propertyID: propertyID, state: state) == .available,
+              let index = state.assets.properties.firstIndex(where: { $0.id == propertyID }) else { return nil }
+        let cost = flauntWealthCost(for: state.assets.properties[index])
+        let receipt = FinanceSystem.transact(.init(amount: -cost, purpose: .optionalPurchase), state: &state)
+        guard receipt.accepted else { return nil }
+        state.assets.properties[index].lastFlauntAge = state.character.age
+        let property = state.assets.properties[index]
+        return AssetTransaction(
+            kind: .management,
+            category: .houses,
+            listingID: "flaunt-property:\(property.listingID)",
+            ownershipID: property.id,
+            headline: "You Made The House A Statement",
+            detail: "You spent $\(cost) showing people the life you built around \(property.name). Attention came with the display.",
+            cashDelta: -cost
+        )
+    }
+
     static func repairAvailability(
         _ kind: PropertyRepairKind,
         propertyID: UInt64,
@@ -1785,6 +2073,7 @@ enum AssetSystem {
             state.assets.properties[index].condition + kind.conditionGain
         )
         state.assets.properties[index].lastRepairAge = state.character.age
+        state.assets.properties[index].lastRepairDeferredAge = nil
         let property = state.assets.properties[index]
         if state.cash < 0 { state.finance.consumerDebt = EconomyPolicy.checkedAdd(state.finance.consumerDebt, -state.cash); state.cash = 0 }
         return AssetTransaction(
@@ -1850,12 +2139,60 @@ enum AssetSystem {
         )
     }
 
+    static func vehicleUpkeep(purchasePrice: Int, kind: VehicleKind, world: WorldModifierSnapshot) -> Int {
+        EconomyPolicy.scaled(EconomyPolicy.rate(max(0, purchasePrice), EconomyPolicy.vehicleUpkeepRate(for: kind)),
+                             world.livingCostMultiplier)
+    }
+
+    static func vehicleUpkeep(assets: AssetState, world: WorldModifierSnapshot) -> Int {
+        assets.movableAssets.reduce(0) { total, owned in
+            guard let vehicle = owned.vehicle, vehicle.repairState != .totaled else { return total }
+            return total + vehicleUpkeep(purchasePrice: owned.purchasePrice, kind: vehicle.kind, world: world)
+        }
+    }
+
+    static func propertyCashFlow(_ property: OwnedProperty, world: WorldModifierSnapshot) -> PropertyCashFlow {
+        let monthly = property.mortgageMonthlyPayment > 0
+            ? property.mortgageMonthlyPayment
+            : EconomyPolicy.monthlyMortgage(property.mortgageBalance, months: property.mortgageMonthsRemaining)
+        let rent = property.use == .rental && property.rental?.tenant != nil ? property.expectedMarketRent : 0
+        return PropertyCashFlow(grossRent: rent,
+                                mortgagePayments: property.mortgageBalance > 0 ? monthly * min(12, max(1, property.mortgageMonthsRemaining)) : 0,
+                                operatingCosts: EconomyPolicy.scaled(property.totalAnnualCost, world.housingCostMultiplier))
+    }
+
+    static func portfolioSummary(assets: AssetState, world: WorldModifierSnapshot) -> AssetPortfolioSummary {
+        let mortgagePayments = assets.properties.reduce(0) { total, property in
+            let monthly = property.mortgageMonthlyPayment > 0
+                ? property.mortgageMonthlyPayment
+                : EconomyPolicy.monthlyMortgage(property.mortgageBalance, months: property.mortgageMonthsRemaining)
+            return total + (property.mortgageBalance > 0 ? monthly * 12 : 0)
+        }
+        let propertyCosts = assets.properties.reduce(0) {
+            $0 + EconomyPolicy.scaled($1.totalAnnualCost, world.housingCostMultiplier)
+        }
+        let rent = assets.properties.reduce(0) { total, property in
+            guard property.use == .rental, let rental = property.rental, rental.tenant != nil else { return total }
+            return total + property.expectedMarketRent
+        }
+        return AssetPortfolioSummary(
+            equity: assets.totalValue,
+            liquidationValue: assets.currentResaleValue,
+            annualMortgagePayments: mortgagePayments,
+            annualPropertyCosts: propertyCosts,
+            annualVehicleUpkeep: vehicleUpkeep(assets: assets, world: world),
+            projectedGrossRent: rent,
+            vacantRentals: assets.vacantRentalCount,
+            delinquentProperties: assets.properties.count { $0.delinquentYears >= 2 }
+        )
+    }
+
     static func financialSnapshot(assets: AssetState, world: WorldModifierSnapshot) -> AssetFinancialSnapshot {
         let propertyCosts = assets.properties.reduce(0) {
             $0 + Int((Double($1.totalAnnualCost) * world.housingCostMultiplier).rounded())
         }
         let householdRent = assets.primaryProperty == nil
-            ? Int((Double(EconomyPolicy.rent) * world.housingCostMultiplier).rounded())
+            ? EconomyCalculator.annualRent(world: world)
             : 0
         return AssetFinancialSnapshot(
             annualPropertyCosts: propertyCosts + householdRent,
@@ -1873,6 +2210,8 @@ enum AssetSystem {
         world: WorldModifierSnapshot,
         age: Int
     ) -> PropertyYearPreparation {
+        let trace = SimulationTrace.begin("Asset Preparation")
+        defer { SimulationTrace.end("Asset Preparation", trace) }
         var outcome = AssetYearOutcome()
         var collectedRent = 0
         var eventCandidates: [(String, UInt64)] = []
@@ -1913,10 +2252,29 @@ enum AssetSystem {
                 vehicle.currentValue = max(residualRate(for: vehicle.kind) * owned.purchasePrice / 100, vehicle.currentValue * (100 - rate) / 100)
             }
             vehicle.condition = max(0, vehicle.condition - conditionLoss(for: vehicle.kind))
+            if vehicle.repairState == .needsRepair {
+                vehicle.condition = max(0, vehicle.condition - 3)
+            }
+
+            if vehicle.repairState != .healthy,
+               age - (vehicle.lastRepairDecisionAge ?? (age - 2)) >= 2 {
+                if vehicle.repairState == .needsRepair, vehicle.condition <= 22,
+                   assets.vehicleRandom.next(in: 1...100) <= 35 {
+                    vehicle.repairState = .totaled
+                    vehicle.lastRepairDecisionAge = age
+                    vehicleEventCandidates.append(("vehicle-total-loss", owned.id))
+                } else {
+                    vehicleEventCandidates.append((
+                        vehicle.repairState == .totaled ? "vehicle-total-loss-reminder" : "vehicle-breakdown-reminder",
+                        owned.id
+                    ))
+                }
+            }
 
             if vehicle.repairState == .healthy,
                (vehicleAge >= breakdownAge(for: vehicle.kind) || vehicle.condition < 68),
                assets.vehicleRandom.next(in: 1...100) <= breakdownChance(condition: vehicle.condition, age: vehicleAge) {
+                vehicle.lastRepairDecisionAge = age
                 if vehicle.condition <= 22,
                    assets.vehicleRandom.next(in: 1...100) <= 35 {
                     vehicle.repairState = .totaled
@@ -1999,7 +2357,9 @@ enum AssetSystem {
                 assets.properties[index].rental = rental
             }
             assets.properties[index].condition = max(0, min(100, assets.properties[index].condition))
-            if assets.properties[index].condition < 50 {
+            let property = assets.properties[index]
+            let lastDecision = max(property.lastRepairDeferredAge ?? Int.min / 2, property.lastRepairAge ?? Int.min / 2)
+            if property.condition < 50, age - lastDecision >= 2 {
                 eventCandidates.append(("property-urgent-repair", assets.properties[index].id))
             }
         }
@@ -2271,6 +2631,8 @@ enum AssetSystem {
         receipts: [MortgageReceipt] = [],
         age: Int? = nil
     ) -> AssetYearOutcome {
+        let trace = SimulationTrace.begin("Asset Settlement")
+        defer { SimulationTrace.end("Asset Settlement", trace) }
         var result = AssetYearOutcome()
         var paidPrincipalTotal = 0
         for receipt in receipts {
@@ -2351,8 +2713,10 @@ enum AssetSystem {
         case .repairNow:
             assets.properties[index].condition += PropertyRepairKind.restoration.conditionGain
             assets.properties[index].lastRepairAge = age
+            assets.properties[index].lastRepairDeferredAge = nil
         case .deferRepair:
             assets.properties[index].condition -= 10
+            assets.properties[index].lastRepairDeferredAge = age
             assets.properties[index].rental?.tenant?.reliability -= 5
         case .renewLease:
             assets.properties[index].rental?.tenant?.leaseYearsRemaining = 2
@@ -2363,6 +2727,7 @@ enum AssetSystem {
         case .absorbDamage:
             assets.properties[index].condition += PropertyRepairKind.routine.conditionGain
             assets.properties[index].lastRepairAge = age
+            assets.properties[index].lastRepairDeferredAge = nil
         case .lowerRent:
             assets.properties[index].rental?.strategy = .stable
             assets.properties[index].lastRentStrategyAge = age
@@ -2447,7 +2812,8 @@ enum AssetSystem {
     ) -> LifeEvent? {
         var seen = Set<String>()
         let eligible = candidates.filter { candidate in
-            seen.insert(candidate.0).inserted && !assets.recentPropertyEventIDs.contains(candidate.0)
+            seen.insert(candidate.0).inserted
+                && (candidate.0 == "property-urgent-repair" || !assets.recentPropertyEventIDs.contains(candidate.0))
         }
         guard !eligible.isEmpty else { return nil }
         let candidate = eligible[assets.realEstateRandom.next(in: 0...(eligible.count - 1))]
@@ -2461,7 +2827,8 @@ enum AssetSystem {
     ) -> LifeEvent? {
         var seen = Set<String>()
         let eligible = candidates.filter { candidate in
-            seen.insert(candidate.0).inserted && !assets.recentVehicleEventIDs.contains(candidate.0)
+            seen.insert(candidate.0).inserted
+                && (candidate.0.hasSuffix("-reminder") || !assets.recentVehicleEventIDs.contains(candidate.0))
         }
         guard !eligible.isEmpty else { return nil }
         let candidate = eligible[assets.vehicleRandom.next(in: 0...(eligible.count - 1))]
@@ -2529,7 +2896,7 @@ enum AssetSystem {
                 vehicleEffect: VehicleEventEffect(vehicleID: owned.id, action: $5)
             )
         }
-        if id == "vehicle-total-loss" {
+        if id.hasPrefix("vehicle-total-loss") {
             let settlement = max(1, vehicle.currentValue * 55 / 100)
             return LifeEvent(
                 id: id,
@@ -2544,8 +2911,10 @@ enum AssetSystem {
         }
         return LifeEvent(
             id: id,
-            headline: "Your \(owned.displayName) Breaks Down",
-            detail: "Condition has fallen far enough that the vehicle now needs a decision.",
+            headline: id.hasSuffix("-reminder") ? "Your \(owned.displayName) Still Needs Repairs" : "Your \(owned.displayName) Breaks Down",
+            detail: id.hasSuffix("-reminder")
+                ? "The unresolved repair has lowered condition further. Repair it, keep waiting, or sell."
+                : "Condition has fallen far enough that the vehicle now needs a decision.",
             weight: { _ in 0 },
             choices: [
                 choice(.vehicleRepair, "Repair it", "Pay $\(breakdownCost) and restore reliability.", "The vehicle is back on the road after an expensive repair.", EffectRange(cash: -breakdownCost ... -breakdownCost), .repair),
@@ -2607,8 +2976,8 @@ enum AssetSystem {
         guard let owned = state.assets.movableAssets.first(where: { $0.id == ownershipID }),
               let vehicle = owned.vehicle else { return .locked("Requires an owned vehicle") }
         if vehicle.repairState == .totaled { return .locked("This vehicle was totaled") }
-        if vehicle.lastMaintenanceAge == state.character.age { return .locked("Already serviced this year") }
         if kind == .breakdown, vehicle.repairState != .needsRepair { return .locked("No breakdown requires repair") }
+        if vehicle.lastMaintenanceAge == state.character.age { return .locked("Already serviced this year") }
         if kind == .routine, vehicle.repairState != .healthy {
             return .locked("Breakdown repair is required")
         }
@@ -2632,6 +3001,7 @@ enum AssetSystem {
         _ = FinanceSystem.transact(.init(amount: -cost, purpose: .optionalPurchase), state: &state)
         vehicle.condition = min(100, vehicle.condition + kind.conditionGain)
         vehicle.lastMaintenanceAge = state.character.age
+        vehicle.lastRepairDecisionAge = nil
         vehicle.repairState = .healthy
         state.assets.movableAssets[index].vehicle = vehicle
         state.assets.normalize()
@@ -2649,17 +3019,25 @@ enum AssetSystem {
     static func applyVehicleEventEffect(_ effect: VehicleEventEffect, assets: inout AssetState, age: Int) {
         guard let index = assets.movableAssets.firstIndex(where: { $0.id == effect.vehicleID }) else { return }
         switch effect.action {
+        case .routineService:
+            if var vehicle = assets.movableAssets[index].vehicle {
+                vehicle.condition = min(100, vehicle.condition + VehicleMaintenanceKind.routine.conditionGain)
+                vehicle.lastMaintenanceAge = age
+                assets.movableAssets[index].vehicle = vehicle
+            }
         case .repair:
             if var vehicle = assets.movableAssets[index].vehicle {
                 vehicle.condition = min(100, vehicle.condition + VehicleMaintenanceKind.breakdown.conditionGain)
                 vehicle.repairState = .healthy
                 vehicle.lastMaintenanceAge = age
+                vehicle.lastRepairDecisionAge = nil
                 assets.movableAssets[index].vehicle = vehicle
             }
         case .deferRepair:
             if var vehicle = assets.movableAssets[index].vehicle {
                 vehicle.condition = max(0, vehicle.condition - 10)
                 vehicle.repairState = .needsRepair
+                vehicle.lastRepairDecisionAge = age
                 assets.movableAssets[index].vehicle = vehicle
             }
         case .sell:
@@ -2719,10 +3097,10 @@ enum AssetSystem {
         )
         case "property-urgent-repair": (
             "The Property Cannot Hide The Damage",
-            "Condition has fallen below the point where delay feels neutral.",
+            "\(property.name) has fallen below the point where delay feels neutral.",
             [
                 choice(.accept, "Restore it now", "Pay for major work and recover condition.", "The expensive work protected the building and its value.", effects: EffectRange(cash: -repairCost(.restoration, property: property)...(-repairCost(.restoration, property: property))), action: .repairNow),
-                choice(.decline, "Defer the repair", "Preserve cash and accept deeper damage.", "The problem remained and the tenant noticed.", effects: EffectRange(rep: -2 ... -2), action: .deferRepair)
+                choice(.decline, "Defer the repair", "Preserve cash and accept deeper damage. Review it again after two years.", "The problem remained and the property lost condition.", effects: EffectRange(rep: -2 ... -2), action: .deferRepair)
             ]
         )
         case "property-lease-renewal": (
@@ -2785,14 +3163,14 @@ enum AssetSystem {
         return value ^ (value >> 31)
     }
 
-    private static func purchaseDetail(for listing: AssetListing) -> String {
+    private static func purchaseDetail(for listing: AssetListing, terms: AssetPurchaseTerms) -> String {
         if let firearm = listing.firearm {
             if firearm.market == .illicit {
                 return "You paid $\(listing.terms.committedCash) through the illegal market. Ownership added \(firearm.heat) heat."
             }
             return "You paid $\(listing.terms.committedCash) through the legal market. Secure storage remains required."
         }
-        return switch listing.terms {
+        return switch terms {
         case .cash(let price): "You paid $\(price). Selling it now would return only $\(price * 65 / 100)."
         case .mortgage(let value, let down, let annual, _): "You put down $\(down) on a $\(value) property. Annual mortgage payments are $\(EconomyPolicy.monthlyMortgage(value - down) * 12), plus $\(annual) operating costs."
         }

@@ -62,7 +62,7 @@ enum RelationshipSystem {
 struct SocialReactivitySystem {
     func preview(action: DomainAction, target: PersonReference? = nil, state: LifeState) -> SocialActionResolution {
         let partner: PartnerState? = {
-            if case .some(.cast) = target { return nil }
+            guard target == nil || target == .partner else { return nil }
             return state.partner
         }()
         let core = partner.flatMap { partner in action.personalityBranches.first { !$0.isLearned && $0.matches(partner) } }
@@ -109,10 +109,29 @@ struct SocialReactivitySystem {
         let npcBranch = npc.flatMap { npc in action.npcPersonalityBranches.first { $0.matches(npc) } }
         let effectiveNPCBranch = socialRule == nil ? npcBranch : nil
         let genericRules = [playerRule, socialRule, worldRule, talentRule].compactMap { $0 }
-        let headline = genericRules.first?.headline ?? (core ?? learned)?.headline ?? effectiveNPCBranch?.headline ?? action.name
-        let narratives = partnerBranches.map(\.narrative)
-            + (effectiveNPCBranch.map { [$0.narrative] } ?? [])
-            + genericRules.map(\.narrative)
+        let authoredHeadline = genericRules.first?.headline ?? (core ?? learned)?.headline ?? effectiveNPCBranch?.headline ?? action.name
+        // Independent partner and NPC pathways can both be relevant. Do not
+        // attach a partner-specific headline to a different named contact.
+        let partnerContributes = selectedPartnerRule != nil || !partnerBranches.isEmpty
+        let headline = partnerContributes && npc != nil ? action.name : authoredHeadline
+        let partnerNarratives: [String] = partnerBranches.map { branch in
+            if npc != nil, let partner { return "\(partner.name) (partner): \(branch.narrative)" }
+            return branch.narrative
+        }
+        let npcNarratives: [String] = effectiveNPCBranch.map { branch -> [String] in
+            if partnerContributes, let npc { return ["\(npc.name) (\(npc.role.title.lowercased())): \(branch.narrative)"] }
+            return [branch.narrative]
+        } ?? []
+        let ruleNarratives: [String] = genericRules.map { rule in
+            if npc != nil, rule.id == selectedPartnerRule?.id, let partner {
+                return "\(partner.name) (partner): \(rule.narrative)"
+            }
+            if partnerContributes, rule.id == selectedNPCRule?.id, let npc {
+                return "\(npc.name) (\(npc.role.title.lowercased())): \(rule.narrative)"
+            }
+            return rule.narrative
+        }
+        let narratives = partnerNarratives + npcNarratives + ruleNarratives
         let contexts = partnerBranches.map { $0.requiredFlags.map(\.title).joined(separator: " + ") }
             + (effectiveNPCBranch.map { [$0.requiredFlags.map(\.title).joined(separator: " + ")] } ?? [])
             + genericRules.map { "\($0.channel.title): \($0.cause.isEmpty ? $0.previewHint : $0.cause)" }
@@ -134,8 +153,11 @@ struct SocialReactivitySystem {
             npcEffect: npcEffect,
             npcContext: npc.map { "\($0.name) · \($0.role.title)" },
             npcRapportDelta: (effectiveNPCBranch?.rapportDelta ?? 0) + (selectedNPCRule?.rapportDelta ?? 0)
+                + (target != nil && action.id == .addressJealousy ? 3 : 0)
                 + ((target != nil && (action.id == .reachOut || action.id == .seeFriends)) ? 2 : 0),
-            reactionRules: genericRules
+            reactionRules: genericRules,
+            partnerName: partner?.name,
+            npcReaction: selectedNPCRule?.narrative ?? effectiveNPCBranch?.narrative
         )
     }
 
@@ -186,6 +208,9 @@ struct SocialReactivitySystem {
                 age: state.character.age
             )
             npc.clamp()
+            if resolution.action.id == .addressJealousy {
+                npc.circumstances.removeAll { $0.kind == .jealous }
+            }
             state.npcs.update(npc)
         }
         return deltas

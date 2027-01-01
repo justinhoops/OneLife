@@ -331,7 +331,7 @@ enum PrisonSystem {
             state.prison.retainedPrisonGangAffiliation = false
             state.prison.gangInfluence = 0
             result.bullets.append("The organization disavowed you inside")
-            result.consequences.append(DomainConsequence(source: .legal, target: .identity, kind: .legalTrouble, magnitude: .major, openedAge: state.character.age, yearsRemaining: 2, headline: "Your prison standing collapsed", detail: "The organization no longer recognizes your authority, changing who will protect or answer to you."))
+            result.consequences.append(DomainConsequence(source: .legal, target: .identity, kind: .legalTrouble, magnitude: .major, openedAge: state.character.age, yearsRemaining: 2, headline: "Your prison standing collapsed", detail: "The organization no longer recognizes your authority."))
         }
         let threat = max(2, 18 - state.prison.prisonInfluence / 7 - notoriety / 12 + (state.prison.hasFlippedOnPlayer ? 12 : 0) - (state.prison.protectionYearsRemaining > 0 ? 8 : 0))
         if state.prison.prisonGangMember && state.prison.prisonRandom.next(in: 1...100) <= threat {
@@ -410,13 +410,11 @@ enum PrisonSystem {
         case .contactFamily:
             result.prisonNotorietyDelta = -1
             result.bullets = ["You made a monitored family contact."]
-            result.consequences.append(DomainConsequence(source: .legal, target: .family, kind: .familyConflict, magnitude: .minor, openedAge: state.character.age, yearsRemaining: 1, headline: "A prison call reached home", detail: "Contact helped maintain the connection, but the limits of the facility were still present.") )
         case .conjugalVisit:
             guard state.prison.security?.canReceiveConjugalVisit == true else { return PrisonActionOutcome(bullets: ["This facility does not allow conjugal visits."]) }
             state.prison.mentalStrain = max(0, state.prison.mentalStrain - 10)
             result.healthDelta = 1
             result.bullets = ["A conjugal visit gave the relationship a little room to breathe."]
-            result.consequences.append(DomainConsequence(source: .legal, target: .relationships, kind: .legalTrouble, magnitude: .minor, openedAge: state.character.age, yearsRemaining: 1, headline: "Contact softened the sentence", detail: "A rare private visit helped preserve connection during incarceration.") )
         }
         state.prison.prisonInfluence = min(100, max(0, state.prison.prisonInfluence + result.prisonInfluenceDelta))
         state.prison.prisonNotoriety = min(100, max(0, state.prison.prisonNotoriety + result.prisonNotorietyDelta))

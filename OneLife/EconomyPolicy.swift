@@ -3,9 +3,19 @@ import Foundation
 /// Authored fictional-dollar policy. Rates are basis points; monetary rounding is nearest dollar.
 enum EconomyPolicy {
     static let revision = 1
+    static let incomeAllowance = 16_000
     static let essentials = 10_800
     static let rent = 14_400
     static let discretionary = 2_400
+    /// Annual operating costs, separate from depreciation and optional repairs.
+    static func vehicleUpkeepRate(for kind: VehicleKind) -> Int {
+        switch kind {
+        case .car: 150
+        case .boat: 250
+        case .helicopter: 400
+        case .plane: 350
+        }
+    }
     static let partnerIncome = 24_000
     static let pension = 15_000
     static func dollars(_ old: Int) -> Int { checkedMultiply(old, 100) }
@@ -26,6 +36,7 @@ enum EconomyPolicy {
     }
     static func rate(_ amount: Int, _ basisPoints: Int) -> Int { scaled(amount, Double(basisPoints) / 10_000) }
     static func salary(_ career: CareerState) -> Int {
+        if let politics = career.politics, politics.active { return politics.office.annualSalary }
         guard career.level.isEmployed else { return career.level == .retired ? pension : 0 }
         let trackValues: [Int] = switch career.track {
         case .undecided: [30_000, 42_000, 60_000]
@@ -46,7 +57,7 @@ enum EconomyPolicy {
         return scaled(classAdjusted, 1.0 + Double(career.negotiationLeverage) / 2_000.0)
     }
     static func tax(_ income: Int, payroll: Bool = true) -> Int {
-        let taxable = max(0, income - 16_000)
+        let taxable = max(0, income - incomeAllowance)
         return rate(min(taxable, 20_000), 1_000)
             + rate(min(max(0, taxable - 20_000), 50_000), 2_000)
             + rate(max(0, taxable - 70_000), 3_000)
@@ -71,9 +82,49 @@ enum EconomyPolicy {
     }
 }
 
+struct SideWorkRecord: Codable, Equatable {
+    var commitments = 0
+    var yearsActive = 0
+    var lastAge: Int?
+    var proficiency = 0
+
+    mutating func record(age: Int) {
+        commitments += 1
+        let newYear = lastAge != age
+        if newYear { yearsActive += 1 }
+        proficiency = min(100, max(0, proficiency) + (newYear ? 3 : 1))
+        lastAge = age
+    }
+}
+
+/// Shared time commitment for optional paid work, independent of employment.
+enum IncomeActivitySystem {
+    static let actions: [ActionID] = [.workShift, .sideHustle, .acceptOvertime]
+    static func includes(_ id: ActionID) -> Bool { actions.contains(id) }
+    static func uses(in state: LifeState) -> Int {
+        actions.reduce(0) { $0 + state.actionUseCount(for: $1.rawValue) }
+    }
+    static func status(for id: ActionID, in state: LifeState) -> ActivityCadenceStatus? {
+        guard includes(id) else { return nil }
+        let used = uses(in: state)
+        if used >= 2 || (id == .acceptOvertime && state.usedActionThisAge(id)) { return .enough }
+        return used == 0 ? .fresh : .productive
+    }
+    static func lockReason(for id: ActionID, in state: LifeState) -> String? {
+        guard includes(id) else { return nil }
+        if state.isGameOver || state.pendingEvent != nil { return "Finish the current moment first" }
+        if state.character.age < 18 { return "Available after age 18" }
+        if state.prison.isIncarcerated { return "Outside work is unavailable in prison" }
+        if state.recovery?.kind == .health { return "Stabilize your health first" }
+        if status(for: id, in: state) == .enough { return "Enough extra work for this year — Age Up to refresh" }
+        return DomainActionRegistry.action(for: id).requirements.unmetReason(in: state)
+    }
+}
+
 struct EconomyState: Codable, Equatable {
     var revision = EconomyPolicy.revision
     var budgetAge: Int?
+    var sideWork: SideWorkRecord?
     var earnedExtras = 0
     var extraWithholding = 0
     var shortfallYears = 0
@@ -135,12 +186,15 @@ struct EconomyAnnualDetail: Codable, Equatable {
     var withholdingPaid: Int?
     var essentialPaid: Int?
     var operatingPaid: Int?
+    var vehicleUpkeepDue: Int?
+    var vehicleUpkeepPaid: Int?
     var partnerEarnings = 0
     var support = 0
     var pension = 0
     var rentalIncome = 0
     var taxReconciliation = 0
     var totalTaxes = 0
+    var stateIncomeTax: Int?
     var essentials = 0
     var primaryHousing = 0
     var secondaryHousing = 0
@@ -163,10 +217,33 @@ struct EconomyAnnualResult {
 
 /// Pure calculator shared by previews and actual settlement. Never advances RNG or mutates gameplay.
 enum EconomyCalculator {
+    static func annualRent(world: WorldModifierSnapshot, temporary: Bool = false) -> Int {
+        let base = EconomyPolicy.rate(EconomyPolicy.rent, (world.region?.rent ?? 100) * 100)
+        return EconomyPolicy.scaled(base, world.housingCostMultiplier * (temporary ? 0.6 : 1))
+    }
+
+    static func localSalary(_ career: CareerState, region: RegionalEconomy?) -> Int {
+        let base = EconomyPolicy.salary(career)
+        guard let region, career.level.isEmployed, career.politics?.active != true,
+              career.careerClass == .normal || career.careerClass == .partTime else { return base }
+        return EconomyPolicy.rate(base, region.wagePercent(for: career.track) * 100)
+    }
+
+    static func projectedPay(_ state: LifeState) -> Int {
+        if state.career.level == .retired { return EconomyPolicy.pension }
+        return earnings(state, world: WorldSystem.modifiers(for: state.world))
+    }
+
+    private static func partnerEarnings(_ state: LifeState, world: WorldModifierSnapshot) -> Int {
+        guard state.partner?.stage == .committed || state.partner?.stage == .married else { return 0 }
+        let local = EconomyPolicy.rate(EconomyPolicy.partnerIncome, (world.region?.generalWage ?? 100) * 100)
+        return EconomyPolicy.scaled(local, world.incomeMultiplier)
+    }
+
     static func earnings(_ state: LifeState, world: WorldModifierSnapshot) -> Int {
         guard state.career.level.isEmployed else { return 0 }
         let studying = state.education.college.isEnrolled ? 0.5 : 1.0
-        return EconomyPolicy.scaled(EconomyPolicy.salary(state.career), world.incomeMultiplier * studying)
+        return EconomyPolicy.scaled(localSalary(state.career, region: world.region), world.incomeMultiplier * studying)
     }
     static func essentialCost(_ state: LifeState, world: WorldModifierSnapshot) -> Int {
         guard state.character.age >= 18 else { return 0 }
@@ -178,15 +255,11 @@ enum EconomyCalculator {
         // Recurring household pressure belongs to housing and essentials.
         return EconomyPolicy.scaled(base, world.livingCostMultiplier) + YearContext(state: state, world: world).pressure(on: .finance) * 400
     }
-    static func ownershipCost(_ assets: AssetState) -> Int {
-        // Kept as a compatibility surface for forecasts and older callers.
-        // Vehicles, firearms, jewelry, and other movable assets do not add
-        // recurring ownership bills in the current lifecycle.
-        0
+    static func ownershipCost(_ assets: AssetState, world: WorldModifierSnapshot) -> Int {
+        AssetSystem.vehicleUpkeep(assets: assets, world: world)
     }
     static func grossHousehold(_ state: LifeState, world: WorldModifierSnapshot) -> Int {
-        let partnered = state.partner?.stage == .committed || state.partner?.stage == .married
-        return earnings(state, world: world) + (partnered ? EconomyPolicy.scaled(EconomyPolicy.partnerIncome, world.incomeMultiplier) : 0)
+        return earnings(state, world: world) + partnerEarnings(state, world: world)
             + (state.career.level == .retired ? EconomyPolicy.pension : 0)
     }
     static func debtDue(_ finance: FinanceState) -> Int {
@@ -214,23 +287,29 @@ enum EconomyCalculator {
         var d = EconomyAnnualDetail()
         d.openingCash = state.cash
         guard state.character.age >= 18 else { d.closingCash = state.cash; return .init(finance: finance, detail: d) }
-        let partnered = state.partner?.stage == .committed || state.partner?.stage == .married
         d.earnings = earned
         d.extraEarnings = finance.economy.earnedExtras
         d.withholdingPaid = finance.economy.extraWithholding
-        d.partnerEarnings = partnered ? EconomyPolicy.scaled(EconomyPolicy.partnerIncome, world.incomeMultiplier) : 0
+        d.partnerEarnings = partnerEarnings(state, world: world)
         d.support = state.career.level == .unemployed ? world.unemploymentSupport : 0
         d.pension = state.career.level == .retired ? EconomyPolicy.pension : 0
         d.rentalIncome = rent
         // Additional earnings were already paid; reconcile their tax without paying the wages twice.
         d.totalTaxes = EconomyPolicy.tax(earned + finance.economy.earnedExtras + d.pension + max(0, rent), payroll: false)
             + EconomyPolicy.rate(earned + finance.economy.earnedExtras, 750) + EconomyPolicy.tax(d.partnerEarnings)
+        if let region = world.region {
+            let taxableIncome = earned + finance.economy.earnedExtras + max(0, rent)
+            let localTax = region.incomeTax(on: taxableIncome) + region.incomeTax(on: d.partnerEarnings)
+            d.stateIncomeTax = localTax
+            d.totalTaxes += localTax
+        }
         d.taxReconciliation = d.totalTaxes - finance.economy.extraWithholding
         d.essentials = essentialCost(state, world: world)
         let propertyCosts = state.assets.properties.reduce(0) { $0 + EconomyPolicy.scaled($1.totalAnnualCost, world.housingCostMultiplier) + EconomyPolicy.monthlyMortgage($1.mortgageBalance, months: $1.mortgageMonthsRemaining) * 12 }
-        let householdRent = state.assets.primaryProperty == nil ? EconomyPolicy.scaled(EconomyPolicy.rent, world.housingCostMultiplier * (finance.economy.temporaryHousing ? 0.6 : 1)) : 0
+        let vehicleUpkeep = ownershipCost(state.assets, world: world)
+        let householdRent = state.assets.primaryProperty == nil ? annualRent(world: world, temporary: finance.economy.temporaryHousing) : 0
         let grossReceipts = earned + d.partnerEarnings + d.support + d.pension + rent
-        let essentialShortfall = max(0, d.totalTaxes + d.essentials + householdRent + propertyCosts + debtDue(finance) - grossReceipts)
+        let essentialShortfall = max(0, d.totalTaxes + d.essentials + householdRent + propertyCosts + vehicleUpkeep + debtDue(finance) - grossReceipts)
         finance.retirementBalance = EconomyPolicy.checkedAdd(finance.retirementBalance, EconomyPolicy.rate(finance.retirementBalance, 300))
         if state.career.level == .retired {
             d.retirementDraw = min(finance.retirementBalance, max(EconomyPolicy.rate(finance.retirementBalance, 400), essentialShortfall))
@@ -284,6 +363,10 @@ enum EconomyCalculator {
         }
         if let primary = state.assets.primaryProperty { property(primary) }
         else { d.primaryHousing = min(cash, householdRent); compulsory(householdRent) }
+        d.vehicleUpkeepDue = vehicleUpkeep
+        let upkeepPaid = pay(vehicleUpkeep)
+        d.vehicleUpkeepPaid = upkeepPaid
+        finance.consumerDebt = EconomyPolicy.checkedAdd(finance.consumerDebt, vehicleUpkeep - upkeepPaid)
         func debt(_ opening: Int, rate: Int, paused: Bool = false) -> Int {
             guard !paused else { return opening }
             let interest = EconomyPolicy.rate(opening, rate)
@@ -323,20 +406,26 @@ enum EconomyCalculator {
         d.rentalNet = rent - d.secondaryHousing
         finance.economy.shortfallYears = d.unpaid > 0 ? finance.economy.shortfallYears + 1 : 0
         finance.financialStress = min(100, max(0, finance.financialStress + (d.unpaid > 0 ? 8 : -3) + YearContext(state: state, world: world).pressure(on: .finance)))
-        if finance.economy.temporaryHousing && d.unpaid == 0 && cash >= EconomyPolicy.rent / 4 { finance.economy.temporaryHousing = false }
+        if finance.economy.temporaryHousing && d.unpaid == 0 && cash >= annualRent(world: world) / 4 { finance.economy.temporaryHousing = false }
         finance.economy.earnedExtras = 0; finance.economy.extraWithholding = 0; finance.economy.budgetAge = nil
         return .init(finance: finance, detail: d)
     }
 }
 
 extension FinanceSystem {
+    static func payMovingCosts(_ cost: Int, state: inout LifeState) -> Bool {
+        guard cost > 0, transact(.init(amount: -cost, purpose: .optionalPurchase), state: &state).accepted else { return false }
+        state.finance.economy.temporaryHousing = false
+        return true
+    }
+
     @discardableResult
     static func transact(_ request: FinancialRequest, state: inout LifeState) -> FinancialReceipt {
         defer { observeCash(state: &state) }
         if request.amount >= 0 {
             if request.purpose == .workEarnings {
                 let before = state.cash
-                creditExtra(request.amount, state: &state)
+                creditExtra(request.amount, state: &state, incomeSource: request.incomeSource)
                 return .init(paid: state.cash - before)
             }
             state.cash = EconomyPolicy.checkedAdd(state.cash, request.amount)
@@ -377,11 +466,11 @@ extension FinanceSystem {
     static func observeCash(state: inout LifeState) {
         state.aggregates.peakCash = max(state.aggregates.peakCash, state.cash)
     }
-    static func creditExtra(_ gross: Int, state: inout LifeState) {
-        let withholding = EconomyPolicy.rate(gross, 2_750)
+    static func creditExtra(_ gross: Int, state: inout LifeState, incomeSource: IncomeSource? = nil) {
+        let withholding = EconomyPolicy.rate(gross, 2_750 + (state.world.residence?.economy?.incomeTaxPercent ?? 0) * 100)
         state.finance.economy.earnedExtras += gross
         state.finance.economy.extraWithholding += withholding
-        _ = transact(.init(amount: gross - withholding, purpose: .income), state: &state)
+        _ = transact(.init(amount: gross - withholding, purpose: .income, incomeSource: incomeSource), state: &state)
     }
     static func settleEconomy(state: inout LifeState, world: WorldModifierSnapshot) -> SystemYearDeltas {
         guard state.finance.economy.lastSettlementAge != state.character.age else { return .init() }
@@ -412,7 +501,8 @@ extension FinanceSystem {
         // with pathway-driven upside. Attribute 70% of the normal-class
         // benchmark to salary and the remaining realized pay to the pathway.
         let ordinarySalaryShare = state.career.careerClass == .special || state.career.careerClass == .diamond ? 70 : 100
-        let ordinarySalary = min(d.earnings, EconomyPolicy.checkedMultiply(EconomyPolicy.salary(baseCareer), ordinarySalaryShare) / 100)
+        let ordinarySalary = ordinarySalaryShare == 100 ? d.earnings
+            : min(d.earnings, EconomyPolicy.checkedMultiply(EconomyPolicy.salary(baseCareer), ordinarySalaryShare) / 100)
         state.aggregates.recordIncome(afterAllocatedTax(ordinarySalary), source: .salary)
         let careerPremiumSource: IncomeSource? = switch state.career.careerClass {
         case .normal, .partTime: nil
@@ -458,7 +548,7 @@ extension FinanceSystem {
     static func startWorkout(state: inout LifeState) {
         guard workoutEligible(state) else { return }
         let world = WorldSystem.modifiers(for: state.world)
-        let buffer = (EconomyCalculator.essentialCost(state, world: world) + (state.assets.primaryProperty.map { EconomyPolicy.scaled($0.totalAnnualCost, world.housingCostMultiplier) + EconomyPolicy.monthlyMortgage($0.mortgageBalance, months: $0.mortgageMonthsRemaining) * 12 } ?? EconomyPolicy.scaled(EconomyPolicy.rent, world.housingCostMultiplier * (state.finance.economy.temporaryHousing ? 0.6 : 1)))) / 12
+        let buffer = (EconomyCalculator.essentialCost(state, world: world) + (state.assets.primaryProperty.map { EconomyPolicy.scaled($0.totalAnnualCost, world.housingCostMultiplier) + EconomyPolicy.monthlyMortgage($0.mortgageBalance, months: $0.mortgageMonthsRemaining) * 12 } ?? EconomyCalculator.annualRent(world: world, temporary: state.finance.economy.temporaryHousing))) / 12
         var payment = max(0, state.cash - buffer)
         let first = min(payment, state.finance.consumerDebt); payment -= first
         let second = min(payment, state.finance.medicalDebt)
@@ -518,7 +608,18 @@ enum EconomyMigration {
         assets["properties"] = properties
         var movable = assets["movableAssets"] as? [[String: Any]] ?? []
         for i in movable.indices {
-            movable[i]["purchasePrice"] = times(movable[i]["purchasePrice"], factor: EconomyPolicy.assetFactor(movable[i]["listingID"] as? String ?? ""))
+            let factor = EconomyPolicy.assetFactor(movable[i]["listingID"] as? String ?? "")
+            movable[i]["purchasePrice"] = times(movable[i]["purchasePrice"], factor: factor)
+            // Nested valuations use the old currency too. Preserve depreciation
+            // and appraisal ratios while converting the purchase basis.
+            if var vehicle = movable[i]["vehicle"] as? [String: Any], vehicle["currentValue"] != nil {
+                vehicle["currentValue"] = times(vehicle["currentValue"], factor: factor)
+                movable[i]["vehicle"] = vehicle
+            }
+            if var jewelry = movable[i]["jewelry"] as? [String: Any], jewelry["marketValue"] != nil {
+                jewelry["marketValue"] = times(jewelry["marketValue"], factor: factor)
+                movable[i]["jewelry"] = jewelry
+            }
         }
         assets["movableAssets"] = movable
         assets["lastRentalIncome"] = times(assets["lastRentalIncome"])
@@ -640,6 +741,20 @@ extension EconomyPolicy {
         "gun-sporting-shotgun.price": 1_500,
         "gun-trafficked-collector.price": 3_400,
         "gun-unregistered-handgun.price": 1_200,
+        "gun-veylan-v17.price": 650,
+        "gun-veylan-v19.price": 750,
+        "gun-veylan-v43.price": 900,
+        "gun-ashford-heritage.price": 1_250,
+        "gun-ironvale-compact.price": 850,
+        "gun-ironvale-micro.price": 800,
+        "gun-kestrel-k15.price": 1_100,
+        "gun-veylan-v47.price": 1_250,
+        "gun-kestrel-k9.price": 950,
+        "gun-calder-c38.price": 700,
+        "gun-ashford-classic.price": 1_450,
+        "gun-calder-field.price": 1_500,
+        "gun-ashford-frontier.price": 1_800,
+        "gun-calder-heritage-ii.price": 2_200,
         "helicopter-executive.price": 1_020_000,
         "helicopter-luxury.price": 1_560_000,
         "helicopter-utility.price": 660_000,

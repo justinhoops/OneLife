@@ -5,6 +5,7 @@ enum PersonHandle: Codable, Equatable, Hashable, Comparable {
     case partner
     case npc(String)
     case family(String)
+    case child(String)
     case coworkers
 
     var stableKey: String {
@@ -12,6 +13,7 @@ enum PersonHandle: Codable, Equatable, Hashable, Comparable {
         case .partner: "00-partner"
         case .npc(let id): "10-\(id)"
         case .family(let id): "20-\(id)"
+        case .child(let id): "25-\(id)"
         case .coworkers: "30-coworkers"
         }
     }
@@ -30,7 +32,7 @@ struct PersonView {
 enum ReactionTrigger: Equatable {
     case action(ActionID, target: PersonReference?)
     case eventChoice(String, subject: PersonHandle?)
-    case crime(String, recorded: Bool)
+    case crime(String, familyAware: Bool)
     case gift(PersonHandle, value: Int)
     case yearClose
 }
@@ -48,6 +50,7 @@ struct ActionContext {
             case .partner: target = .partner
             case .cast(let id): target = .npc(id)
             case .family(let id): target = .family(id)
+            case .child(let id): target = .child(id)
             }
         }
         return ActionContext(trigger: trigger, age: state.character.age, sequence: state.historySequence &+ 1, directTarget: target)
@@ -266,8 +269,8 @@ enum ReactionResolver {
             return runAction(action, trigger: trigger, state: &state)
         case .eventChoice(_, let subject): return surface("eventChoice", person: subject, state: &state)
         case .gift(let person, _): return surface("gift", person: person, state: &state)
-        case .crime(_, let recorded):
-            guard recorded, let contact = state.family.contacts.sorted(by: {
+        case .crime(_, let familyAware):
+            guard familyAware, let contact = state.family.contacts.sorted(by: {
                 $0.bond == $1.bond ? $0.id < $1.id : $0.bond > $1.bond
             }).first else { return ReactionPassResult() }
             if let index = state.family.contacts.firstIndex(where: { $0.id == contact.id }) { state.family.contacts[index].bond = max(0, state.family.contacts[index].bond - 2); state.family.clamp() }
@@ -345,6 +348,7 @@ enum ReactionResolver {
         switch handle {
         case .partner: audience = "partner"
         case .family: audience = "family"
+        case .child: audience = "family"
         case .coworkers: audience = "coworker"
         case .npc(let id): audience = state.npcs.member(id: id)?.role == .boss ? "boss" : "coworker"
         }
@@ -398,6 +402,7 @@ enum ReactionResolver {
         case .npc(let id): state.npcs.member(id: id)?.role == .boss ? 0 : 2
         case .partner: 1
         case .family: action == .familyDinner ? 1 : 3
+        case .child: 2
         case .coworkers: 4
         }
     }
@@ -407,6 +412,7 @@ enum ReactionResolver {
         case .partner: guard let p = state.partner else { return nil }; return PersonView(handle: handle, name: p.name, rapport: p.bond - p.resentment, bond: p.bond, personality: p.personality, tags: [])
         case .npc(let id): guard let p = state.npcs.member(id: id) else { return nil }; return PersonView(handle: handle, name: p.name, rapport: p.rapport, bond: p.bond, personality: p.personality, tags: p.stableTags)
         case .family(let id): guard let p = state.family.contacts.first(where: { $0.id == id }) else { return nil }; return PersonView(handle: handle, name: p.name, rapport: p.bond - 45, bond: p.bond, personality: p.personality, tags: [])
+        case .child(let id): guard let p = state.family.children.first(where: { $0.id == id }) else { return nil }; return PersonView(handle: handle, name: p.name, rapport: p.bond - 50, bond: p.bond, personality: .neutral, tags: [])
         case .coworkers: return PersonView(handle: handle, name: "Your coworkers", rapport: state.career.workplace.coworkerStanding - 45, bond: 45, personality: .neutral, tags: [])
         }
     }
@@ -437,6 +443,12 @@ enum ReactionResolver {
         }
     }
 
+}
+
+enum FamilyCrimeExposurePolicy {
+    static func chance(risk: Int, heat: Int, notoriety: Int, strongestFamilyContactBond: Int) -> Int {
+        min(60, max(5, risk / 4 + heat / 4 + notoriety / 8 + strongestFamilyContactBond / 25))
+    }
 }
 
 enum ReactionEffectApplier {

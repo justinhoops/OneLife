@@ -154,7 +154,34 @@ struct PublicHealthWorldState: Codable, Equatable {
     }
 }
 
+enum SettlementKind: String, Codable {
+    case metro, regionalCity, smallTown
+
+    var title: String {
+        switch self {
+        case .metro: "Metro"
+        case .regionalCity: "Regional city"
+        case .smallTown: "Small town"
+        }
+    }
+}
+
 struct WorldState: Codable, Equatable {
+    let birthplace: CityID?
+    private(set) var residence: CityID?
+    private(set) var lastMoveAge: Int?
+
+    mutating func recordMove(to city: CityID, age: Int) {
+        setResidence(city)
+        lastMoveAge = age
+    }
+
+    mutating func setResidence(_ city: CityID) {
+        guard residence != city else { return }
+        residence = city
+        profile = city.profile
+    }
+
     var profile: WorldProfile
     var conditions: WorldConditionState
     var nextPriceReviewAge: Int
@@ -162,6 +189,8 @@ struct WorldState: Codable, Equatable {
     var profileDisclosed: Bool
     var worldRandom: SeededRandom
     var publicHealth: PublicHealthWorldState
+    /// Shared drug-supply pressure. Cops move it. Crime lives read it.
+    var drugPressure = 46
 
     var flags: Set<WorldFlag> {
         var result = profile.flags
@@ -191,10 +220,12 @@ struct WorldState: Codable, Equatable {
         nextPriceReviewAge = max(18, nextPriceReviewAge)
         recentEventIDs = Array(recentEventIDs.prefix(6))
         publicHealth.clamp()
+        drugPressure = min(80, max(0, drugPressure))
     }
 
     private enum CodingKeys: String, CodingKey {
-        case profile, conditions, nextPriceReviewAge, recentEventIDs, profileDisclosed, worldRandom, publicHealth
+        case profile, conditions, nextPriceReviewAge, recentEventIDs, profileDisclosed, worldRandom, publicHealth, drugPressure, birthplace, residence
+        case lastMoveAge
     }
 
     init(
@@ -204,8 +235,12 @@ struct WorldState: Codable, Equatable {
         recentEventIDs: [String],
         profileDisclosed: Bool,
         worldRandom: SeededRandom,
-        publicHealth: PublicHealthWorldState
+        publicHealth: PublicHealthWorldState,
+        drugPressure: Int = 46,
+        birthplace: CityID? = nil
     ) {
+        self.birthplace = birthplace
+        residence = birthplace
         self.profile = profile
         self.conditions = conditions
         self.nextPriceReviewAge = nextPriceReviewAge
@@ -213,10 +248,15 @@ struct WorldState: Codable, Equatable {
         self.profileDisclosed = profileDisclosed
         self.worldRandom = worldRandom
         self.publicHealth = publicHealth
+        self.drugPressure = drugPressure
     }
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
+        birthplace = try c.decodeIfPresent(CityID.self, forKey: .birthplace)
+        // Before v72 the origin was also the only possible residence.
+        residence = try c.decodeIfPresent(CityID.self, forKey: .residence) ?? birthplace
+        lastMoveAge = try c.decodeIfPresent(Int.self, forKey: .lastMoveAge)
         profile = try c.decode(WorldProfile.self, forKey: .profile)
         conditions = try c.decode(WorldConditionState.self, forKey: .conditions)
         nextPriceReviewAge = try c.decode(Int.self, forKey: .nextPriceReviewAge)
@@ -225,12 +265,21 @@ struct WorldState: Codable, Equatable {
         worldRandom = try c.decode(SeededRandom.self, forKey: .worldRandom)
         publicHealth = try c.decodeIfPresent(PublicHealthWorldState.self, forKey: .publicHealth)
             ?? WorldSystem.neutralPublicHealth(runSeed: 1, age: 18)
+        drugPressure = try c.decodeIfPresent(Int.self, forKey: .drugPressure) ?? 46
     }
 }
 
 // MARK: - Read-only policy output
 
 struct WorldModifierSnapshot: Codable, Equatable {
+    struct HiringMarket: Codable, Equatable {
+        let city: CityID
+        let generalPoints: Int
+        var jobs: RegionalJobMarket? { city.jobMarket }
+    }
+
+    var hiringMarket: HiringMarket?
+    var region: RegionalEconomy?
     var incomeMultiplier = 1.0
     var livingCostMultiplier = 1.0
     var housingCostMultiplier = 1.0
@@ -247,7 +296,7 @@ struct WorldModifierSnapshot: Codable, Equatable {
 
     mutating func clamp() {
         incomeMultiplier = min(1.12, max(0.90, incomeMultiplier))
-        livingCostMultiplier = min(1.22, max(0.90, livingCostMultiplier))
+        livingCostMultiplier = min(region == nil ? 1.22 : 1.45, max(0.90, livingCostMultiplier))
         housingCostMultiplier = min(1.22, max(0.90, housingCostMultiplier))
         layoffRiskMultiplier = min(2.0, max(0.5, layoffRiskMultiplier))
         unemploymentSupport = min(7_000, max(0, unemploymentSupport))
@@ -441,9 +490,13 @@ enum WorldSystem {
     private static let seedSalt: UInt64 = 0x574F_524C_4453_5441
     private static let publicHealthSeedSalt: UInt64 = 0x5055_424C_484C_5448
 
-    static func initialize(runSeed: UInt64) -> WorldState {
+    static func generatedBirthplace(runSeed: UInt64) -> CityID {
+        GeographyCatalog.generated(runSeed: runSeed)
+    }
+
+    static func initialize(runSeed: UInt64, birthplace: CityID? = nil) -> WorldState {
         var rng = SeededRandom(seed: derivedSeed(from: runSeed))
-        let profile = WorldProfile(
+        let generatedProfile = WorldProfile(
             costEnvironment: weightedThird(using: &rng, values: WorldCostEnvironment.allCases),
             laborStructure: weightedThird(using: &rng, values: WorldLaborStructure.allCases),
             safetyNet: weightedThird(using: &rng, values: WorldSafetyNet.allCases)
@@ -451,7 +504,7 @@ enum WorldSystem {
         let duration = rng.next(in: 6...10)
         let reviewAge = 18 + rng.next(in: 5...9)
         return WorldState(
-            profile: profile,
+            profile: birthplace?.profile ?? generatedProfile,
             conditions: WorldConditionState(
                 macro: .steady,
                 macroYearsRemaining: duration,
@@ -462,7 +515,8 @@ enum WorldSystem {
             recentEventIDs: [],
             profileDisclosed: false,
             worldRandom: rng,
-            publicHealth: initializePublicHealth(runSeed: runSeed)
+            publicHealth: initializePublicHealth(runSeed: runSeed),
+            birthplace: birthplace
         )
     }
 
@@ -643,13 +697,26 @@ enum WorldSystem {
         case .standard: 1.0
         case .expensive: 1.10
         }
-        result.livingCostMultiplier *= costMultiplier
+        result.region = world.residence?.economy
+        // A city replaces the broad G1 price tier. Economic shocks still apply once.
+        result.livingCostMultiplier = result.region.map { Double($0.essentials) / 100 } ?? costMultiplier
         let laborMultiplier: Double = switch world.profile.laborStructure {
         case .resilient: 0.80
         case .balanced: 1.0
         case .volatile: 1.25
         }
         result.layoffRiskMultiplier *= laborMultiplier
+        // Legacy, unlocated lives retain their existing hiring behavior.
+        if world.residence != nil {
+            switch world.profile.laborStructure {
+            case .resilient: result.hiringModifier += 6
+            case .balanced: break
+            case .volatile: result.hiringModifier -= 6
+            }
+        }
+        if let city = world.residence, result.region != nil {
+            result.hiringMarket = .init(city: city, generalPoints: result.hiringModifier)
+        }
         result.unemploymentSupport = switch world.profile.safetyNet {
         case .thin: 0
         case .standard: 3_500

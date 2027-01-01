@@ -1,5 +1,6 @@
 import Combine
 import Foundation
+import Darwin
 
 private final class NullPersistence: LifePersisting, @unchecked Sendable {
     let automaticallyPersistsCommits = false
@@ -10,6 +11,36 @@ private final class NullPersistence: LifePersisting, @unchecked Sendable {
 private final class BenchmarkPersistence: LifePersisting, @unchecked Sendable {
     func save(_ state: LifeState) -> Result<Void, Error> { .success(()) }
     func clear() {}
+}
+
+/// Holds the first save so subsequent queued snapshots can be tested deterministically.
+private final class CoalescingPersistence: LifePersisting, @unchecked Sendable {
+    let firstStarted = DispatchSemaphore(value: 0)
+    let releaseFirst = DispatchSemaphore(value: 0)
+    let secondFinished = DispatchSemaphore(value: 0)
+    private let lock = NSLock()
+    private var snapshots: [LifeState] = []
+
+    func save(_ state: LifeState) -> Result<Void, Error> {
+        lock.lock()
+        snapshots.append(state)
+        let count = snapshots.count
+        lock.unlock()
+        if count == 1 {
+            firstStarted.signal()
+            _ = releaseFirst.wait(timeout: .now() + 10)
+        } else if count == 2 {
+            secondFinished.signal()
+        }
+        return .success(())
+    }
+
+    func clear() {}
+    func savedSnapshots() -> [LifeState] {
+        lock.lock()
+        defer { lock.unlock() }
+        return snapshots
+    }
 }
 
 @main
@@ -69,8 +100,13 @@ struct CoreRuntimeProbe {
     }
 
     static func main() {
+        if CommandLine.arguments.contains("--hot-paths-only") {
+            measureHotPaths()
+            return
+        }
         if CommandLine.arguments.contains("--performance-only") {
             measurePerformance()
+            measureHotPaths()
             return
         }
 
@@ -334,14 +370,27 @@ struct CoreRuntimeProbe {
             Int(ProcessInfo.processInfo.environment["ONELIFE_PERF_ACTION_SAMPLES"] ?? "100") ?? 100
         )
         let yearSampleCount = max(
-            50,
+            100,
             Int(ProcessInfo.processInfo.environment["ONELIFE_PERF_YEAR_SAMPLES"] ?? "250") ?? 250
         )
 
         // Prime every action's simulator/persistence lane before timing. Each
         // measured commit is drained outside the interval so one sample cannot
         // leave background work that distorts the actions that follow it.
-        for (index, action) in DomainActionRegistry.all.enumerated() {
+        let measurableActions = DomainActionRegistry.all.filter { !$0.isContextualOnly }
+        print("CORE_PROBE registered_actions=\(measurableActions.count) contextual_excluded=\(DomainActionRegistry.all.count - measurableActions.count)")
+        let invalidFixtures = measurableActions.compactMap { action -> String? in
+            let simulator = LifeSimulator(
+                state: executableState(for: action, seed: 50_000),
+                store: BenchmarkPersistence()
+            )
+            let availability = simulator.availability(for: .registered(action.id))
+            return availability == .available ? nil : "\(action.id.rawValue): \(availability)"
+        }
+        guard invalidFixtures.isEmpty else {
+            fatalError("Invalid benchmark fixtures: \(invalidFixtures.joined(separator: ", "))")
+        }
+        for (index, action) in measurableActions.enumerated() {
             let simulator = LifeSimulator(
                 state: executableState(for: action, seed: UInt64(index + 50_000)),
                 store: BenchmarkPersistence()
@@ -353,8 +402,8 @@ struct CoreRuntimeProbe {
 
         var durations: [UInt64] = []
         var durationsByAction: [ActionID: [UInt64]] = [:]
-        durations.reserveCapacity(DomainActionRegistry.all.count * actionSampleCount)
-        for (actionIndex, action) in DomainActionRegistry.all.enumerated() {
+        durations.reserveCapacity(measurableActions.count * actionSampleCount)
+        for (actionIndex, action) in measurableActions.enumerated() {
             for sample in 0..<actionSampleCount {
                 let simulator = LifeSimulator(
                     state: executableState(
@@ -410,6 +459,150 @@ struct CoreRuntimeProbe {
                 + "p95=\(yearlyDurations[(yearlyDurations.count * 95) / 100]) "
                 + "max=\(yearlyDurations.last ?? 0)"
         )
+    }
+
+    private static func report(_ label: String, _ samples: [UInt64]) {
+        guard !samples.isEmpty else { return }
+        let values = samples.sorted()
+        func percentile(_ p: Int) -> UInt64 { values[min(values.count - 1, (values.count - 1) * p / 100)] }
+        print("HOT_PATH name=\(label) samples=\(values.count) p50_ns=\(percentile(50)) p95_ns=\(percentile(95)) p99_ns=\(percentile(99)) max_ns=\(values.last!)")
+    }
+
+    private static func measureHotPaths() {
+        let count = max(100, Int(ProcessInfo.processInfo.environment["ONELIFE_HOT_SAMPLES"] ?? "150") ?? 150)
+        var fixture = LifeState(name: "Hot paths", seed: 91_001, startingAge: 30)
+        fixture.cash = 100_000
+        fixture.career.track = .trades
+        fixture.career.level = .established
+        fixture.flags.attendsSchool = false
+        let owner = LifeSimulator(state: fixture, store: NullPersistence())
+        _ = owner.execute(.buyHome)
+        fixture = owner.state
+        precondition(!fixture.assets.properties.isEmpty, "Asset fixture did not purchase a home")
+        for index in 0..<8 {
+            fixture.npcs.insert(NPCState(
+                memberID: "bench-\(index)", name: "Person \(index)", role: .friend,
+                importance: .recurring, coreFlags: [.sociable], lastInteractionAge: 30
+            ))
+        }
+        let world = WorldSystem.modifiers(for: fixture.world)
+
+        func measure(_ name: String, state initial: LifeState, _ operation: (inout LifeState) -> Void) {
+            var times: [UInt64] = []
+            for sample in 0..<(count + 5) {
+                var state = initial
+                let start = DispatchTime.now().uptimeNanoseconds
+                operation(&state)
+                let elapsed = DispatchTime.now().uptimeNanoseconds - start
+                if sample >= 5 { times.append(elapsed) }
+            }
+            report(name, times)
+        }
+        measure("event_selection", state: fixture) { _ = NarrativeEventSystem.select(state: &$0) }
+        measure("cast_resolution", state: fixture) { _ = DynamicCastSystem.resolveYear(state: &$0, signals: []) }
+        measure("finance_settlement", state: fixture) { _ = FinanceSystem.yearlySettlement(state: &$0, world: world) }
+        measure("asset_preparation", state: fixture) { _ = AssetSystem.prepareYear(assets: &$0.assets, world: world, age: 30) }
+        measure("asset_settlement", state: fixture) { _ = AssetSystem.finalizeYear(assets: &$0.assets, age: 30) }
+        measure("state_normalization", state: fixture) { $0.clamp() }
+
+        for size in [100, 500] {
+            var largeCast = fixture
+            for index in 8..<size {
+                largeCast.npcs.insert(NPCState(
+                    memberID: "bench-\(index)", name: "Person \(index)", role: .friend,
+                    importance: .recurring, coreFlags: [.sociable], lastInteractionAge: 30
+                ))
+            }
+            measure("cast_\(size)", state: largeCast) { _ = DynamicCastSystem.resolveYear(state: &$0, signals: []) }
+        }
+
+        for scenario in ["ordinary", "health_recovery", "maximum_age"] {
+            var buckets: [String: [UInt64]] = [:]
+            for sample in 0..<(count + 5) {
+                var state = fixture
+                state = LifeState(name: "Tick scenario", seed: UInt64(92_000 + sample),
+                                  startingAge: scenario == "maximum_age" ? LifeLimits.maximumAge - 1 : 40)
+                if scenario == "health_recovery" {
+                    state.health.physicalWellbeing = 0
+                    state.health.mentalWellbeing = 0
+                    state.syncHealthCompatibility()
+                }
+                let simulator = LifeSimulator(state: state, store: NullPersistence())
+                let start = DispatchTime.now().uptimeNanoseconds
+                simulator.ageUp()
+                let elapsed = DispatchTime.now().uptimeNanoseconds - start
+                let result = simulator.state
+                let kind = result.isGameOver ? "terminal" : result.recovery != nil ? "recovery"
+                    : result.pendingEvent != nil ? "event" : "quiet"
+                if sample >= 5 { buckets[kind, default: []].append(elapsed) }
+            }
+            for kind in buckets.keys.sorted() {
+                report("year_\(scenario)_\(kind)", buckets[kind]!)
+            }
+            if scenario == "health_recovery" {
+                precondition(buckets["recovery"]?.count == count, "Recovery fixture did not open recovery")
+            }
+            if scenario == "maximum_age" {
+                precondition(buckets["terminal"]?.count == count, "Terminal fixture did not end life")
+            }
+        }
+
+        let store = CoalescingPersistence()
+        let simulator = LifeSimulator(state: fixture, store: store)
+        simulator.acknowledgeEconomyConversion()
+        guard store.firstStarted.wait(timeout: .now() + 5) == .success else {
+            store.releaseFirst.signal()
+            fatalError("Persistence worker did not start")
+        }
+        var enqueue: [UInt64] = []
+        for _ in 0..<count {
+            let start = DispatchTime.now().uptimeNanoseconds
+            simulator.acknowledgeEconomyConversion()
+            enqueue.append(DispatchTime.now().uptimeNanoseconds - start)
+        }
+        _ = simulator.execute(.rest)
+        let expected = simulator.state
+        store.releaseFirst.signal()
+        guard store.secondFinished.wait(timeout: .now() + 5) == .success else {
+            fatalError("Coalesced persistence did not complete")
+        }
+        let saved = store.savedSnapshots()
+        guard saved.count == 2, saved.last == expected else {
+            fatalError("Persistence did not coalesce to the latest snapshot")
+        }
+        report("persistence_enqueue", enqueue)
+        print("HOT_PATH coalescing enqueued=\(count + 2) saved=\(saved.count) latest=true")
+
+        let longLife = LifeSimulator(
+            state: LifeState(name: "Long life", seed: 91_002), store: NullPersistence()
+        )
+        for (checkpoint, years) in [(10, 10), (30, 20), (60, 30)] {
+            _ = longLife.simulate(years: years, policy: "balanced")
+            let encoded = try! JSONEncoder().encode(longLife.state)
+            var usage = rusage()
+            _ = getrusage(RUSAGE_SELF, &usage)
+            print("HOT_PATH long_life checkpoint=\(checkpoint) age=\(longLife.state.character.age) json_bytes=\(encoded.count) peak_rss_bytes=\(usage.ru_maxrss)")
+        }
+        let state = longLife.state
+
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent("onelife-perf-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let persistence = LifePersistence(saveURL: directory.appendingPathComponent("life.json"))
+        var writes: [UInt64] = []
+        var loads: [UInt64] = []
+        for sample in 0..<(count + 5) {
+            let start = DispatchTime.now().uptimeNanoseconds
+            guard case .success = persistence.save(state) else { fatalError("Benchmark save failed") }
+            let savedAt = DispatchTime.now().uptimeNanoseconds
+            guard case .loaded = persistence.load() else { fatalError("Benchmark load failed") }
+            let loadedAt = DispatchTime.now().uptimeNanoseconds
+            if sample >= 5 {
+                writes.append(savedAt - start)
+                loads.append(loadedAt - savedAt)
+            }
+        }
+        report("local_json_save", writes)
+        report("local_json_load", loads)
     }
 
     private static func run(seed: UInt64, origin: OriginPreset, policy: String) -> LifeState {
@@ -487,7 +680,7 @@ struct CoreRuntimeProbe {
         case .careerClass(let careerClass): state.career.careerClass = careerClass
         case .careerDirectionChosen: state.career.track = .office
         case .careerOccupationNotChosen:
-            state.career.track = .office
+            if state.career.track == .undecided { state.career.track = .office }
             state.career.occupation = nil
         case .careerOccupation(let occupation):
             state.career.track = occupation.track
@@ -499,12 +692,152 @@ struct CoreRuntimeProbe {
             state.career.level = .established
             state.career.performance = 100
             state.stats.rep = 100
+        case .politicalCareerEligible:
+            state.career.careerClass = .normal
+            state.career.level = .established
+            state.career.performance = 82
+            state.career.credentialProgress = 40
+            state.career.workplace.employer = .government
+            state.stats.rep = 70
+            state.cash = max(state.cash, PoliticsSystem.entryCapital)
         case .diamondCareerEligible:
             state.career.careerClass = .special
             state.career.level = .senior
-            state.career.specialMomentum = 100
-            state.stats.rep = 100
-            state.cash = max(state.cash, 1_000_000)
+            state.career.specialMomentum = 60
+            state.stats.rep = 80
+            state.cash = max(state.cash, 250_000)
+        case .performanceCareerEligible:
+            state.career.careerClass = .normal
+            state.career.level = .established
+            state.career.performance = CareerPolicy.specialMinimumPerformance
+            state.stats.rep = CareerPolicy.specialMinimumReputation
+            state.education.activity = .arts
+        case .athleteParticipation(let active):
+            state.character.age = active ? 16 : max(state.character.age, 18)
+            state.lifeStage = active ? .adolescence : LifeStage.stage(for: state.character.age)
+            state.flags.attendsSchool = active
+            state.education.phase = active ? .highSchool : .leftSchool
+            state.education.commitment = active ? .activity : nil
+            if active {
+                state.athlete.phase = .highSchool
+                state.athlete.sport = .basketball
+                state.athlete.skill = 40
+                state.athlete.currentForm = 40
+                state.athlete.seasonsPlayed = 1
+            } else {
+                state.athlete = AthleteState()
+            }
+        case .diamondSectorEligible(let sector):
+            switch sector.livedPath {
+            case .athlete:
+                state.athlete.phase = .graduated
+                state.athlete.sport = .basketball
+                state.athlete.teamRole = .starter
+                state.athlete.seasonsPlayed = max(state.athlete.seasonsPlayed, 2)
+                state.career.level = .senior
+                state.career.skill = max(state.career.skill, 60)
+            case .performance:
+                state.career.careerClass = .special
+                state.career.specialCareerID = .performance
+                state.career.level = .senior
+                state.career.skill = max(state.career.skill, 60)
+            case nil:
+                break
+            }
+            state.cash = max(state.cash, DiamondFounderSystem.runwayBaseline(for: sector, in: state, acquired: false))
+        case .diamondAcquireEligible:
+            state.cash = max(state.cash, DiamondFounderSystem.runwayBaseline(for: .videoGames, in: state, acquired: true))
+        case .founderActive, .founderDecisionAvailable, .founderCanExit:
+            state.career.founder = .seeded(stage: .growth)
+        case .founderCrisis:
+            state.career.founder = FounderState(stage: .failed, active: false, crisisAge: state.character.age)
+        case .electronicsProductEligible(_):
+            state.career.careerClass = .diamond
+            state.career.diamondSector = .consumerElectronics
+            state.career.founder = .seeded(stage: .growth, companyCash: 1_000_000)
+        case .politicalOffice(let office):
+            state.career.careerClass = office == .president ? .diamond : .special
+            state.career.specialCareerID = .politics
+            state.career.level = .established
+            var presidency: PresidencyState? = nil
+            if office == .president {
+                presidency = PresidencyState.inaugural(PoliticsState(approval: 60, charisma: 60, affiliation: .democrat, partyStanding: 60), random: &state.randomStreams.career)
+                presidency?.politicalCapital = 50
+                presidency?.congressSupport = 60
+                presidency?.agendaProgress = 20
+                presidency?.legacyScore = 40
+                presidency?.impeachmentPressure = 15
+            }
+            state.career.politics = PoliticsState(
+                office: office, approval: 55, scandalHeat: 10, voterBase: 40,
+                burnout: 10, coalitionSupport: 40, nationalProfile: office == .president ? 60 : 2,
+                affiliation: .democrat, partyStanding: 60, highestOffice: office, presidency: presidency
+            )
+            state.career.burnout = 10
+            state.cash = max(state.cash, 20_000)
+        case .holdingPoliticalOffice:
+            state.career.careerClass = .special
+            state.career.specialCareerID = .politics
+            state.career.level = .established
+            state.career.politics = PoliticsState(
+                office: .cityCouncil, approval: 50, scandalHeat: 10, voterBase: 30,
+                burnout: 10, coalitionSupport: 40, nationalProfile: 2, affiliation: .democrat, partyStanding: 60
+            )
+            state.career.burnout = 10
+            state.cash = max(state.cash, 20_000)
+        case .corruptPoliticalPlay:
+            if state.career.politics == nil {
+                state.career.careerClass = .special
+                state.career.specialCareerID = .politics
+                state.career.politics = PoliticsState(active: true, scandalHeat: 70, donorBase: 40, ethics: 35)
+            }
+            if var politics = state.career.politics {
+                politics.active = true
+                politics.ethics = 35
+                politics.scandalHeat = max(politics.scandalHeat, 70)
+                politics.donorBase = max(politics.donorBase, 40)
+                if politics.office == .president, var presidency = politics.presidency {
+                    presidency.politicalCapital = max(presidency.politicalCapital, 40)
+                    politics.presidency = presidency
+                }
+                state.career.politics = politics
+            }
+            state.cash = max(state.cash, 20_000)
+        case .formerPoliticalOffice(let office):
+            state.career.careerClass = office == .president ? .diamond : .special
+            state.career.specialCareerID = .politics
+            state.career.level = .established
+            var presidency: PresidencyState? = nil
+            if office == .president {
+                presidency = PresidencyState(legacyScore: 70, impeachmentPressure: 0, removedByImpeachment: false)
+            }
+            state.career.politics = PoliticsState(
+                office: office, active: false, approval: 60, policyLegacy: 40, ethics: 70,
+                affiliation: .democrat, partyStanding: 40, highestOffice: office, presidency: presidency
+            )
+            state.stats.rep = max(state.stats.rep, 60)
+            state.cash = max(state.cash, 20_000)
+        case .lawEnforcementCaseFile:
+            state.career.lawEnforcement = LawEnforcementState()
+        case .pressureAtLeast(let domain, let id, let level):
+            switch (domain, id) {
+            case (.health, "body"):
+                let score = level == .high ? 40 : (level == .medium ? 65 : 90)
+                state.stats.health = score
+                state.health.physicalWellbeing = score
+                state.health.mentalWellbeing = score
+                state.health.bodyLoad = 0
+            case (.cash, "workload"):
+                let pressure = level == .high ? 70 : (level == .medium ? 50 : 20)
+                state.career.level = .entry
+                state.flags.hasJob = true
+                state.career.workload = pressure
+                state.career.burnout = pressure
+            case (.cash, "burn"):
+                state.finance.economy.shortfallYears = level == .low ? 0 : 1
+            default:
+                break
+            }
         case .relationshipStages(let stages):
             if state.partner == nil { state.partner = PartnerState(startedAge: state.character.age, compatibility: 60) }
             let stage = stages.first ?? .dating; state.partner?.stage = stage; state.partner?.committed = stage != .dating

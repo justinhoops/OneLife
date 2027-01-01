@@ -66,6 +66,20 @@ struct ContentPredicate: Codable, Equatable {
     var maximumYearsSinceContact: Int?
 
     func matches(_ state: LifeState) -> Bool {
+        guard requiredDomainStates.allSatisfy({ $0.matches(state) }),
+              forbiddenDomainStates.allSatisfy({ !$0.matches(state) }) else { return false }
+        // Ordinary domain events do not need to resolve personality or NPC signals.
+        if playerFlags.isEmpty && identitySignatures.isEmpty && npcRole == nil
+            && npcFlags.isEmpty && npcTags.isEmpty && npcCircumstances.isEmpty
+            && npcGoals.isEmpty && npcConnections.isEmpty && requiredNPCMemoryActions.isEmpty
+            && independentChapters.isEmpty && relationshipStance == nil && talent == nil
+            && worldFlags.isEmpty && minimumPlayerAxes.isEmpty && maximumPlayerAxes.isEmpty
+            && minimumNPCAxes.isEmpty && maximumNPCAxes.isEmpty
+            && minimumBond == nil && maximumBond == nil && minimumRapport == nil
+            && maximumRapport == nil && minimumYearsSinceContact == nil && maximumYearsSinceContact == nil {
+            return minimumStats.allSatisfy { state.stats[$0.key] >= $0.value }
+                && maximumStats.allSatisfy { state.stats[$0.key] <= $0.value }
+        }
         let npc = npcRole?.npcRole.flatMap { state.npcs[$0] }
         let signals = SimulationSignalSnapshot(state: state, npc: npc)
         guard playerFlags.allSatisfy(signals.player.has),
@@ -216,6 +230,53 @@ extension ContentPredicate {
     }
 }
 
+/// Bounded changes routed through the owning domain systems.
+struct ContentDomainAdjustment: Codable, Equatable {
+    var careerPerformance: Int?
+    var careerWorkload: Int?
+    var careerBurnout: Int?
+    var careerFlexibility: Int?
+    var careLoad: Int?
+    var financialStress: Int?
+
+    var values: [Int] {
+        [careerPerformance, careerWorkload, careerBurnout, careerFlexibility, careLoad, financialStress].compactMap { $0 }
+    }
+
+    var hasCareerChanges: Bool {
+        [careerPerformance, careerWorkload, careerBurnout, careerFlexibility].contains { ($0 ?? 0) != 0 }
+    }
+
+    func apply(to state: inout LifeState) {
+        if hasCareerChanges, state.career.level.isEmployed {
+            CareerSystem.applyStoryAdjustment(.init(
+                performance: careerPerformance ?? 0, workload: careerWorkload ?? 0,
+                burnout: careerBurnout ?? 0, flexibility: careerFlexibility ?? 0
+            ), state: &state)
+        }
+        if let careLoad { FamilySystem.applyStoryCareLoad(careLoad, state: &state) }
+        if let financialStress {
+            FinanceSystem.applyStoryAdjustment(stress: financialStress, setBudget: false, state: &state)
+        }
+    }
+}
+
+enum ContentVehicleAction: String, Codable {
+    case service
+
+    func effect(in state: LifeState) -> VehicleEventEffect? {
+        let vehicle = state.assets.movableAssets.filter { $0.vehicle != nil }.min {
+            let left = $0.vehicle?.condition ?? 100
+            let right = $1.vehicle?.condition ?? 100
+            return left == right ? $0.id < $1.id : left < right
+        }
+        guard let vehicle else { return nil }
+        switch self {
+        case .service: return VehicleEventEffect(vehicleID: vehicle.id, action: .routineService)
+        }
+    }
+}
+
 struct BundledEventChoice: Codable, Equatable {
     let id: EventChoiceID
     let title: String
@@ -225,18 +286,31 @@ struct BundledEventChoice: Codable, Equatable {
     var personalityImpulse: PersonalityImpulse? = nil
     var partnerEffect: PartnerEffect? = nil
     var npcRapportDelta: Int? = nil
+    var domainAdjustment: ContentDomainAdjustment? = nil
+    var financialPurpose: FinancialPurpose? = nil
+    var vehicleAction: ContentVehicleAction? = nil
 
-    func eventChoice(targetRole: SimulationRole?) -> EventChoice {
-        EventChoice(
+    func eventChoice(targetRole: SimulationRole?, state: LifeState) -> EventChoice {
+        let vehicleEffect = vehicleAction?.effect(in: state)
+        var resolvedEffects = effects.range
+        if let vehicleEffect,
+           let vehicle = state.assets.movableAssets.first(where: { $0.id == vehicleEffect.vehicleID })?.vehicle {
+            let cost = AssetSystem.maintenanceCost(.routine, vehicle: vehicle)
+            resolvedEffects.cash = -cost ... -cost
+        }
+        return EventChoice(
             id: id,
             title: title,
             detail: detail,
-            effects: effects.range,
+            effects: resolvedEffects,
             partnerEffect: partnerEffect ?? PartnerEffect(),
             narrative: narrative,
             personalityImpulse: personalityImpulse,
             relationshipRole: targetRole,
-            npcRapportDelta: npcRapportDelta
+            npcRapportDelta: npcRapportDelta,
+            vehicleEffect: vehicleEffect,
+            financialPurpose: financialPurpose,
+            domainAdjustment: domainAdjustment
         )
     }
 }
@@ -265,7 +339,7 @@ struct BundledLifeEvent: Codable, Equatable, Identifiable {
             headline: headline,
             detail: flavor,
             weight: { self.weight(in: $0) },
-            choices: choices.map { $0.eventChoice(targetRole: predicate.npcRole) }
+            choices: choices.map { $0.eventChoice(targetRole: predicate.npcRole, state: state) }
         )
     }
 
@@ -340,6 +414,17 @@ enum LifeContentValidator {
             guard (0...6).contains(event.cooldown) else { throw LifeContentValidationError.invalidCooldown(event.id) }
             guard (1...3).contains(event.choices.count) else { throw LifeContentValidationError.invalidChoiceCount(event.id) }
             guard Set(event.choices.map(\.id)).count == event.choices.count else { throw LifeContentValidationError.duplicateChoice(event.id) }
+            for choice in event.choices {
+                if choice.vehicleAction != nil && !event.predicate.requiredDomainStates.contains(.ownsVehicle) {
+                    throw LifeContentValidationError.malformedImpact(event.id)
+                }
+                if let adjustment = choice.domainAdjustment {
+                    guard adjustment.values.allSatisfy({ (-20...20).contains($0) }),
+                          !adjustment.hasCareerChanges || event.predicate.requiredDomainStates.contains(.employed) else {
+                        throw LifeContentValidationError.malformedImpact(event.id)
+                    }
+                }
+            }
             let thresholds = Array(event.predicate.minimumStats.values) + Array(event.predicate.maximumStats.values)
                 + Array(event.predicate.minimumPlayerAxes.values) + Array(event.predicate.maximumPlayerAxes.values)
                 + Array(event.predicate.minimumNPCAxes.values) + Array(event.predicate.maximumNPCAxes.values)
@@ -435,11 +520,11 @@ enum LifeContentValidator {
 }
 
 enum BundledLifeContentRegistry {
-    static let pack: LifeContentPack = {
+    private static func load(_ name: String) -> LifeContentPack {
         let developmentURL = ProcessInfo.processInfo.environment["ONELIFE_CONTENT_PATH"].map {
-            URL(fileURLWithPath: $0).appendingPathComponent("PersonalityEvents.json")
+            URL(fileURLWithPath: $0).appendingPathComponent(name + ".json")
         }
-        let urls = [Bundle.main.url(forResource: "PersonalityEvents", withExtension: "json"), developmentURL].compactMap { $0 }
+        let urls = [Bundle.main.url(forResource: name, withExtension: "json"), developmentURL].compactMap { $0 }
         for url in urls {
             guard let data = try? Data(contentsOf: url),
                   let decoded = try? JSONDecoder().decode(LifeContentPack.self, from: data),
@@ -447,8 +532,163 @@ enum BundledLifeContentRegistry {
             return decoded
         }
         return LifeContentPack(schemaVersion: 1, events: [])
+    }
+
+    // Personality events retain their separate pivotal-event limits.
+    static let pack = load("PersonalityEvents")
+    static let domainPack = load("DomainEvents")
+    static let domainEventIDs = Set(domainPack.events.map(\.id))
+    static let allEvents: [BundledLifeEvent] = {
+        let events = pack.events + domainPack.events
+        precondition(Set(events.map(\.id)).count == events.count, "Duplicate bundled event IDs")
+        return events
+    }()
+    static let allEventIDs = Set(allEvents.map(\.id))
+
+    static let eventIDs: Set<String> = Set(pack.events.map(\.id))
+    static let headlines: Set<String> = Set(pack.events.map(\.headline))
+}
+
+// MARK: - Connected content stories
+
+enum ConnectedStoryChapter: String, Codable {
+    case opening, followUp
+}
+
+struct ConnectedStoryDecision: Codable, Equatable {
+    let arcID: String
+    let chapter: ConnectedStoryChapter
+}
+
+struct ConnectedStoryRecord: Codable, Equatable {
+    let arcID: String
+    let firstChoice: EventChoiceID
+    let decisionAge: Int
+    let partnerStartedAge: Int?
+    let careerTrack: CareerTrack?
+    let propertyID: UInt64?
+    let condition: ConditionKind?
+    var followUpResolved = false
+}
+
+enum ConnectedStoryContinuity: String, Codable {
+    case any, samePartner, sameCareer, sameProperty, sameCondition, retired
+
+    func matches(_ record: ConnectedStoryRecord, state: LifeState) -> Bool {
+        switch self {
+        case .any: true
+        case .samePartner: record.partnerStartedAge != nil && state.partner?.startedAge == record.partnerStartedAge
+        case .sameCareer: state.career.level.isEmployed && state.career.track == record.careerTrack
+        case .sameProperty: record.propertyID != nil && state.assets.properties.contains { $0.id == record.propertyID }
+        case .sameCondition: record.condition != nil && state.health.conditions.contains { $0.kind == record.condition }
+        case .retired: state.career.level == .retired
+        }
+    }
+}
+
+struct ConnectedStoryArc: Codable, Equatable {
+    let id: String
+    let delay: Int
+    let continuity: ConnectedStoryContinuity
+    let opening: BundledLifeEvent
+    let followUp: BundledLifeEvent
+    let followUpDetails: [String: String]
+}
+
+private struct ConnectedStoryPack: Codable {
+    let schemaVersion: Int
+    let arcs: [ConnectedStoryArc]
+}
+
+/// Schedules each authored opening once and resumes only while its context remains valid.
+enum ConnectedStorySystem {
+    static let arcs: [ConnectedStoryArc] = {
+        let developmentURL = ProcessInfo.processInfo.environment["ONELIFE_CONTENT_PATH"].map {
+            URL(fileURLWithPath: $0).appendingPathComponent("ConnectedStories.json")
+        }
+        let urls = [Bundle.main.url(forResource: "ConnectedStories", withExtension: "json"), developmentURL].compactMap { $0 }
+        for url in urls {
+            guard let data = try? Data(contentsOf: url),
+                  let pack = try? JSONDecoder().decode(ConnectedStoryPack.self, from: data),
+                  pack.schemaVersion == 1, (try? validate(pack.arcs)) != nil else { continue }
+            return pack.arcs
+        }
+        return []
     }()
 
-    static var eventIDs: Set<String> { Set(pack.events.map(\.id)) }
-    static var headlines: Set<String> { Set(pack.events.map(\.headline)) }
+    static func validate(_ arcs: [ConnectedStoryArc]) throws {
+        var ids = Set<String>()
+        var eventIDs = Set(BundledLifeContentRegistry.allEvents.map(\.id))
+        for arc in arcs {
+            guard !arc.id.isEmpty, ids.insert(arc.id).inserted else {
+                throw LifeContentValidationError.duplicateID(arc.id)
+            }
+            guard (1...8).contains(arc.delay),
+                  Set(arc.followUpDetails.keys) == Set(arc.opening.choices.map { $0.id.rawValue }),
+                  arc.followUpDetails.values.allSatisfy({ !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty })
+            else { throw LifeContentValidationError.malformedImpact(arc.id) }
+            for event in [arc.opening, arc.followUp] {
+                guard eventIDs.insert(event.id).inserted else { throw LifeContentValidationError.duplicateID(event.id) }
+                try LifeContentValidator.validate(LifeContentPack(schemaVersion: 1, events: [event]))
+            }
+        }
+    }
+
+    static func openingEvent(state: LifeState) -> LifeEvent? {
+        if let last = state.connectedStories.map(\.decisionAge).max(), state.character.age - last < 3 { return nil }
+        guard let arc = arcs.first(where: { arc in
+            !state.connectedStories.contains { $0.arcID == arc.id }
+                && arc.opening.weight(in: state) > 0
+        }) else { return nil }
+        return event(arc, chapter: .opening, state: state)
+    }
+
+    static func dueEvent(state: LifeState) -> LifeEvent? {
+        let records = state.connectedStories.filter { !$0.followUpResolved }.sorted {
+            $0.decisionAge == $1.decisionAge ? $0.arcID < $1.arcID : $0.decisionAge < $1.decisionAge
+        }
+        for record in records {
+            guard let arc = arcs.first(where: { $0.id == record.arcID }),
+                  state.character.age >= record.decisionAge + arc.delay,
+                  arc.continuity.matches(record, state: state),
+                  arc.followUp.weight(in: state) > 0 else { continue }
+            return event(arc, chapter: .followUp, state: state, record: record)
+        }
+        return nil
+    }
+
+    private static func event(_ arc: ConnectedStoryArc, chapter: ConnectedStoryChapter,
+                              state: LifeState, record: ConnectedStoryRecord? = nil) -> LifeEvent {
+        let definition = chapter == .opening ? arc.opening : arc.followUp
+        let base = definition.lifeEvent(for: state)
+        let choices = base.choices.map { choice in
+            var choice = choice
+            choice.connectedStory = ConnectedStoryDecision(arcID: arc.id, chapter: chapter)
+            return choice
+        }
+        let detail = record.flatMap { arc.followUpDetails[$0.firstChoice.rawValue] } ?? base.detail
+        return LifeEvent(id: base.id, headline: base.headline, detail: detail, weight: base.weight, choices: choices)
+    }
+
+    static func apply(_ decision: ConnectedStoryDecision, choice: EventChoiceID, state: inout LifeState) {
+        guard let arc = arcs.first(where: { $0.id == decision.arcID }) else { return }
+        switch decision.chapter {
+        case .opening:
+            guard !state.connectedStories.contains(where: { $0.arcID == arc.id }),
+                  arc.opening.choices.contains(where: { $0.id == choice }) else { return }
+            let property = state.assets.primaryProperty ?? state.assets.properties.min { $0.id < $1.id }
+            state.connectedStories.append(ConnectedStoryRecord(
+                arcID: arc.id, firstChoice: choice, decisionAge: state.character.age,
+                partnerStartedAge: state.partner?.startedAge, careerTrack: state.career.track,
+                propertyID: property?.id, condition: state.health.conditions.first?.kind
+            ))
+        case .followUp:
+            guard let index = state.connectedStories.firstIndex(where: { $0.arcID == arc.id }),
+                  !state.connectedStories[index].followUpResolved,
+                  state.character.age >= state.connectedStories[index].decisionAge + arc.delay,
+                  arc.continuity.matches(state.connectedStories[index], state: state),
+                  arc.followUp.choices.contains(where: { $0.id == choice }) else { return }
+            state.connectedStories[index].followUpResolved = true
+        }
+    }
 }

@@ -287,10 +287,15 @@ struct CriminalLegalYearOutcome: Equatable {
 }
 
 enum CriminalLegalSystem {
+    static func rollFamilyDiscovery(chance: Int, state: inout LifeState) -> Bool {
+        state.legal.legalRandom.next(in: 1...100) <= min(60, max(5, chance))
+    }
+
     static func severity(for operation: CrimeOperationType) -> CrimeSeverity {
         switch operation {
-        case .burglary, .vehicleTheft: .petty
+        case .burglary, .vehicleTheft, .mischief, .pickpocket, .porchPiracy: .petty
         case .fraud, .smuggling, .robbery, .extortion: .serious
+        case .moneyLaundering, .bribingOfficial: .serious
         case .territoryAttack, .kidnapping: .violent
         case .murder: .heinous
         }
@@ -324,7 +329,7 @@ enum CriminalLegalSystem {
             evidenceStrength: min(100, detection + (risk.informant * 4)),
             enterpriseEvidence: origin == .enterprise ? min(100, path.heat + path.notoriety / 2 + path.specialists.count * 3) : 0,
             investigationVisibility: min(100, max(8, detection / 2 + path.notoriety / 3)),
-            financialTrailStrength: min(100, (operation == .fraud ? 32 : operation == .smuggling ? 22 : 8) + (origin == .enterprise ? 12 : 0)),
+            financialTrailStrength: min(100, (operation == .fraud ? 32 : operation == .smuggling ? 22 : operation == .moneyLaundering ? 40 : operation == .bribingOfficial ? 28 : 8) + (origin == .enterprise ? 12 : 0)),
             witnessPressure: min(100, risk.informant * 8 + (origin == .enterprise ? 8 : 0)),
             repeatOffenderCount: repeatCount,
             victimHarm: operation == .murder ? 100 : operation == .kidnapping ? 75 : operation == .territoryAttack ? 55 : 0,
@@ -343,6 +348,26 @@ enum CriminalLegalSystem {
             bullets: [origin == .enterprise ? "Federal investigators opened an enterprise case" : "You were charged with \(severity.title.lowercased()) criminal conduct"],
             openedCaseID: id
         )
+    }
+
+    /// Applies a successful financial-crime action to the currently active file.
+    /// The operation remains possible without an open case; in that case its
+    /// criminal-path effects still apply but there is no file to alter.
+    static func resolveFinancialCrime(operation: CrimeOperationType, succeeded: Bool, caseID: String?, state: inout LifeState) -> String? {
+        guard succeeded, let caseID,
+              let index = state.legal.cases.firstIndex(where: { $0.id == caseID && $0.isOpen }) else { return nil }
+        switch operation {
+        case .moneyLaundering:
+            state.legal.cases[index].financialTrailStrength = max(0, state.legal.cases[index].financialTrailStrength - 12)
+            state.legal.cases[index].investigationVisibility = max(0, state.legal.cases[index].investigationVisibility - 4)
+            return "The financial trail thinned, though it did not disappear."
+        case .bribingOfficial:
+            state.legal.cases[index].investigationVisibility = max(0, state.legal.cases[index].investigationVisibility - 10)
+            state.legal.cases[index].evidenceStrength = max(0, state.legal.cases[index].evidenceStrength - 5)
+            return "The open file lost some detail, but the payment left its own risk."
+        default:
+            return nil
+        }
     }
 
     static func resolveYear(state: inout LifeState) -> CriminalLegalYearOutcome {

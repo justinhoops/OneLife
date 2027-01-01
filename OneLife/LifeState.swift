@@ -2,15 +2,34 @@ import Foundation
 
 // MARK: - Character & stats
 
+enum CharacterGender: String, Codable, CaseIterable, Identifiable {
+    case female, male, nonbinary
+    var id: String { rawValue }
+    var title: String { self == .nonbinary ? "Nonbinary" : rawValue.capitalized }
+}
+
 struct Character: Codable, Equatable, Identifiable {
     let id: UUID
     var name: String
     var age: Int
+    // Optional for saves created before generated identities existed.
+    var surname: String?
+    var gender: CharacterGender?
+    var appearance: CharacterAppearance?
 
-    init(id: UUID = UUID(uuidString: "00000000-0000-0000-0000-000000000001")!, name: String, age: Int = 18) {
+    var displayName: String {
+        guard !name.isEmpty else { return "" }
+        return [name, surname].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " ")
+    }
+
+    init(id: UUID = UUID(uuidString: "00000000-0000-0000-0000-000000000001")!, name: String, age: Int = 18,
+         surname: String? = nil, gender: CharacterGender? = nil, appearance: CharacterAppearance? = nil) {
         self.id = id
         self.name = name
         self.age = age
+        self.surname = surname
+        self.gender = gender
+        self.appearance = appearance
     }
 }
 
@@ -182,6 +201,94 @@ enum SchoolActivityStage: String, Codable {
         case .leader: "Leader"
         case .ended: "Ended"
         }
+    }
+}
+
+enum AthleteSport: String, Codable, CaseIterable, Identifiable {
+    case football, basketball, baseball
+
+    var id: String { rawValue }
+    var title: String { rawValue.capitalized }
+}
+
+enum AthletePhase: String, Codable {
+    case inactive, highSchool, graduated
+}
+
+enum AthleteTeamRole: String, Codable {
+    case bench, rotation, starter, star
+
+    var title: String { rawValue.capitalized }
+}
+
+enum AthleteCollegeInterest: String, Codable {
+    case none, local, strong
+
+    var title: String {
+        switch self {
+        case .none: "No clear interest"
+        case .local: "Local interest"
+        case .strong: "Strong interest"
+        }
+    }
+}
+
+enum AthleteAccolade: String, Codable {
+    case allConference, stateChampion
+
+    var title: String {
+        switch self {
+        case .allConference: "All-conference"
+        case .stateChampion: "State champion"
+        }
+    }
+}
+
+/// Sports-specific data lives with the Athlete domain. Health and Education
+/// remain authoritative for their own state and receive only their own effects.
+struct AthletePracticeWindow: Codable, Equatable {
+    let age: Int
+    let capacity: Int
+    var earnedSkill = 0
+}
+
+struct AthleteState: Codable, Equatable {
+    var phase: AthletePhase = .inactive
+    var sport: AthleteSport?
+    /// Hidden during play; only AthleteSystem's qualitative report may inspect it.
+    var naturalPotential: Int?
+    var skill = 0
+    var currentForm = 0
+    var previousForm = 0
+    var practiceConsistency = 0
+    var coachTrust = 0
+    var injuryRisk = 0
+    var teamRole: AthleteTeamRole = .bench
+    var collegeInterest: AthleteCollegeInterest = .none
+    var accolades: [AthleteAccolade] = []
+    var seasonsPlayed = 0
+    var lastResolvedAge = 0
+    var practiceWindow: AthletePracticeWindow?
+    var recreationalRecord: ActivityExperienceRecord?
+
+    var isActive: Bool { phase == .highSchool && sport != nil }
+
+    mutating func clamp() {
+        skill = min(100, max(0, skill))
+        currentForm = min(100, max(0, currentForm))
+        previousForm = min(100, max(0, previousForm))
+        practiceConsistency = min(100, max(0, practiceConsistency))
+        coachTrust = min(100, max(0, coachTrust))
+        injuryRisk = min(100, max(0, injuryRisk))
+        naturalPotential = naturalPotential.map { min(100, max(0, $0)) }
+        seasonsPlayed = min(4, max(0, seasonsPlayed))
+        lastResolvedAge = max(0, lastResolvedAge)
+        accolades = Array(Set(accolades)).sorted { $0.rawValue < $1.rawValue }
+        if phase == .inactive {
+            sport = nil
+            naturalPotential = nil
+        }
+        if phase != .inactive, sport == nil { phase = .inactive }
     }
 }
 
@@ -948,14 +1055,42 @@ struct NPCDirectory: Codable, Equatable {
         entries.values.filter { $0.role == role }.sorted(by: Self.primaryOrder)
     }
 
-    func member(id: String) -> NPCState? {
-        entries.values.first { $0.memberID == id }
+    func member(id: String) -> NPCState? { entries[id] }
+
+    func hasYearlyWork(at age: Int) -> Bool {
+        entries.values.contains {
+            $0.activity != .dormant || $0.lastInteractionAge >= age - 4 || !$0.circumstances.isEmpty
+        }
+    }
+
+    private enum CodingKeys: String, CodingKey { case entries }
+
+    init() {}
+
+    /// Older saves may use a role as the dictionary key. Normalize once so
+    /// identity lookups and updates remain constant-time after loading.
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        let saved = try container.decodeIfPresent([String: NPCState].self, forKey: .entries) ?? [:]
+        for key in saved.keys.sorted() {
+            guard var member = saved[key] else { continue }
+            if member.memberID.isEmpty { member.memberID = key }
+            let base = member.memberID
+            var suffix = 1
+            while entries[member.memberID] != nil {
+                member.memberID = "\(base)-\(suffix)"
+                suffix += 1
+            }
+            entries[member.memberID] = member
+        }
     }
 
     mutating func insert(_ member: NPCState) {
         var normalized = member
         if normalized.memberID.isEmpty {
-            normalized.memberID = "\(normalized.role.rawValue)-\(entries.count + 1)"
+            var suffix = entries.count + 1
+            while entries["\(normalized.role.rawValue)-\(suffix)"] != nil { suffix += 1 }
+            normalized.memberID = "\(normalized.role.rawValue)-\(suffix)"
         }
         normalized.clamp()
         upsert(normalized)
@@ -964,9 +1099,6 @@ struct NPCDirectory: Codable, Equatable {
     mutating func update(_ member: NPCState) { insert(member) }
 
     private mutating func upsert(_ member: NPCState) {
-        if let key = entries.first(where: { $0.value.memberID == member.memberID })?.key, key != member.memberID {
-            entries[key] = nil
-        }
         entries[member.memberID] = member
     }
 
@@ -1770,6 +1902,7 @@ enum LifeTimelineResolver {
     }
 
     nonisolated static func isMilestone(_ entry: HistoryEntry) -> Bool {
+        if entry.actionKey == "world.relocate" { return true }
         if let summary = entry.yearSummary {
             return summary.importance >= .major || summary.stageTransition != nil || summary.mortalityWarning != nil
         }
@@ -1811,8 +1944,12 @@ struct HistoryEntry: Equatable, Identifiable {
     let headline: String
     let detail: String
     let deltas: DeltaSummary
+    var actionKey: String? = nil
     var isSilence: Bool = false
     var yearSummary: YearSummary? = nil
+    var eventID: String? = nil
+    var choiceTitle: String? = nil
+    var reactionNote: String? = nil
 
     init(
         id: UInt64,
@@ -1820,22 +1957,30 @@ struct HistoryEntry: Equatable, Identifiable {
         headline: String,
         detail: String,
         deltas: DeltaSummary,
+        actionKey: String? = nil,
         isSilence: Bool = false,
-        yearSummary: YearSummary? = nil
+        yearSummary: YearSummary? = nil,
+        eventID: String? = nil,
+        choiceTitle: String? = nil,
+        reactionNote: String? = nil
     ) {
         self.id = id
         self.age = age
         self.headline = headline
         self.detail = detail
         self.deltas = deltas
+        self.actionKey = actionKey
         self.isSilence = isSilence
         self.yearSummary = yearSummary
+        self.eventID = eventID
+        self.choiceTitle = choiceTitle
+        self.reactionNote = reactionNote
     }
 }
 
 extension HistoryEntry: Codable {
     enum CodingKeys: String, CodingKey {
-        case id, age, headline, detail, deltas, isSilence, yearSummary
+        case id, age, headline, detail, deltas, actionKey, isSilence, yearSummary, eventID, choiceTitle, reactionNote
     }
 
     init(from decoder: Decoder) throws {
@@ -1845,8 +1990,12 @@ extension HistoryEntry: Codable {
         headline = try c.decode(String.self, forKey: .headline)
         detail = try c.decode(String.self, forKey: .detail)
         deltas = try c.decodeIfPresent(DeltaSummary.self, forKey: .deltas) ?? DeltaSummary()
+        actionKey = try c.decodeIfPresent(String.self, forKey: .actionKey)
         isSilence = try c.decodeIfPresent(Bool.self, forKey: .isSilence) ?? false
         yearSummary = try c.decodeIfPresent(YearSummary.self, forKey: .yearSummary)
+        eventID = try c.decodeIfPresent(String.self, forKey: .eventID)
+        choiceTitle = try c.decodeIfPresent(String.self, forKey: .choiceTitle)
+        reactionNote = try c.decodeIfPresent(String.self, forKey: .reactionNote)
     }
 }
 
@@ -1950,7 +2099,7 @@ struct LifeAggregateState: Codable, Equatable {
 }
 
 struct LifeState: Equatable {
-    static let currentSaveVersion = 52
+    static let currentSaveVersion = 72
 
     var saveVersion = currentSaveVersion
     var character: Character
@@ -1958,7 +2107,9 @@ struct LifeState: Equatable {
     var cash = 250
     var flags = LifeFlags()
     var education = EducationState()
+    var athlete = AthleteState()
     var career = CareerState()
+    var burnout = BurnoutState()
     var finance = FinanceState()
     var assets = AssetState()
     var legal = LegalSystem.initialize(runSeed: 1)
@@ -1967,9 +2118,12 @@ struct LifeState: Equatable {
     var family = FamilyState()
     var health = HealthState()
     var startingContext: StartingContext = .ordinary
+    var startingScenario: StartingScenario?
     var coreTrait: CoreTrait = .adaptable
     var personality: PersonalityProfile = .neutral
     var lifeThreads: [LifeThread] = []
+    var storyArcs: [StoryArcRecord] = []
+    var connectedStories: [ConnectedStoryRecord] = []
     var partner: PartnerState?
     var formerRelationships: [FormerRelationship] = []
     var resolvedRelationshipSituations: [ResolvedSituation] = []
@@ -1983,15 +2137,39 @@ struct LifeState: Equatable {
     var endReason: EndReason?
     var actionUsage: [String: Int] = [:]
     var actionUseRecords: [String: ActionUseRecord] = [:]
+    var activityCadence: ActivityCadenceLedger?
     var recentFlavorIDs: [String] = []
     var reactions = ReactionState()
     var aggregates = LifeAggregateState()
     var history: [HistoryEntry] = []
+    /// Oldest first. Simulation reads the bounded recent window; the archive
+    /// is append-only and exposed only to journal readers.
+    var historyArchive: [HistoryEntry] = []
+    var fullHistory: [HistoryEntry] { history + Array(historyArchive.reversed()) }
+    /// Include archived records belonging to visible recent age chapters so
+    /// repeat counts remain correct even after the 40th action of a year.
+    var recentStoryHistory: [HistoryEntry] {
+        let cutoff = character.age - 3
+        return history + Array(historyArchive.reversed().prefix { $0.age >= cutoff })
+    }
+
+    mutating func appendHistory(_ entry: HistoryEntry) {
+        history.insert(entry, at: 0)
+        archiveOlderHistory()
+    }
+
+    private mutating func archiveOlderHistory() {
+        guard history.count > 40 else { return }
+        historyArchive.append(contentsOf: history.dropFirst(40).reversed())
+        history.removeLast(history.count - 40)
+    }
     /// Biography-grade moments are stored independently from the bounded
     /// journal so a long life does not forget its beginning.
     var timeline: [LifeTimelineEntry] = []
     var historySequence: UInt64 = 0
     var recentEventIDs: [String] = []
+    /// Last presentation age for ordinary storylets, used for multi-year spacing.
+    var eventExposureAges: [String: Int] = [:]
     /// Recent player-created signals give the world causal memory without
     /// turning every action into a permanent scripted event.
     var recentDecisionSignals: [LifeSignal] = []
@@ -2017,7 +2195,8 @@ struct LifeState: Equatable {
         origin: OriginPreset = .balanced,
         context: StartingContext = .ordinary,
         trait: CoreTrait = .adaptable,
-        startingAge: Int = 18
+        startingAge: Int = 18,
+        birthplace: CityID? = nil
     ) {
         character = Character(name: name, age: startingAge)
         runSeed = seed
@@ -2026,8 +2205,8 @@ struct LifeState: Equatable {
         assets = AssetSystem.initialize(runSeed: seed)
         legal = LegalSystem.initialize(runSeed: seed)
         prison = PrisonState(prisonRandom: SeededRandom(seed: seed ^ 0x505249534F4E))
-        world = WorldSystem.initialize(runSeed: seed)
-        education.schoolEnvironment = EducationSystem.schoolEnvironment(for: seed)
+        world = WorldSystem.initialize(runSeed: seed, birthplace: birthplace)
+        education.schoolEnvironment = EducationSystem.schoolEnvironment(for: seed, birthplace: birthplace)
         if startingAge < 18 {
             career.level = .unemployed
             career.lastTransition = .started
@@ -2075,9 +2254,12 @@ struct LifeState: Equatable {
     }
 
     mutating func clamp() {
+        let trace = SimulationTrace.begin("State Normalization")
+        defer { SimulationTrace.end("State Normalization", trace) }
         stats.clamp()
         personality.clamp()
         career.clamp()
+        burnout.clamp(currentAge: character.age)
         finance.clamp()
         assets.normalize()
         legal.clamp()
@@ -2094,8 +2276,9 @@ struct LifeState: Equatable {
         flags.hasJob = career.level.isEmployed
         if saveVersion >= 33 && cash < 0 { finance.consumerDebt = EconomyPolicy.checkedAdd(finance.consumerDebt, -cash); cash = 0 }
         education.clamp()
+        athlete.clamp()
         character.age = max(14, character.age)
-        history = Array(history.prefix(40))
+        archiveOlderHistory()
         timeline = Array(timeline.suffix(32))
         lifeThreads = Array(lifeThreads
             .filter { $0.resolution == .permanent || ($0.resolution != .resolved && $0.yearsRemaining > 0 && $0.intensity > 0) }
@@ -2108,6 +2291,7 @@ struct LifeState: Equatable {
         queuedYearEvents = Array(queuedYearEvents.prefix(1))
         yearChoicesResolved = min(2, max(0, yearChoicesResolved))
         actionUseRecords = actionUseRecords.filter { $0.value.age >= character.age - 1 }
+        if activityCadence?.age != character.age { activityCadence = nil }
     }
 
     var isValidSave: Bool {
@@ -2159,6 +2343,11 @@ struct LifeState: Equatable {
         recentEventIDs.removeAll { $0 == id }
         recentEventIDs.insert(id, at: 0)
         recentEventIDs = Array(recentEventIDs.prefix(6))
+        eventExposureAges[id] = character.age
+        eventExposureAges = Dictionary(uniqueKeysWithValues: eventExposureAges
+            .filter { $0.value >= character.age - 8 && $0.value <= character.age }
+            .sorted { $0.value == $1.value ? $0.key < $1.key : $0.value > $1.value }
+            .prefix(32).map { ($0.key, $0.value) })
     }
 
     mutating func rememberDecisionSignal(_ signal: LifeSignal) {
@@ -2219,6 +2408,25 @@ struct LifeReviewModel: Equatable {
         case .unemployed: work = "Ended without steady work."
         }
         let workSituation = state.career.resolvedSituations.first.map { " \($0.title): \($0.outcome)" } ?? ""
+        let founderLegacy: String = {
+            guard let founder = state.career.founder else { return "" }
+            let ending = switch founder.stage {
+            case .exited: "left the company"
+            case .failed: "saw the company fail"
+            default: founder.active ? "was still building the company" : "left the company"
+            }
+            return " Founded a company, operated it for \(founder.yearsOperated) years, and \(ending). Founder legend: \(founder.founderLegend)."
+        }()
+        let presidentialFoundation: String = state.career.politics?.foundationLaunched == true
+            ? " Launched a presidential foundation."
+            : ""
+        let politicalAfterlife: String = {
+            guard let politics = state.career.politics else { return "" }
+            if politics.imprisonedInOffice { return " Indicted in office and sent to federal prison." }
+            if politics.pleaDeal { return " Resigned into a plea and flipped on the donors." }
+            if politics.kingmakerLegacy { return " Left office unindicted with a kingmaker legacy." }
+            return ""
+        }()
 
         let net = state.lifetimeNet
         let cash = state.cash
@@ -2335,7 +2543,9 @@ struct LifeReviewModel: Equatable {
         } ?? "No special talent defined this life."
         let recordedWorldShifts = state.world.recentEventIDs.count + state.world.publicHealth.recentEventIDs.count
         let price = state.world.conditions.price.map { ", with \($0.rawValue) still active" } ?? ""
-        let world = "Lived through a \(state.world.profile.costEnvironment.rawValue) cost environment, \(state.world.profile.laborStructure.rawValue) labor, and a \(state.world.profile.safetyNet.rawValue) safety net. Recorded \(recordedWorldShifts) major world shift\(recordedWorldShifts == 1 ? "" : "s"); ended during \(state.world.conditions.macro.rawValue) conditions and \(state.world.publicHealth.condition.rawValue) public health\(price)."
+        let residence = state.world.residence != state.world.birthplace
+            ? (state.world.residence.map { "Last lived in \($0.summary). " } ?? "") : ""
+        let world = (state.startingScenario.map { "Started in \($0.title). " } ?? "") + (state.world.birthplace.map { "Born in \($0.summary). " } ?? "") + residence + "Lived through a \(state.world.profile.costEnvironment.rawValue) cost environment, \(state.world.profile.laborStructure.rawValue) labor, and a \(state.world.profile.safetyNet.rawValue) safety net. Recorded \(recordedWorldShifts) major world shift\(recordedWorldShifts == 1 ? "" : "s"); ended during \(state.world.conditions.macro.rawValue) conditions and \(state.world.publicHealth.condition.rawValue) public health\(price)."
 
         let pivotal = Array(state.history.filter { entry in
             entry.yearSummary?.stageTransition != nil
@@ -2372,7 +2582,7 @@ struct LifeReviewModel: Equatable {
 
         let schoolLegacy = state.education.definingHighSchoolMemory.map { " High school: \($0)" } ?? ""
         let workout = state.finance.economy.workoutStartedAge.map { " Debt workout began at age \($0); forgiven debt $\(state.finance.economy.forgivenDebt)." } ?? ""
-        let summary = workout + "Ended at \(state.character.age) — \(reason.title). Relationship: \(relationship)\(familyLine) \(work) Financial run: \(financial) Housing: \(housing) Assets: \(assetLine) Health: \(health) Legal: \(legal) Continuity: \(continuity) Shape: \(state.momentum.shape.title.lowercased()).\(schoolLegacy)"
+        let summary = workout + "Ended at \(state.character.age) — \(reason.title). Relationship: \(relationship)\(familyLine) \(work)\(founderLegacy)\(presidentialFoundation)\(politicalAfterlife) Financial run: \(financial) Housing: \(housing) Assets: \(assetLine) Health: \(health) Legal: \(legal) Continuity: \(continuity) Shape: \(state.momentum.shape.title.lowercased()).\(schoolLegacy)"
 
         return LifeReviewModel(
             age: state.character.age,
@@ -2380,7 +2590,7 @@ struct LifeReviewModel: Equatable {
             lifeShape: state.momentum.shape,
             dominantStance: state.momentum.stance,
             educationLine: edu,
-            workLine: work + workSituation,
+            workLine: work + workSituation + founderLegacy + presidentialFoundation + politicalAfterlife,
             financialLine: financial,
             relationshipLine: relationship,
             healthLine: health,
@@ -2411,11 +2621,11 @@ struct LifeReviewModel: Equatable {
 
 extension LifeState: Codable {
     enum CodingKeys: String, CodingKey {
-        case saveVersion, character, stats, cash, flags, education, career, finance, assets, legal, prison, world, family, health, partner, formerRelationships, resolvedRelationshipSituations
-        case startingContext, coreTrait, personality, lifeThreads
+        case saveVersion, character, stats, cash, flags, education, athlete, career, burnout, finance, assets, legal, prison, world, family, health, partner, formerRelationships, resolvedRelationshipSituations
+        case startingContext, startingScenario, coreTrait, personality, lifeThreads, storyArcs, connectedStories
         case npcs, influenceLedger, momentum, recovery, isGameOver, aggregates
-        case history, timeline, historySequence, recentEventIDs, recentDecisionSignals, pendingEvent, lastYearSummary, runSeed, random, randomStreams
-        case lifeStage, mortalityPressure, endReason, actionUsage, actionUseRecords, recentFlavorIDs, reactions, queuedYearEvents, yearChoicesResolved
+        case history, historyArchive, timeline, historySequence, recentEventIDs, eventExposureAges, recentDecisionSignals, pendingEvent, lastYearSummary, runSeed, random, randomStreams
+        case lifeStage, mortalityPressure, endReason, actionUsage, actionUseRecords, activityCadence, recentFlavorIDs, reactions, queuedYearEvents, yearChoicesResolved
     }
 
     private enum LegacyCodingKeys: String, CodingKey { case job }
@@ -2428,19 +2638,32 @@ extension LifeState: Codable {
         cash = try c.decodeIfPresent(Int.self, forKey: .cash) ?? 250
         flags = try c.decodeIfPresent(LifeFlags.self, forKey: .flags) ?? LifeFlags()
         education = try c.decodeIfPresent(EducationState.self, forKey: .education) ?? EducationState()
+        athlete = try c.decodeIfPresent(AthleteState.self, forKey: .athlete) ?? AthleteState()
         if let decodedCareer = try c.decodeIfPresent(CareerState.self, forKey: .career) {
             career = decodedCareer
         } else {
             let legacy = try decoder.container(keyedBy: LegacyCodingKeys.self)
             career = CareerState(legacy: try legacy.decodeIfPresent(JobState.self, forKey: .job) ?? JobState())
         }
+        FounderSystem.seedIfNeeded(&career)
+        if var founder = career.founder, founder.stage == .failed, founder.crisisAge == nil {
+            founder.crisisAge = character.age
+            career.founder = founder
+        }
         finance = try c.decodeIfPresent(FinanceState.self, forKey: .finance) ?? FinanceState()
+        burnout = try c.decodeIfPresent(BurnoutState.self, forKey: .burnout) ?? BurnoutState()
+        if var venture = career.venture, let crisisAge = venture.burnoutCrisisAge {
+            if burnout.pendingCrisis == nil { burnout.pendingCrisis = BurnoutCrisisState(age: crisisAge, source: .career) }
+            venture.burnoutCrisisAge = nil
+            career.venture = venture
+        }
         assets = try c.decodeIfPresent(AssetState.self, forKey: .assets) ?? AssetState()
         family = try c.decodeIfPresent(FamilyState.self, forKey: .family) ?? FamilyState()
         let legacyHealth = stats.health
         health = try c.decodeIfPresent(HealthState.self, forKey: .health)
             ?? HealthState(physicalWellbeing: legacyHealth, mentalWellbeing: legacyHealth)
         startingContext = try c.decodeIfPresent(StartingContext.self, forKey: .startingContext) ?? .ordinary
+        startingScenario = try c.decodeIfPresent(StartingScenario.self, forKey: .startingScenario)
         coreTrait = try c.decodeIfPresent(CoreTrait.self, forKey: .coreTrait) ?? .adaptable
         personality = try c.decodeIfPresent(PersonalityProfile.self, forKey: .personality)
             ?? PersonalitySystem.legacyPlayer(trait: coreTrait)
@@ -2458,16 +2681,38 @@ extension LifeState: Codable {
         endReason = try c.decodeIfPresent(EndReason.self, forKey: .endReason)
         actionUsage = try c.decodeIfPresent([String: Int].self, forKey: .actionUsage) ?? [:]
         actionUseRecords = try c.decodeIfPresent([String: ActionUseRecord].self, forKey: .actionUseRecords) ?? [:]
+        activityCadence = try c.decodeIfPresent(ActivityCadenceLedger.self, forKey: .activityCadence)
         recentFlavorIDs = try c.decodeIfPresent([String].self, forKey: .recentFlavorIDs) ?? []
         reactions = try c.decodeIfPresent(ReactionState.self, forKey: .reactions) ?? ReactionState()
         aggregates = try c.decodeIfPresent(LifeAggregateState.self, forKey: .aggregates) ?? LifeAggregateState()
         history = try c.decodeIfPresent([HistoryEntry].self, forKey: .history) ?? []
+        historyArchive = try c.decodeIfPresent([HistoryEntry].self, forKey: .historyArchive) ?? []
         timeline = try c.decodeIfPresent([LifeTimelineEntry].self, forKey: .timeline)
             ?? history.reversed().filter(LifeTimelineResolver.isMilestone).map {
                 LifeTimelineEntry(id: $0.id, age: $0.age, headline: $0.headline, detail: $0.detail)
             }
         historySequence = try c.decodeIfPresent(UInt64.self, forKey: .historySequence) ?? 0
         recentEventIDs = try c.decodeIfPresent([String].self, forKey: .recentEventIDs) ?? []
+        // Quiet years may leave older entries in the ledger until the next
+        // presentation. Preserve them on reload for exact replay.
+        eventExposureAges = (try c.decodeIfPresent([String: Int].self, forKey: .eventExposureAges) ?? [:])
+            .filter { $0.value <= character.age }
+        if eventExposureAges.count > 32 {
+            eventExposureAges = Dictionary(uniqueKeysWithValues: eventExposureAges
+                .sorted { $0.value == $1.value ? $0.key < $1.key : $0.value > $1.value }
+                .prefix(32).map { ($0.key, $0.value) })
+        }
+        let decodedArcs = try c.decodeIfPresent([StoryArcRecord].self, forKey: .storyArcs) ?? []
+        var seenArcs: Set<StoryArcID> = []
+        storyArcs = decodedArcs.filter {
+            !$0.firstDecision.isFollowUp && $0.firstDecision.arc == $0.arc && seenArcs.insert($0.arc).inserted
+        }
+        let decodedStories = try c.decodeIfPresent([ConnectedStoryRecord].self, forKey: .connectedStories) ?? []
+        var seenStories = Set<String>()
+        connectedStories = decodedStories.filter {
+            $0.decisionAge <= character.age && seenStories.insert($0.arcID).inserted
+        }.prefix(24).map { $0 }
+
         recentDecisionSignals = Array((try c.decodeIfPresent([LifeSignal].self, forKey: .recentDecisionSignals) ?? []).prefix(6))
         pendingEvent = try c.decodeIfPresent(PresentedEvent.self, forKey: .pendingEvent)
         queuedYearEvents = try c.decodeIfPresent([PresentedEvent].self, forKey: .queuedYearEvents) ?? []
@@ -2498,8 +2743,8 @@ enum OriginPreset: String, CaseIterable, Identifiable {
     var detail: String {
         switch self {
         case .balanced: "No changes — a middling start."
-        case .academic: "Smart +15 · Fun −12 · Cash −100"
-        case .social: "Happy +15 · Looks +12 · Smart −10 · Cash −100"
+        case .academic: "Smart +15 · Fun −12"
+        case .social: "Connection +15 · Looks +12 · Smart −10"
         }
     }
 
@@ -2539,6 +2784,9 @@ enum SilentYearEngine {
         }
         if state.stats.play < 35 {
             return "The weeks stacked without a night that felt like yours. You noticed only after it was already a pattern."
+        }
+        if state.career.lawEnforcement?.workedDrugCase == true {
+            return "You worked the drug cases. The year was quieter than the file."
         }
         return silenceForShape(shape, driven: "The year passed without a major turn. Still, the shape of how you spent it stayed with you.")
     }

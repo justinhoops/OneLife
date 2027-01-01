@@ -3,7 +3,7 @@ import SwiftUI
 
 struct PlaytestFeedbackView: View {
     @ObservedObject var simulator: LifeSimulator
-    @Environment(\.dismiss) private var dismiss
+    @Environment(\.gameDismiss) private var dismiss
     @State private var kind: PlaytestAnnotationKind = .boring
     @State private var note = ""
     @State private var report: PlaytestRunReport?
@@ -103,10 +103,10 @@ struct PlaytestFeedbackView: View {
                     }
                 }
             }
-            .navigationTitle("Playtest Notes")
+            .gameTitle("Playtest Notes")
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button("Done") { dismiss() }
+                    GameClose()
                 }
             }
             .onAppear { refresh() }

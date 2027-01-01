@@ -2,6 +2,8 @@
 
 **Purpose:** Track depth, status, and gaps for every special career path. Ensures we never ship shallow versions. Updated after every revival slice. Permanent file.
 
+**Framework:** [DIAMOND_AND_SPECIAL_CAREER_FRAMEWORK.md](DIAMOND_AND_SPECIAL_CAREER_FRAMEWORK.md) is the locked rule for special versus diamond careers, entry gates, and how new paths are added. Update that file when the model changes.
+
 **Core Rule (from POLITICS_CAREER_ANALYSIS.md and old diagnosis):** Every special path must have:
 - Dedicated State struct (not generic fame/heat reuse)
 - Real stage/age curve + drama

@@ -1,3 +1,5 @@
+> Handoff note, 2027-01-01 — This file includes historical scope and verification snapshots. Consult [current state](CURRENT_STATE.md) and [testing](TESTING.md) for working-tree status and evidence limits.
+
 # Release scope
 
 ## Included

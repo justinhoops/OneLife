@@ -338,6 +338,35 @@ enum LifeEventRegistry {
             ]
         ),
 
+        // MARK: Cross-domain work
+        LifeEvent(
+            id: "freelance-care-contract",
+            headline: "A Client Competes With Care",
+            detail: "A client wants a longer contract. The hours overlap with care you already provide at home.",
+            weight: {
+                $0.career.track == .freelance && $0.career.level.isEmployed
+                    && $0.career.skill >= 55 && $0.family.dependentLoad > 0 ? 7 : 0
+            },
+            choices: [
+                choice(.accept, "Take the contract", "Build performance with more workload and care pressure.", health: -3 ... -1, rep: 1...2, text: "The contract fits on paper. The extra hours land at home.", careerAdjustment: .init(performance: 4, workload: 7, burnout: 3), familyCare: 4),
+                choice(.compromise, "Set firm hours", "Build flexibility while keeping room for care.", text: "The client agrees to a narrower schedule. You keep room for care.", careerAdjustment: .init(performance: 2, workload: 2, flexibility: 5), familyCare: -1),
+                choice(.decline, "Protect care time", "Ease workload and care pressure while passing on the contract.", play: 1...2, text: "You turn down the contract and keep the time your household needs.", careerAdjustment: .init(workload: -4, burnout: -4), familyCare: -3)
+            ]
+        ),
+        LifeEvent(
+            id: "trade-knowledge-transfer",
+            headline: "Your Experience Could Train Someone",
+            detail: "A newer colleague needs practical guidance. Teaching them would take time from your own work.",
+            weight: {
+                [.trades, .careService].contains($0.career.track) && $0.career.level.isEmployed
+                    && $0.career.skill >= 60 && $0.career.tenure >= 3 ? 6 : 0
+            },
+            choices: [
+                choice(.focus, "Train your colleague", "Build mentoring experience with extra workload.", health: -2 ... -1, rep: 1...2, text: "You make the difficult parts clear. Someone else can carry them forward.", careerAdjustment: .init(workload: 5, mentorship: 6)),
+                choice(.decline, "Keep your own workload", "Protect your capacity and keep progressing independently.", play: 1...2, text: "You finish your own work and leave the training to someone with time.", careerAdjustment: .init(performance: 2, burnout: -2))
+            ]
+        ),
+
         // MARK: Build
         LifeEvent(
             id: "cash-opening",
@@ -365,8 +394,8 @@ enum LifeEventRegistry {
             detail: "HR posts an internal role one rung up. The posting closes Friday. Your current desk already owns your evenings.",
             weight: { ($0.lifeStage == .build || $0.lifeStage == .pressure) && ($0.job.tier == .entry || $0.job.tier == .skilled) && $0.stats.school >= 50 ? 5 : 0 },
             choices: [
-                choice(.focus, "Go for it", "Spend the week proving you.", school: 2...4, health: -3 ... -1, rep: 1...3, text: "You stay late. Someone notices. The interview is real."),
-                choice(.decline, "Stay put", "Protect what already works.", play: 2...3, health: 1...2, text: "You keep the known load. Ambition waits in the hallway.")
+                choice(.focus, "Go for it", "Build promotion progress at the cost of workload and health.", school: 2...4, health: -3 ... -1, rep: 1...3, text: "You stay late. Someone notices. The interview is real.", careerAdjustment: .init(promotion: 8, workload: 4)),
+                choice(.decline, "Stay put", "Protect recovery time and slow promotion progress.", play: 2...3, health: 1...2, text: "You keep the known load. Ambition waits in the hallway.", careerAdjustment: .init(promotion: -3, workload: -3, burnout: -3))
             ]
         ),
 
@@ -377,8 +406,8 @@ enum LifeEventRegistry {
             detail: "Saturday is already spoken for by errands, inbox, and a body that will not unclench.",
             weight: { ($0.lifeStage == .pressure || $0.stats.health < 50 || $0.stats.play < 42) ? ($0.lifeStage == .pressure ? 8 : 6) : 0 },
             choices: [
-                choice(.recover, "Cancel everything", "Choose rest on purpose.", cash: -1500 ... -1000, play: 3...5, health: 8...11, text: "A quieter weekend gets you back under yourself."),
-                choice(.focus, "Push through", "Keep the pace.", cash: 4000...6500, health: -7 ... -4, text: "You get more done. Monday still arrives angry.")
+                choice(.recover, "Cancel everything", "Recover health and ease work pressure.", play: 3...5, health: 8...11, text: "A quieter weekend gets you back under yourself.", careerAdjustment: .init(workload: -5, burnout: -5)),
+                choice(.focus, "Push through", "Keep your commitments at a cost to health and recovery.", health: -7 ... -4, text: "You get more done. Monday still arrives angry.", careerAdjustment: .init(workload: 4, burnout: 5))
             ]
         ),
         LifeEvent(
@@ -387,8 +416,8 @@ enum LifeEventRegistry {
             detail: "The client email is polite and brutal. Your boss forwards it with one line: \"Walk me through this.\"",
             weight: { $0.job.tier == .skilled && ($0.lifeStage == .build || $0.lifeStage == .pressure) ? 6 : 0 },
             choices: [
-                choice(.focus, "Own the fix", "Stay until it holds.", school: 2...4, health: -3 ... -1, text: "You stay with the problem until the patch is honest."),
-                choice(.decline, "Deflect it", "Protect your pride for now.", cash: -9000 ... -4500, love: -2 ... 0, text: "The cost shows up later in quieter ways.")
+                choice(.focus, "Own the fix", "Rebuild performance while taking on extra work.", school: 2...4, health: -3 ... -1, text: "You stay with the problem until the patch is honest.", careerAdjustment: .init(performance: 3, workload: 4)),
+                choice(.decline, "Deflect it", "Avoid the extra work at a performance cost.", love: -2 ... 0, text: "The cost shows up later in quieter ways.", careerAdjustment: .init(performance: -5, promotion: -4))
             ]
         ),
         LifeEvent(
@@ -464,8 +493,8 @@ enum LifeEventRegistry {
             detail: "A routine bill becomes an argument about risk, trust, and who has been quietly carrying more.",
             weight: { $0.partner != nil && $0.cash < 9000 ? 6 : 0 },
             choices: [
-                choice(.talk, "Open the books", "Make the problem shared and specific.", health: -1 ... 0, bond: 3, resentment: -4, text: "The numbers are uncomfortable. At least the silence is no longer hiding them."),
-                choice(.decline, "Win the argument", "Defend your choices and end the conversation.", love: -3 ... -1, bond: -4, resentment: 5, text: "You get the last word. It costs more than the bill did.")
+                choice(.talk, "Open the books", "Make the problem shared and specific.", health: -1 ... 0, bond: 3, resentment: -4, text: "The numbers are uncomfortable. At least the silence is no longer hiding them.", decisionEffort: .restore(2, in: .relationships)),
+                choice(.decline, "Win the argument", "Defend your choices and end the conversation.", love: -3 ... -1, bond: -4, resentment: 5, text: "You get the last word. It costs more than the bill did.", decisionEffort: .stress(2, in: .relationships))
             ]
         ),
         LifeEvent(
@@ -477,8 +506,8 @@ enum LifeEventRegistry {
                 return worked >= 10 && $0.stats.health < 50 ? ($0.lifeStage == .pressure ? 7 : 5) : 0
             },
             choices: [
-                choice(.recover, "Take the leave", "Lose income before you lose capacity.", cash: -7000 ... -4000, play: 1...2, health: 7...10, text: "You step away before your body makes the decision for you."),
-                choice(.focus, "Power through", "Keep the paycheck and absorb the warning.", cash: 6000...9000, health: -8 ... -5, text: "The deposit clears. The pain learns your schedule.")
+                choice(.recover, "Take the leave", "Lose income before you lose capacity.", cash: -7000 ... -4000, play: 1...2, health: 7...10, text: "You step away before your body makes the decision for you.", decisionEffort: .restore(3, in: .health)),
+                choice(.focus, "Power through", "Keep the paycheck and absorb the warning.", cash: 6000...9000, health: -8 ... -5, text: "The deposit clears. The pain learns your schedule.", decisionEffort: .stress(4, in: .career))
             ]
         ),
         LifeEvent(
@@ -508,7 +537,8 @@ enum LifeEventRegistry {
         )
     ]
 
-    static let all: [LifeEvent] = compact + EssentialStoryletRegistry.all
+    static let all: [LifeEvent] = compact + EssentialStoryletRegistry.all + CrossDomainStoryletRegistry.all
+    static let eventIDs: Set<String> = Set(all.map(\.id))
 
     private static func choice(
         _ id: EventChoiceID,
@@ -525,7 +555,10 @@ enum LifeEventRegistry {
         education: EducationChoiceEffect? = nil,
         relationship: SimulationRole? = nil,
         rapport: Int? = nil,
-        text: String
+        text: String,
+        decisionEffort: BurnoutDecisionEffort? = nil,
+        careerAdjustment: StoryCareerAdjustment? = nil,
+        familyCare: Int? = nil
     ) -> EventChoice {
         EventChoice(
             id: id,
@@ -536,7 +569,10 @@ enum LifeEventRegistry {
             narrative: text,
             educationEffect: education,
             relationshipRole: relationship,
-            npcRapportDelta: rapport
+            npcRapportDelta: rapport,
+            decisionEffort: decisionEffort,
+            careerAdjustment: careerAdjustment,
+            familyCareAdjustment: familyCare
         )
     }
 }
@@ -546,42 +582,26 @@ enum LifeEventRegistry {
 /// Owns seeded storylet selection, anti-repeat weighting, social context, Echo,
 /// and state-derived vibe. The simulator only asks for the next narrative beat.
 enum NarrativeEventSystem {
+    /// Ordinary storylets need time to become relevant again. Urgent domain
+    /// situations and authored arc follow-ups use their own scheduling rules.
+    static func spacingYears(for id: String, state: LifeState) -> Int {
+        if id == "health-reset" && state.stats.health < 35 { return 2 }
+        if ["burnout-weekend", "health-reset", "promotion-or-plateau", "career-bad-manager"].contains(id) {
+            return 7
+        }
+        if id == "financial-recovery" { return 2 }
+        if BundledLifeContentRegistry.domainEventIDs.contains(id) { return 6 }
+        if BundledLifeContentRegistry.allEventIDs.contains(id) { return 5 }
+        return 4
+    }
+
     static func select(state: inout LifeState) -> LifeEvent? {
-        let bundled = BundledLifeContentRegistry.pack.events.map { $0.lifeEvent(for: state) }
+        let trace = SimulationTrace.begin("Event Selection")
+        defer { SimulationTrace.end("Event Selection", trace) }
+        let bundled = BundledLifeContentRegistry.allEvents.map { $0.lifeEvent(for: state) }
         let candidates = (LifeEventRegistry.all + bundled)
             .filter { SituationStoryletPolicy.allows(eventID: $0.id, state: state) }
-            .map { event -> (LifeEvent, Int) in
-                var weight = max(0, event.weight(state))
-                if BundledLifeContentRegistry.eventIDs.contains(event.id) {
-                    let count = state.aggregates.personalityPivotalEvents
-                    let lastAge = state.aggregates.lastPersonalityPivotalAge
-                    if count >= 6 || state.character.age - lastAge < 3 {
-                        weight = 0
-                    } else if count < 3, weight > 0 {
-                        weight = min(100, weight + 3)
-                    }
-                }
-                weight = TalentSystem.eventWeight(eventID: event.id, baseWeight: weight, state: state)
-                switch state.lifeStage {
-                case .adolescence:
-                    weight = EducationSystem.schoolEventWeight(eventID: event.id, baseWeight: weight, state: state)
-                case .launch:
-                    if ["school-pressure", "first-rent-scare", "friend-group-split", "mentor-referral", "second-chance-application", "school-reunion", "old-rumor-resurfaces", "family-obligation-follows", "application-insecurity", "college-first-weeks", "college-aid-gap", "college-major-doubt", "college-internship-opening"].contains(event.id) { weight += 2 }
-                case .build:
-                    if ["cash-opening", "move-in-question", "promotion-or-plateau"].contains(event.id) { weight += 2 }
-                case .pressure:
-                    if ["burnout-weekend", "skilled-work-setback", "relationship-audit", "midlife-health-scare"].contains(event.id) { weight += 2 }
-                case .legacy:
-                    if ["health-reset", "who-you-still-call", "one-more-year-work"].contains(event.id) { weight += 3 }
-                    if event.id == "school-pressure" || event.id == "first-rent-scare" { weight = 0 }
-                }
-                if state.recentEventIDs.first(where: { id in LifeEventRegistry.all.contains { $0.id == id } }) == event.id {
-                    weight = 0
-                } else if state.recentEventIDs.contains(event.id) {
-                    weight = max(1, weight / 4)
-                }
-                return (event, weight)
-            }
+            .map { ($0, selectionWeight(for: $0, state: state)) }
             .filter { $0.1 > 0 }
 
         let total = candidates.reduce(0) { $0 + $1.1 }
@@ -601,9 +621,55 @@ enum NarrativeEventSystem {
         return candidates.last.map { flavor($0.0, state: &state) }
     }
 
+    /// A zero authored weight is an eligibility veto. Modifiers may only
+    /// reweight eligible events, including during repeat suppression.
+    static func selectionWeight(for event: LifeEvent, state: LifeState) -> Int {
+        guard SituationStoryletPolicy.allows(eventID: event.id, state: state) else { return 0 }
+        if let lastAge = state.eventExposureAges[event.id],
+           state.character.age - lastAge < spacingYears(for: event.id, state: state) {
+            return 0
+        }
+        if EducationSystem.isHighSchoolEvent(event.id),
+           state.education.phase != .highSchool || state.lifeStage != .adolescence {
+            return 0
+        }
+        var weight = max(0, event.weight(state))
+        guard weight > 0 else { return 0 }
+        if BundledLifeContentRegistry.eventIDs.contains(event.id) {
+            let count = state.aggregates.personalityPivotalEvents
+            let lastAge = state.aggregates.lastPersonalityPivotalAge
+            if count >= 6 || state.character.age - lastAge < 3 {
+                return 0
+            } else if count < 3, weight > 0 {
+                weight = min(100, weight + 3)
+            }
+        }
+        weight = TalentSystem.eventWeight(eventID: event.id, baseWeight: weight, state: state)
+        switch state.lifeStage {
+        case .adolescence:
+            weight = EducationSystem.schoolEventWeight(eventID: event.id, baseWeight: weight, state: state)
+        case .launch:
+            if ["school-pressure", "first-rent-scare", "friend-group-split", "mentor-referral", "second-chance-application", "school-reunion", "old-rumor-resurfaces", "family-obligation-follows", "application-insecurity", "college-first-weeks", "college-aid-gap", "college-major-doubt", "college-internship-opening"].contains(event.id) { weight += 2 }
+        case .build:
+            if ["cash-opening", "move-in-question", "promotion-or-plateau"].contains(event.id) { weight += 2 }
+        case .pressure:
+            if ["burnout-weekend", "skilled-work-setback", "relationship-audit", "midlife-health-scare"].contains(event.id) { weight += 2 }
+        case .legacy:
+            if ["health-reset", "who-you-still-call", "one-more-year-work"].contains(event.id) { weight += 3 }
+            if event.id == "school-pressure" || event.id == "first-rent-scare" { return 0 }
+        }
+        if state.recentEventIDs.first(where: { id in LifeEventRegistry.eventIDs.contains(id) }) == event.id {
+            return 0
+        } else if state.recentEventIDs.contains(event.id) {
+            weight = max(1, weight / 4)
+        }
+        return max(0, weight)
+    }
+
     private static func flavor(_ event: LifeEvent, state: inout LifeState) -> LifeEvent {
+        let contextualEvent = StoryArcSystem.contextualize(event, state: state)
         var socialSystem = SocialReactivitySystem()
-        var flavored = socialSystem.contextualize(event, state: &state)
+        var flavored = socialSystem.contextualize(contextualEvent, state: &state)
         if let echo = EchoFlavorResolver.line(state: state) {
             flavored = LifeEvent(
                 id: flavored.id,
@@ -662,4 +728,225 @@ enum EchoFlavorResolver {
         }
         return nil
     }
+}
+
+// MARK: - Authored cross-domain arcs
+
+enum StoryArcSystem {
+    static func canOffer(_ arc: StoryArcID, followUp: Bool, state: LifeState) -> Bool {
+        let record = state.storyArcs.first { $0.arc == arc }
+        if followUp {
+            let delay = arc == .debtTrust ? 1 : 2
+            guard let record, !record.followUpResolved, state.character.age >= record.decisionAge + delay else { return false }
+            switch arc {
+            case .promotionCare:
+                return state.career.level.isEmployed && state.career.track == record.careerTrack
+            case .debtTrust:
+                return state.partner != nil && state.partner?.startedAge == record.partnerStartedAge
+            case .retirementIdentity:
+                return state.career.level == .retired
+            }
+        }
+        guard record == nil else { return false }
+        switch arc {
+        case .promotionCare:
+            return [.entry, .established].contains(state.career.level)
+                && [.normal, .partTime].contains(state.career.careerClass)
+                && [.office, .trades, .careService].contains(state.career.track)
+                && state.career.performance >= 60
+                && (state.family.dependentLoad > 0 || state.family.caregivingLoad >= 8)
+        case .debtTrust:
+            return state.partner != nil && state.finance.totalDebt >= 10_000 && state.finance.financialStress >= 30
+        case .retirementIdentity:
+            return state.career.level == .retired && state.character.age >= 60
+        }
+    }
+
+    private static func adjustment(_ decision: StoryArcDecision) -> StoryArcAdjustment {
+        switch decision {
+        case .promotionTake:
+            return .init(career: .init(promotion: 18, workload: 12, burnout: 6), careLoad: 5)
+        case .promotionFlexible:
+            return .init(career: .init(promotion: 8, workload: 3, flexibility: 8), careLoad: -5)
+        case .promotionProtect:
+            return .init(career: .init(promotion: -8, workload: -8, burnout: -5), careLoad: -6)
+        case .promotionRenew:
+            return .init(career: .init(promotion: 10, workload: 4, burnout: 3), careLoad: 2)
+        case .promotionRedistribute:
+            return .init(career: .init(performance: -2, workload: -8, burnout: -5), careLoad: -4)
+        case .debtDisclose:
+            return .init(financialStress: -4, setBudget: true)
+        case .debtPayQuietly:
+            return .init(financialStress: -3)
+        case .debtDelay:
+            return .init(financialStress: 4)
+        case .debtSharedBudget:
+            return .init(financialStress: -5, setBudget: true)
+        case .debtExtraPayment:
+            return .init(financialStress: -2)
+        case .retirementMentor:
+            return .init(career: .init(mentorship: 12, readiness: 4))
+        case .retirementConsult:
+            return .init(career: .init(workload: 6, mentorship: 4))
+        case .retirementRest:
+            return .init(career: .init(workload: -8, burnout: -6, readiness: 4))
+        case .retirementCommit:
+            return .init(career: .init(workload: 3, mentorship: 8))
+        case .retirementSimplify:
+            return .init(career: .init(workload: -6, burnout: -4, readiness: 3))
+        }
+    }
+
+    static func apply(_ decision: StoryArcDecision, state: inout LifeState) {
+        guard canOffer(decision.arc, followUp: decision.isFollowUp, state: state) else { return }
+        if decision.isFollowUp {
+            if let index = state.storyArcs.firstIndex(where: { $0.arc == decision.arc }) {
+                state.storyArcs[index].followUpResolved = true
+            }
+        } else {
+            state.storyArcs.append(StoryArcRecord(
+                arc: decision.arc, firstDecision: decision, decisionAge: state.character.age,
+                partnerStartedAge: state.partner?.startedAge,
+                careerTrack: decision.arc == .promotionCare ? state.career.track : nil
+            ))
+        }
+        let changes = adjustment(decision)
+        if let career = changes.career { CareerSystem.applyStoryAdjustment(career, state: &state) }
+        if changes.careLoad != 0 { FamilySystem.applyStoryCareLoad(changes.careLoad, state: &state) }
+        if changes.financialStress != 0 || changes.setBudget {
+            FinanceSystem.applyStoryAdjustment(stress: changes.financialStress, setBudget: changes.setBudget, state: &state)
+        }
+        let pressure: (ConsequenceDomain, ConsequenceDomain, LifeThreadKind, String, String)?
+        switch decision {
+        case .promotionTake:
+            pressure = (.career, .health, .burnout, "The new role costs energy", "Extra responsibility is narrowing recovery time.")
+        case .debtDelay:
+            pressure = (.finance, .relationships, .debt, "Unspoken debt strains trust", "The household has not agreed on how to handle the balance.")
+        case .retirementConsult:
+            pressure = (.career, .health, .burnout, "Work followed you into retirement", "Requests for advice are taking time from rest.")
+        default:
+            pressure = nil
+        }
+        if let (source, target, kind, headline, detail) = pressure {
+            LifeThreadSystem.open([DomainConsequence(
+                source: source, target: target, kind: kind, magnitude: .minor,
+                openedAge: state.character.age, yearsRemaining: 3, headline: headline, detail: detail
+            )], state: &state)
+        }
+    }
+
+    /// Give rare, context-sensitive openings a chance before the general pool.
+    /// Each opening is resolved once per life, so it cannot monopolize the queue.
+    static func openingEvent(state: LifeState) -> LifeEvent? {
+        for arc in [StoryArcID.debtTrust, .promotionCare] where canOffer(arc, followUp: false, state: state) {
+            if let event = CrossDomainStoryletRegistry.all.first(where: {
+                $0.choices.first?.storyDecision?.arc == arc
+                    && $0.choices.first?.storyDecision?.isFollowUp == false
+            }) {
+                return event
+            }
+        }
+        return nil
+    }
+
+    /// Due chapters are presented before random storylets so a chosen arc can
+    /// reach its follow-up even when the event pool is large.
+    static func dueEvent(state: LifeState) -> LifeEvent? {
+        let due = state.storyArcs
+            .filter { canOffer($0.arc, followUp: true, state: state) }
+            .sorted {
+                if $0.decisionAge == $1.decisionAge { return $0.arc.rawValue < $1.arc.rawValue }
+                return $0.decisionAge < $1.decisionAge
+            }
+        for record in due {
+            if let event = CrossDomainStoryletRegistry.all.first(where: {
+                $0.choices.first?.storyDecision?.arc == record.arc
+                    && $0.choices.first?.storyDecision?.isFollowUp == true
+            }) {
+                return contextualize(event, state: state)
+            }
+        }
+        return nil
+    }
+
+    static func contextualize(_ event: LifeEvent, state: LifeState) -> LifeEvent {
+        guard let decision = event.choices.first?.storyDecision, decision.isFollowUp,
+              let record = state.storyArcs.first(where: { $0.arc == decision.arc }) else { return event }
+        return LifeEvent(id: event.id, headline: event.headline, detail: record.firstDecision.followUpDetail,
+                         weight: event.weight, choices: event.choices)
+    }
+}
+
+enum CrossDomainStoryletRegistry {
+    private static func choice(
+        _ id: EventChoiceID, _ decision: StoryArcDecision, _ title: String, _ detail: String,
+        _ effects: EffectRange = EffectRange(), partner: PartnerEffect = PartnerEffect(),
+        purpose: FinancialPurpose? = nil, narrative: String
+    ) -> EventChoice {
+        EventChoice(id: id, title: title, detail: detail, effects: effects, partnerEffect: partner,
+                    narrative: narrative, personalityImpulse: decision.personalityImpulse,
+                    financialPurpose: purpose, storyDecision: decision)
+    }
+
+    private static func event(
+        _ id: String, _ arc: StoryArcID, followUp: Bool = false,
+        _ headline: String, _ detail: String, choices: [EventChoice]
+    ) -> LifeEvent {
+        LifeEvent(id: id, headline: headline, detail: detail, weight: {
+            StoryArcSystem.canOffer(arc, followUp: followUp, state: $0) ? (followUp ? 9 : 7) : 0
+        }, choices: choices)
+    }
+
+    static let all: [LifeEvent] = [
+        event("arc-promotion-care", .promotionCare, "A Promotion Competes With Care",
+              "Your manager wants a stronger commitment just as care at home needs more of your week.", choices: [
+                choice(.accept, .promotionTake, "Pursue the promotion", "Build promotion momentum with more workload and care pressure.",
+                       EffectRange(health: -3 ... -2, rep: 1...2), narrative: "You accepted the extra responsibility. Someone at home will have to cover more care."),
+                choice(.compromise, .promotionFlexible, "Negotiate a schedule", "Trade some momentum for flexibility and less care load.",
+                       EffectRange(rep: 0...1), narrative: "You put the care schedule beside the work schedule and negotiated around both."),
+                choice(.decline, .promotionProtect, "Protect the care schedule", "Reduce workload and burnout while slowing promotion progress.",
+                       EffectRange(play: 1...2), narrative: "You kept the time available for care. The promotion case can wait.")
+              ]),
+        event("arc-promotion-care-return", .promotionCare, followUp: true, "The Schedule Faces Its Test",
+              "The arrangement needs another decision.", choices: [
+                choice(.accept, .promotionRenew, "Renew the commitment", "Gain momentum with more work and care pressure.",
+                       EffectRange(health: -2 ... -1, rep: 1...2), narrative: "You renewed the commitment and saw the extra demands coming."),
+                choice(.decline, .promotionRedistribute, "Redistribute the load", "Reduce workload and care pressure at a performance cost.",
+                       EffectRange(play: 1...2), narrative: "You gave up some work ground to make the week sustainable.")
+              ]),
+        event("arc-debt-trust", .debtTrust, "The Debt Enters Your Home",
+              "Your partner notices that money decisions have become harder to discuss.", choices: [
+                choice(.accept, .debtDisclose, "Open the accounts together", "Start a budget and build trust at home.",
+                       partner: PartnerEffect(bond: 6, resentment: -5), narrative: "You showed the balances. The conversation was awkward and useful."),
+                choice(.compromise, .debtPayQuietly, "Make a private payment", "Pay up to $3,000 from available cash. Questions may remain.",
+                       EffectRange(cash: -3000 ... -3000), partner: PartnerEffect(resentment: 2), purpose: .debtPayment,
+                       narrative: "You put available cash toward the debt. The silence at home remained."),
+                choice(.decline, .debtDelay, "Put off the conversation", "Keep cash today while trust and financial stress worsen.",
+                       EffectRange(play: 1...2), partner: PartnerEffect(resentment: 5), narrative: "You postponed the talk. Your partner noticed the distance.")
+              ]),
+        event("arc-debt-trust-return", .debtTrust, followUp: true, "The Household Revisits Its Numbers",
+              "The money conversation has another chapter.", choices: [
+                choice(.accept, .debtSharedBudget, "Renew the shared budget", "Ease stress and strengthen trust.",
+                       partner: PartnerEffect(bond: 4, resentment: -3), narrative: "You agreed on what the household can actually afford."),
+                choice(.decline, .debtExtraPayment, "Prioritize a payment", "Pay up to $2,000 from available cash.",
+                       EffectRange(cash: -2000 ... -2000), partner: PartnerEffect(resentment: 1), purpose: .debtPayment,
+                       narrative: "You reduced the balance, leaving some of the conversation unfinished.")
+              ]),
+        event("arc-retirement-identity", .retirementIdentity, "Your Calendar Loses Its Shape",
+              "The working week is gone. You get to decide what deserves a place in its space.", choices: [
+                choice(.accept, .retirementMentor, "Mentor someone newer", "Build mentoring experience and a sense of direction.",
+                       EffectRange(play: 1...2, rep: 2...3), narrative: "You offered the lessons that took years to learn."),
+                choice(.compromise, .retirementConsult, "Offer limited advice", "Keep a professional connection with some work pressure.",
+                       EffectRange(rep: 1...2), narrative: "You agreed to occasional advice and learned how quickly favors accumulate."),
+                choice(.decline, .retirementRest, "Protect unstructured time", "Reduce workload and burnout while restoring energy.",
+                       EffectRange(play: 1...2, health: 2...3), narrative: "You let the days be yours before filling them again.")
+              ]),
+        event("arc-retirement-identity-return", .retirementIdentity, followUp: true, "A New Routine Takes Hold",
+              "You can choose how much of the old working life to keep.", choices: [
+                choice(.accept, .retirementCommit, "Commit to mentoring", "Build mentoring with a modest time commitment.",
+                       EffectRange(play: 1...2, rep: 2...3), narrative: "You gave mentoring a regular place in the week."),
+                choice(.decline, .retirementSimplify, "Keep the calendar light", "Reduce workload and burnout.",
+                       EffectRange(health: 1...3), narrative: "You made room for rest and the people outside work.")
+              ])
+    ]
 }

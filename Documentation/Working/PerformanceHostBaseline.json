@@ -1,0 +1,71 @@
+{
+  "commit": "de326fec54dcbd28fe1f06c33337ce6cd673544b",
+  "host": "macOS-26.4.1-arm64-arm-64bit",
+  "metrics": {
+    "action": {
+      "p95_ns": 203334,
+      "samples": 11500
+    },
+    "asset_preparation": {
+      "p95_ns": 1500,
+      "samples": 150
+    },
+    "asset_settlement": {
+      "p95_ns": 1625,
+      "samples": 150
+    },
+    "cast_100": {
+      "p95_ns": 181875,
+      "samples": 150
+    },
+    "cast_500": {
+      "p95_ns": 943834,
+      "samples": 150
+    },
+    "cast_resolution": {
+      "p95_ns": 11792,
+      "samples": 150
+    },
+    "event_selection": {
+      "p95_ns": 202708,
+      "samples": 150
+    },
+    "finance_settlement": {
+      "p95_ns": 2958,
+      "samples": 150
+    },
+    "local_json_load": {
+      "p95_ns": 1540041,
+      "samples": 150
+    },
+    "local_json_save": {
+      "p95_ns": 2180292,
+      "samples": 150
+    },
+    "persistence_enqueue": {
+      "p95_ns": 12458,
+      "samples": 150
+    },
+    "state_normalization": {
+      "p95_ns": 1625,
+      "samples": 150
+    },
+    "year": {
+      "p95_ns": 331125,
+      "samples": 250
+    },
+    "year_health_recovery_recovery": {
+      "p95_ns": 123416,
+      "samples": 150
+    },
+    "year_maximum_age_terminal": {
+      "p95_ns": 144042,
+      "samples": 150
+    },
+    "year_ordinary_event": {
+      "p95_ns": 315250,
+      "samples": 150
+    }
+  },
+  "runs": 3
+}

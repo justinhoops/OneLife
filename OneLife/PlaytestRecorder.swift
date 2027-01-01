@@ -50,6 +50,10 @@ nonisolated struct PlaytestSource: Codable, Equatable {
         Self(kind: .instantAction, identifier: "context:\(id.rawValue)", domain: ContextActionSystem.domain(for: id).rawValue)
     }
 
+    @MainActor static func crimeOperation(_ operation: CrimeOperationType) -> Self {
+        Self(kind: .instantAction, identifier: operation.actionKey, domain: "crime")
+    }
+
     static func event(_ id: String) -> Self {
         Self(kind: .eventPresented, identifier: id, domain: nil)
     }

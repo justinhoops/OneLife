@@ -1,0 +1,665 @@
+{
+  "schemaVersion": 1,
+  "arcs": [
+    {
+      "id": "care-at-work",
+      "delay": 2,
+      "continuity": "sameCareer",
+      "opening": {
+        "id": "connected-care-work-open",
+        "headline": "The Care Calendar Reaches Work",
+        "detail": "Your manager offers a demanding assignment just as your dependents need a steadier routine.",
+        "baseWeight": 5,
+        "cooldown": 6,
+        "stages": [
+          "build",
+          "pressure"
+        ],
+        "predicate": {
+          "requiredDomainStates": [
+            "employed",
+            "hasDependents"
+          ]
+        },
+        "choices": [
+          {
+            "id": "accept",
+            "title": "Take the assignment",
+            "detail": "Build work performance with more strain at home.",
+            "narrative": "You took the assignment and arranged care around it.",
+            "effects": {
+              "health": -2,
+              "rep": 2
+            },
+            "domainAdjustment": {
+              "careerPerformance": 4,
+              "careerWorkload": 6,
+              "careerBurnout": 3
+            }
+          },
+          {
+            "id": "compromise",
+            "title": "Negotiate fixed hours",
+            "detail": "Trade some visibility for flexibility.",
+            "narrative": "You negotiated hours that fit the care schedule.",
+            "effects": {
+              "play": 1
+            },
+            "domainAdjustment": {
+              "careerFlexibility": 6,
+              "careLoad": -3
+            }
+          },
+          {
+            "id": "decline",
+            "title": "Protect the care routine",
+            "detail": "Keep time available and let the assignment go.",
+            "narrative": "You turned down the assignment to keep the routine stable.",
+            "effects": {
+              "love": 2,
+              "rep": -1
+            },
+            "domainAdjustment": {
+              "careerBurnout": -3,
+              "careLoad": -2
+            }
+          }
+        ]
+      },
+      "followUp": {
+        "id": "connected-care-work-return",
+        "headline": "The Arrangement Faces Its Test",
+        "detail": "The work arrangement needs another decision.",
+        "baseWeight": 5,
+        "cooldown": 6,
+        "stages": [
+          "build",
+          "pressure"
+        ],
+        "predicate": {
+          "requiredDomainStates": [
+            "employed"
+          ]
+        },
+        "choices": [
+          {
+            "id": "accept",
+            "title": "Take on the demands",
+            "detail": "Accept more responsibility and work pressure.",
+            "narrative": "You agreed to the new demands, knowing the week would be heavier.",
+            "effects": {
+              "rep": 2,
+              "health": -1
+            },
+            "domainAdjustment": {
+              "careerWorkload": 5,
+              "careerBurnout": 3,
+              "careerPerformance": 3
+            }
+          },
+          {
+            "id": "decline",
+            "title": "Redistribute the time",
+            "detail": "Reduce workload and make more room for care.",
+            "narrative": "You redistributed the work and made room in the care schedule.",
+            "effects": {
+              "love": 2,
+              "play": 1
+            },
+            "domainAdjustment": {
+              "careerWorkload": -5,
+              "careLoad": -4,
+              "careerFlexibility": 3
+            }
+          }
+        ]
+      },
+      "followUpDetails": {
+        "accept": "The assignment delivered visibility. The care arrangements are wearing thin.",
+        "compromise": "The fixed hours held up. Your manager wants to know whether they can continue.",
+        "decline": "You protected the routine. A new opening asks whether your limits have changed."
+      }
+    },
+    {
+      "id": "household-balance",
+      "delay": 2,
+      "continuity": "samePartner",
+      "opening": {
+        "id": "connected-household-open",
+        "headline": "A Balance Appears At Dinner",
+        "detail": "Your partner notices a debt balance on a shared statement. You have different ideas about what to do next.",
+        "baseWeight": 5,
+        "cooldown": 6,
+        "stages": [
+          "launch",
+          "build",
+          "pressure",
+          "legacy"
+        ],
+        "predicate": {
+          "requiredDomainStates": [
+            "partnered",
+            "hasDebt"
+          ]
+        },
+        "choices": [
+          {
+            "id": "accept",
+            "title": "Review it together",
+            "detail": "Build trust and reduce financial stress.",
+            "narrative": "You put the balances on the table and listened.",
+            "effects": {
+              "love": 2,
+              "play": -1
+            },
+            "domainAdjustment": {
+              "financialStress": -5
+            },
+            "partnerEffect": {
+              "bond": 5,
+              "resentment": -4
+            }
+          },
+          {
+            "id": "compromise",
+            "title": "Set a review date",
+            "detail": "Keep the conversation open with a clear date.",
+            "narrative": "You agreed on a date to review the numbers.",
+            "effects": {
+              "play": 1
+            },
+            "domainAdjustment": {
+              "financialStress": -1
+            },
+            "partnerEffect": {
+              "bond": 2
+            }
+          },
+          {
+            "id": "decline",
+            "title": "Change the subject",
+            "detail": "Avoid the discussion while stress and resentment grow.",
+            "narrative": "You changed the subject. The question stayed in the room.",
+            "effects": {
+              "play": 1
+            },
+            "domainAdjustment": {
+              "financialStress": 4
+            },
+            "partnerEffect": {
+              "resentment": 5
+            }
+          }
+        ]
+      },
+      "followUp": {
+        "id": "connected-household-return",
+        "headline": "The Shared Numbers Return Home",
+        "detail": "The household is back at the same question.",
+        "baseWeight": 5,
+        "cooldown": 6,
+        "stages": [
+          "launch",
+          "build",
+          "pressure",
+          "legacy"
+        ],
+        "predicate": {
+          "requiredDomainStates": [
+            "partnered"
+          ]
+        },
+        "choices": [
+          {
+            "id": "accept",
+            "title": "Agree on a budget",
+            "detail": "Reduce stress and strengthen trust.",
+            "narrative": "You agreed on a budget both of you could follow.",
+            "effects": {
+              "love": 2
+            },
+            "domainAdjustment": {
+              "financialStress": -5
+            },
+            "partnerEffect": {
+              "bond": 4,
+              "resentment": -4
+            }
+          },
+          {
+            "id": "decline",
+            "title": "Keep separate accounts",
+            "detail": "Keep financial boundaries and accept some distance.",
+            "narrative": "You agreed to keep accounts separate for now.",
+            "effects": {
+              "play": 1
+            },
+            "domainAdjustment": {
+              "financialStress": 2
+            },
+            "partnerEffect": {
+              "resentment": 2
+            }
+          }
+        ]
+      },
+      "followUpDetails": {
+        "accept": "The numbers you shared are back on the table. Your partner wants a plan.",
+        "compromise": "The review date has arrived. Your partner wants to know what happens next.",
+        "decline": "The subject you avoided has returned, along with the strain at home."
+      }
+    },
+    {
+      "id": "health-and-work",
+      "delay": 2,
+      "continuity": "sameCondition",
+      "opening": {
+        "id": "connected-health-work-open",
+        "headline": "Your Treatment Meets The Workweek",
+        "detail": "Managing an existing condition takes time. Your work schedule leaves little room for appointments.",
+        "baseWeight": 5,
+        "cooldown": 6,
+        "stages": [
+          "build",
+          "pressure"
+        ],
+        "predicate": {
+          "requiredDomainStates": [
+            "employed",
+            "hasCondition"
+          ]
+        },
+        "choices": [
+          {
+            "id": "accept",
+            "title": "Make time for care",
+            "detail": "Prioritize health and reduce work pressure.",
+            "narrative": "You reserved time for care and adjusted your schedule.",
+            "effects": {
+              "health": 3,
+              "play": -1
+            },
+            "domainAdjustment": {
+              "careerWorkload": -3,
+              "careerFlexibility": 3
+            }
+          },
+          {
+            "id": "compromise",
+            "title": "Ask for flexibility",
+            "detail": "Build flexibility with a small work cost.",
+            "narrative": "You discussed a schedule that leaves room for appointments.",
+            "effects": {
+              "health": 1,
+              "rep": -1
+            },
+            "domainAdjustment": {
+              "careerFlexibility": 5
+            }
+          },
+          {
+            "id": "decline",
+            "title": "Keep the current hours",
+            "detail": "Preserve work visibility at a health cost.",
+            "narrative": "You kept the hours and felt the strain of the crowded week.",
+            "effects": {
+              "health": -3,
+              "rep": 1
+            },
+            "domainAdjustment": {
+              "careerBurnout": 3
+            }
+          }
+        ]
+      },
+      "followUp": {
+        "id": "connected-health-work-return",
+        "headline": "The Schedule Still Needs Care",
+        "detail": "Your condition still needs attention. The arrangement is worth reviewing.",
+        "baseWeight": 5,
+        "cooldown": 6,
+        "stages": [
+          "launch",
+          "build",
+          "pressure",
+          "legacy"
+        ],
+        "predicate": {
+          "requiredDomainStates": [
+            "hasCondition"
+          ]
+        },
+        "choices": [
+          {
+            "id": "accept",
+            "title": "Protect recovery time",
+            "detail": "Give health more room in the week.",
+            "narrative": "You made a steadier plan for recovery.",
+            "effects": {
+              "health": 3,
+              "play": -1
+            }
+          },
+          {
+            "id": "decline",
+            "title": "Leave the week unchanged",
+            "detail": "Keep the routine while strain continues.",
+            "narrative": "You left the routine in place and felt the fatigue linger.",
+            "effects": {
+              "health": -2,
+              "play": 1
+            }
+          }
+        ]
+      },
+      "followUpDetails": {
+        "accept": "The time you reserved helped. You can now decide how to sustain it.",
+        "compromise": "The flexible hours gave you some room. The next stretch needs a plan.",
+        "decline": "The hours stayed fixed. The strain has made the decision harder to postpone."
+      }
+    },
+    {
+      "id": "property-budget",
+      "delay": 3,
+      "continuity": "sameProperty",
+      "opening": {
+        "id": "connected-property-open",
+        "headline": "The Property Budget Needs Attention",
+        "detail": "A routine property invoice arrives beside several other household expenses.",
+        "baseWeight": 5,
+        "cooldown": 6,
+        "stages": [
+          "build",
+          "pressure",
+          "legacy"
+        ],
+        "predicate": {
+          "requiredDomainStates": [
+            "ownsProperty"
+          ]
+        },
+        "choices": [
+          {
+            "id": "accept",
+            "title": "Review the budget",
+            "detail": "Spend time planning for the property costs.",
+            "narrative": "You reviewed the invoices and set a budget.",
+            "effects": {
+              "play": -1
+            },
+            "domainAdjustment": {
+              "financialStress": -4
+            }
+          },
+          {
+            "id": "compromise",
+            "title": "Set aside a reminder",
+            "detail": "Keep the bill visible without a full review.",
+            "narrative": "You put the next review on your calendar.",
+            "effects": {
+              "play": 1
+            },
+            "domainAdjustment": {
+              "financialStress": -1
+            }
+          },
+          {
+            "id": "decline",
+            "title": "Leave the paperwork",
+            "detail": "Save time now while uncertainty grows.",
+            "narrative": "You filed the invoice without reviewing the next costs.",
+            "effects": {
+              "play": 1
+            },
+            "domainAdjustment": {
+              "financialStress": 3
+            }
+          }
+        ]
+      },
+      "followUp": {
+        "id": "connected-property-return",
+        "headline": "The Property Costs Return Again",
+        "detail": "Another property review is due. The earlier decision shapes how prepared you feel.",
+        "baseWeight": 5,
+        "cooldown": 6,
+        "stages": [
+          "build",
+          "pressure",
+          "legacy"
+        ],
+        "predicate": {
+          "requiredDomainStates": [
+            "ownsProperty"
+          ]
+        },
+        "choices": [
+          {
+            "id": "accept",
+            "title": "Update the reserve plan",
+            "detail": "Reduce stress with a fresh budget review.",
+            "narrative": "You updated the reserve plan against current costs.",
+            "effects": {
+              "play": -1
+            },
+            "domainAdjustment": {
+              "financialStress": -5
+            }
+          },
+          {
+            "id": "decline",
+            "title": "Keep the current plan",
+            "detail": "Avoid another review and accept more uncertainty.",
+            "narrative": "You kept the existing plan and left the new questions open.",
+            "effects": {
+              "play": 1
+            },
+            "domainAdjustment": {
+              "financialStress": 2
+            }
+          }
+        ]
+      },
+      "followUpDetails": {
+        "accept": "Your earlier budget review gives you a starting point for the new invoices.",
+        "compromise": "The reminder brought the property costs back into view.",
+        "decline": "The paperwork you set aside has accumulated. The next review feels heavier."
+      }
+    },
+    {
+      "id": "school-identity",
+      "delay": 3,
+      "continuity": "any",
+      "opening": {
+        "id": "connected-school-open",
+        "headline": "A Teacher Questions Your Direction",
+        "detail": "A teacher asks what you want to learn next. Your current workload leaves little room to explore.",
+        "baseWeight": 5,
+        "cooldown": 6,
+        "stages": [
+          "adolescence",
+          "launch"
+        ],
+        "predicate": {
+          "requiredDomainStates": [
+            "attendsSchool"
+          ],
+          "minimumStats": {
+            "school": 60
+          }
+        },
+        "choices": [
+          {
+            "id": "accept",
+            "title": "Explore the difficult subject",
+            "detail": "Invest effort in learning with less leisure.",
+            "narrative": "You took the harder assignment and learned where you needed help.",
+            "effects": {
+              "school": 3,
+              "play": -2
+            }
+          },
+          {
+            "id": "compromise",
+            "title": "Ask for guidance",
+            "detail": "Seek a manageable next step.",
+            "narrative": "You asked for guidance and made a smaller plan.",
+            "effects": {
+              "school": 2,
+              "play": -1
+            }
+          },
+          {
+            "id": "decline",
+            "title": "Keep your current focus",
+            "detail": "Protect your time and stay with familiar work.",
+            "narrative": "You kept your current focus and left the new subject for later.",
+            "effects": {
+              "play": 2,
+              "school": -1
+            }
+          }
+        ]
+      },
+      "followUp": {
+        "id": "connected-school-return",
+        "headline": "An Old Question Finds You",
+        "detail": "The question about your direction comes back as you consider your next steps.",
+        "baseWeight": 5,
+        "cooldown": 6,
+        "stages": [
+          "launch",
+          "build",
+          "pressure",
+          "legacy"
+        ],
+        "predicate": {
+          "requiredDomainStates": []
+        },
+        "choices": [
+          {
+            "id": "accept",
+            "title": "Revisit what you learned",
+            "detail": "Build knowledge while spending some leisure time.",
+            "narrative": "You returned to the subject and found something useful in it.",
+            "effects": {
+              "school": 3,
+              "play": -1
+            }
+          },
+          {
+            "id": "decline",
+            "title": "Choose a different direction",
+            "detail": "Protect your time and accept a different path.",
+            "narrative": "You chose a different direction that fit your life now.",
+            "effects": {
+              "play": 2,
+              "rep": 1
+            }
+          }
+        ]
+      },
+      "followUpDetails": {
+        "accept": "The difficult subject gave you a new way to think about your direction.",
+        "compromise": "The smaller plan helped you find a starting point.",
+        "decline": "You stayed with familiar work. You can reconsider the question now."
+      }
+    },
+    {
+      "id": "retirement-connection",
+      "delay": 2,
+      "continuity": "retired",
+      "opening": {
+        "id": "connected-retirement-open",
+        "headline": "Your Week Loses Its Routine",
+        "detail": "Retirement has changed the rhythm of your days. Someone close to you asks how you want to spend them.",
+        "baseWeight": 5,
+        "cooldown": 6,
+        "stages": [
+          "pressure",
+          "legacy"
+        ],
+        "predicate": {
+          "requiredDomainStates": [
+            "retired"
+          ]
+        },
+        "choices": [
+          {
+            "id": "accept",
+            "title": "Build a shared routine",
+            "detail": "Make time for connection with a little structure.",
+            "narrative": "You planned a regular afternoon with someone close.",
+            "effects": {
+              "love": 3,
+              "play": 1
+            }
+          },
+          {
+            "id": "compromise",
+            "title": "Try a local group",
+            "detail": "Find a new connection while keeping time flexible.",
+            "narrative": "You tried a local group and left the rest of the week open.",
+            "effects": {
+              "rep": 2,
+              "play": 2
+            }
+          },
+          {
+            "id": "decline",
+            "title": "Keep the days open",
+            "detail": "Protect rest while accepting quieter days.",
+            "narrative": "You chose unstructured days and made room for rest.",
+            "effects": {
+              "health": 2,
+              "love": -1
+            }
+          }
+        ]
+      },
+      "followUp": {
+        "id": "connected-retirement-return",
+        "headline": "A New Routine Takes Shape",
+        "detail": "The shape of your week has changed. You can decide what to keep.",
+        "baseWeight": 5,
+        "cooldown": 6,
+        "stages": [
+          "pressure",
+          "legacy"
+        ],
+        "predicate": {
+          "requiredDomainStates": [
+            "retired"
+          ]
+        },
+        "choices": [
+          {
+            "id": "accept",
+            "title": "Make the routine regular",
+            "detail": "Strengthen connection through a recurring plan.",
+            "narrative": "You made the routine a regular part of your week.",
+            "effects": {
+              "love": 3,
+              "play": 1
+            }
+          },
+          {
+            "id": "decline",
+            "title": "Leave more space",
+            "detail": "Reduce commitments and protect recovery time.",
+            "narrative": "You cleared more space in the calendar.",
+            "effects": {
+              "health": 2,
+              "play": 2
+            }
+          }
+        ]
+      },
+      "followUpDetails": {
+        "accept": "The shared afternoons have become familiar. Do you want them to continue?",
+        "compromise": "The group gave your week a new point of contact. You can choose how often to go.",
+        "decline": "The open calendar has brought rest and a little distance. You can set a new rhythm."
+      }
+    }
+  ]
+}
